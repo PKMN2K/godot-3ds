@@ -1,4 +1,35 @@
+/**************************************************************************/
+/*  export.cpp                                                            */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 // SPDX-License-Identifier: MIT
+#include "animation_export.h"
 #include "arm_program.h"
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
@@ -67,6 +98,7 @@ struct CTRWriter {
 	int64_t budget = 12 * 1024 * 1024;
 	AABB bounds;
 	CTRProgram program;
+	CTRAnimation animations;
 	bool fail(const String &s) {
 		problem = s;
 		return false;
@@ -82,11 +114,11 @@ struct CTRWriter {
 		Ref<Mesh> mesh = node->get_mesh();
 		String where = String(node->get_name()) + ": ";
 		if (mesh->surface_get_primitive_type(surface) != Mesh::PRIMITIVE_TRIANGLES || mesh->get_blend_shape_count()) {
-			return fail(where + "Only static triangle surfaces are supported.");
+			return fail(where + "Use triangle surfaces without blend shapes.");
 		}
 		Array a = mesh->surface_get_arrays(surface);
-		if (a.size() != Mesh::ARRAY_MAX || a[Mesh::ARRAY_BONES].get_type() != Variant::NIL) {
-			return fail(where + "Cannot export skinned or unreadable geometry.");
+		if (a.size() != Mesh::ARRAY_MAX) {
+			return fail(where + "Cannot read mesh geometry.");
 		}
 		PackedVector3Array pos = a[Mesh::ARRAY_VERTEX], normal = a[Mesh::ARRAY_NORMAL];
 		PackedVector2Array uv = a[Mesh::ARRAY_TEX_UV];
@@ -95,6 +127,10 @@ struct CTRWriter {
 		int n = indices.is_empty() ? pos.size() : indices.size();
 		if (!n || n % 3 || n > 180000 || ++count > 384) {
 			return fail(where + "Invalid or oversized surface. Limit 60,000 triangles per surface and 384 surfaces per scene.");
+		}
+		if (a[Mesh::ARRAY_BONES].get_type() != Variant::NIL &&
+				!animations.add_surface(node, world, count - 1, role, a, pos.size(), indices, n, budget)) {
+			return fail(animations.error);
 		}
 		Ref<Material> material = node->get_active_material(surface);
 		Ref<BaseMaterial3D> mat = material;
@@ -191,7 +227,7 @@ struct CTRWriter {
 		bool root_space = parent.is_equal_approx(Transform3D());
 		int inherited_role = role;
 		Node3D *spatial = Object::cast_to<Node3D>(node);
-		if (!spatial && node->get_class() != "Node") {
+		if (!spatial && node->get_class() != "Node" && !Object::cast_to<AnimationPlayer>(node)) {
 			return fail(name + ": unsupported node type " + node->get_class() + ".");
 		}
 		if (spatial) {
@@ -257,7 +293,7 @@ struct CTRWriter {
 					return false;
 				}
 			}
-		} else if (spatial && node->get_class() != "Node3D" && node->get_class() != "Marker3D" && node->get_class() != "DirectionalLight3D") {
+		} else if (spatial && node->get_class() != "Node3D" && node->get_class() != "Marker3D" && node->get_class() != "DirectionalLight3D" && !Object::cast_to<Skeleton3D>(node)) {
 			return fail(name + ": unsupported 3D node type " + node->get_class() + ".");
 		}
 		for (int i = 0; i < node->get_child_count(); i++) {
@@ -267,13 +303,16 @@ struct CTRWriter {
 		}
 		return true;
 	}
-	bool write(Node *root, const String &dest, Color background, bool follow) {
+	bool write(Node *root, const String &dest, Color background, bool follow, bool shadow) {
 		file = FileAccess::open(dest, FileAccess::WRITE);
 		if (file.is_null()) {
 			return fail("Cannot create scene.bin.");
 		}
 		for (int j = 0; j < 96; j++) {
 			file->store_8(0);
+		}
+		if (!animations.scan(root)) {
+			return fail(animations.error);
 		}
 		if (!walk(root, Transform3D(), 0)) {
 			return false;
@@ -303,9 +342,12 @@ struct CTRWriter {
 				file->store_float(value);
 			}
 		}
+		if (!animations.write(file, budget)) {
+			return fail(animations.error);
+		}
 		file->seek(0);
 		file->store_32(0x52544347);
-		file->store_32(2);
+		file->store_32(animations.palettes.is_empty() ? 2 : 3);
 		file->store_32(count);
 		vector(eye);
 		vector(target);
@@ -318,7 +360,7 @@ struct CTRWriter {
 		}
 		file->seek(88);
 		file->store_32(program.actors.size());
-		file->store_32(follow ? 1 : 0);
+		file->store_32((follow ? 1 : 0) | (shadow ? 2 : 0));
 		file->flush();
 		if (file->get_error() != OK) {
 			return fail("Failed to flush scene.bin.");
@@ -352,6 +394,7 @@ Ref<Texture2D> CTRExport::get_logo() const {
 }
 void CTRExport::get_export_options(List<ExportOption> *out) const {
 	out->push_back(ExportOption(PropertyInfo(Variant::BOOL, "scene/follow_player"), false));
+	out->push_back(ExportOption(PropertyInfo(Variant::BOOL, "scene/player_shadow"), false));
 	out->push_back(ExportOption(PropertyInfo(Variant::COLOR, "scene/background"), Color::html("142e45")));
 	out->push_back(ExportOption(PropertyInfo(Variant::INT, "application/unique_id", PROPERTY_HINT_RANGE, "1,1048575,1"), 0xf5a12));
 }
@@ -414,7 +457,7 @@ Error CTRExport::export_project(const Ref<EditorExportPreset> &preset, bool debu
 		return fail("Main scene could not be instantiated.");
 	}
 	CTRWriter writer;
-	bool ok = writer.write(root, assets.path_join("scene.bin"), preset->get("scene/background"), preset->get("scene/follow_player"));
+	bool ok = writer.write(root, assets.path_join("scene.bin"), preset->get("scene/background"), preset->get("scene/follow_player"), preset->get("scene/player_shadow"));
 	memdelete(root);
 	if (!ok) {
 		return fail(writer.problem);
@@ -505,6 +548,6 @@ Error CTRExport::export_project(const Ref<EditorExportPreset> &preset, bool debu
 	if (DirAccess::copy_absolute(temp, dest) != OK) {
 		return fail("Cannot write " + dest);
 	}
-	add_message(EXPORT_MESSAGE_INFO, "3DS", vformat("Exported %d surfaces and %d native scripts (%d ARM bytes) to %s", writer.count, writer.program.actors.size(), writer.program.words.size() * 4, dest));
+	add_message(EXPORT_MESSAGE_INFO, "3DS", vformat("Exported %d surfaces (%d skinned), %d native scripts and %d ARM bytes to %s", writer.count, writer.animations.surfaces.size(), writer.program.actors.size(), writer.program.words.size() * 4, dest));
 	return OK;
 }

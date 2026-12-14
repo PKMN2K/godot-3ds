@@ -1,4 +1,4 @@
-extends MeshInstance3D
+extends Node3D
 
 # The same file runs in Godot and compiles to native ARM11 on export.
 var hop_time: float = 0.0

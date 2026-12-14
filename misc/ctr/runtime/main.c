@@ -1,3 +1,33 @@
+/**************************************************************************/
+/*  main.c                                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 // Small, standalone libctru scene player. All file fields are little-endian.
 #include "abi.h"
 #include "shader.h"
@@ -54,6 +84,8 @@ static Draw draws[384];
 static Scene scene;
 static int player = -1, total, score;
 static float dx, dz, yaw, zoom = 1;
+#include "motion.h"
+
 static C3D_Mtx proj;
 static int mvp;
 static C3D_FVec vec(Vec a) {
@@ -64,7 +96,7 @@ static bool size_ok(u32 n) {
 }
 
 static bool load_scene(FILE *f) {
-	if (!f || fread(&scene, sizeof(scene), 1, f) != 1 || memcmp(scene.magic, "GCTR", 4) || scene.version != 2 || scene.actors > CTR_MAX_ACTORS || scene.count < 1 || scene.count > 384) {
+	if (!f || fread(&scene, sizeof(scene), 1, f) != 1 || memcmp(scene.magic, "GCTR", 4) || (scene.version != 2 && scene.version != 3) || scene.follow > 3 || scene.actors > CTR_MAX_ACTORS || scene.count < 1 || scene.count > 384) {
 		return false;
 	}
 	scene.title[31] = 0;
@@ -97,9 +129,10 @@ static bool load_scene(FILE *f) {
 			++total;
 		}
 	}
-	return fread(actors, sizeof(Actor), scene.actors, f) == scene.actors && fgetc(f) == EOF;
+	return fread(actors, sizeof(Actor), scene.actors, f) == scene.actors && load_motion(f, budget) && fgetc(f) == EOF;
 }
 static void reset(void) {
+	reset_motion();
 	dx = dz = yaw = 0;
 	score = 0;
 	zoom = 1;
@@ -297,6 +330,64 @@ static void update(float dt) {
 		}
 	}
 }
+// Optional soft contact shadow for a level walking surface. The rest-pose
+// footprint fixes its height, so the shadow remains on the ground on jumps.
+#define SHADOW_SIDES 20
+static Vertex *shadow;
+static void make_shadow(void) {
+	if (player < 0 || !(scene.follow & 2)) {
+		return;
+	}
+	shadow = linearAlloc(SHADOW_SIDES * 3 * sizeof(Vertex));
+	if (!shadow) {
+		return;
+	}
+	for (int i = 0; i < SHADOW_SIDES; ++i) {
+		for (int j = 0; j < 3; ++j) {
+			float angle = 6.2831853f * (i + j - 1) / SHADOW_SIDES;
+			Vertex v = { { 0, 0, 0 }, { 0.09f, 0.045f, 0.125f, 0.61f }, { 0, 0 } };
+			if (j) {
+				v.pos.x = sinf(angle);
+				v.pos.z = cosf(angle) * 0.81f;
+				v.rgba[3] = 0;
+			}
+			shadow[i * 3 + j] = v;
+		}
+	}
+	GSPGPU_FlushDataCache(shadow, SHADOW_SIDES * 3 * sizeof(Vertex));
+}
+
+static void draw_shadow(C3D_Mtx vp) {
+	if (!shadow) {
+		return;
+	}
+	Part p = draws[player].part;
+	if (p.actor && state[p.actor - 1][4] == 0) {
+		return;
+	}
+	Vec center = p.actor ? actors[p.actor - 1].origin : p.center;
+	float height = p.actor ? fmaxf(0, state[p.actor - 1][1] - center.y) : 0;
+	float radius = fmaxf(0.01f, p.half.x + p.half.z) * 0.61f / (1 + height * 0.45f);
+	Mtx_Translate(&vp, center.x + dx, p.center.y - p.half.y + 0.015f, center.z + dz, true);
+	Mtx_Scale(&vp, radius, 1, radius);
+	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, mvp, &vp);
+	C3D_TexEnv *env = C3D_GetTexEnv(0);
+	C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, 0, 0);
+	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+	C3D_AlphaTest(false, GPU_ALWAYS, 0);
+	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ZERO);
+	C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_COLOR);
+	C3D_BufInfo *buf = C3D_GetBufInfo();
+	BufInfo_Init(buf);
+	BufInfo_Add(buf, shadow, sizeof(Vertex), 3, 0x210);
+	C3D_DrawArrays(GPU_TRIANGLES, 0, SHADOW_SIDES * 3);
+	C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_ALL);
+	C3D_AlphaTest(true, GPU_GREATER, 127);
+	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+	C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
+	C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
+}
+
 static void render(float seconds) {
 	C3D_Mtx view, vp;
 	C3D_FVec target = vec(scene.target), eye = vec(scene.eye), up = vec(scene.up);
@@ -306,7 +397,7 @@ static void render(float seconds) {
 		eye.y = target.y + zoom * (eye.y - target.y);
 		eye.z = target.z + zoom * (b * cosf(yaw) - a * sinf(yaw));
 	}
-	if (player >= 0 && scene.follow) {
+	if (player >= 0 && (scene.follow & 1)) {
 		eye.x += dx;
 		target.x += dx;
 		eye.z += dz;
@@ -345,6 +436,7 @@ static void render(float seconds) {
 		C3D_TexBind(0, &d->tex);
 		C3D_DrawArrays(GPU_TRIANGLES, 0, p.count);
 	}
+	draw_shadow(vp);
 }
 int main(void) {
 	gfxInitDefault();
@@ -364,6 +456,7 @@ int main(void) {
 		return 1;
 	}
 	fclose(f);
+	make_shadow();
 	C3D_RenderTarget *screen = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
 	C3D_RenderTargetSetOutput(screen, GFX_TOP, GFX_LEFT, GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8));
 	DVLB_s *bin = DVLB_ParseFile((u32 *)shader, sizeof(shader));
@@ -407,12 +500,17 @@ int main(void) {
 			map_z = dz;
 		}
 		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+		animate(dt);
 		C3D_RenderTargetClear(screen, C3D_CLEAR_ALL, scene.background, 0);
 		C3D_FrameDrawOn(screen);
 		render(elapsed);
 		C3D_FrameEnd(0);
 	}
 	C3D_FrameSync();
+	free_motion();
+	if (shadow) {
+		linearFree(shadow);
+	}
 	for (unsigned i = 0; i < scene.count; i++) {
 		linearFree(draws[i].vertices);
 		C3D_TexDelete(&draws[i].tex);

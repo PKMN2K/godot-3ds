@@ -1,2 +1,4 @@
 .godot/
 *.bch.import
+*.glb.import
+*.gd.uid

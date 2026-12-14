@@ -1,18 +1,25 @@
 """Execute the two compiled sample scripts from a .3dsx using Unicorn 2."""
+
 import math
-from pathlib import Path
 import struct
 import sys
+from pathlib import Path
 
-from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
+from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_ARM, Uc
 from unicorn.arm_const import (
-    UC_ARM_REG_C1_C0_2, UC_ARM_REG_FPEXC, UC_ARM_REG_SP, UC_ARM_REG_LR,
-    UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_S0, UC_ARM_REG_PC,
+    UC_ARM_REG_C1_C0_2,
+    UC_ARM_REG_FPEXC,
+    UC_ARM_REG_LR,
+    UC_ARM_REG_PC,
+    UC_ARM_REG_R0,
+    UC_ARM_REG_R1,
+    UC_ARM_REG_S0,
+    UC_ARM_REG_SP,
 )
 
 rom = Path(sys.argv[1]).read_bytes()
-begin = rom.index(b"GodotCTR-ARMv2!!") + 16
-end = rom.index(b"GodotCTR-EndV2!!", begin)
+begin = rom.index(b"GodotCTR-ARMv3!!") + 16
+end = rom.index(b"GodotCTR-EndV3!!", begin)
 assert end - begin == 65536
 vm = Uc(UC_ARCH_ARM, UC_MODE_ARM)
 vm.reg_write(UC_ARM_REG_C1_C0_2, 0xF << 20)
@@ -27,7 +34,7 @@ vm.reg_write(UC_ARM_REG_SP, 0x25000)
 
 
 def math_call(cpu, address, size, user):
-    x, = struct.unpack("<f", struct.pack("<I", cpu.reg_read(UC_ARM_REG_S0)))
+    (x,) = struct.unpack("<f", struct.pack("<I", cpu.reg_read(UC_ARM_REG_S0)))
     value = math.sin(x) if address == SIN else math.cos(x)
     cpu.reg_write(UC_ARM_REG_S0, struct.unpack("<I", struct.pack("<f", value))[0])
 

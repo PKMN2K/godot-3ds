@@ -1,4 +1,4 @@
-# Writing games for Godot CTR 0.2
+# Writing games for Godot CTR 0.3
 
 The editor compiles a small subset of GDScript to ARM11 instructions. The console runs a specialized single-scene player built with devkitPro. Start with [the sample](sample/player.gd) and [the quick start](START-HERE.txt).
 
@@ -44,8 +44,8 @@ The handheld mapping is fixed. START closes the program. SELECT resets a scripte
 
 ## Scene and graphics budget
 
-- Use one saved main scene with Node, Node3D, MeshInstance3D, Marker3D, up to one perspective Camera3D and optional DirectionalLight3D for desktop preview. Instances are flattened. Hidden branches are omitted.
-- Use static triangle meshes and StandardMaterial3D. Albedo, vertex color and a fixed light are baked. Textures are resized to powers of two between 8 and 512 per dimension and tiled for PICA200. Alpha uses a cutout threshold.
-- Stay within 384 surfaces, 60,000 triangles per surface and 12 MiB combined expanded vertices and textures. Instances repeat their data. Actual performance depends on scene complexity and hardware. Test on your target device.
-- Standalone BCH import supports common static geometry, vertex colors, primary UVs and embedded textures. A material may need manual adjustment. Use a static mesh for articulated characters. Bones, animation banks and game archives are unsupported.
-- The scene player does not implement general engine services, 2D UI, audio, scene changes, autoloads, input remapping, custom shaders or skeletal animation. The compiler rejects unsupported statements such as loops and arbitrary function calls. It cannot run an arbitrary existing Godot project.
+- Use one saved main scene with Node, Node3D, MeshInstance3D, Marker3D, Skeleton3D, AnimationPlayer, up to one perspective Camera3D and optional DirectionalLight3D for desktop preview. Instances are flattened. Hidden branches are omitted.
+- Use static or skinned triangle meshes and StandardMaterial3D. Albedo, vertex color and a fixed light are baked. Textures are resized to powers of two between 8 and 512 per dimension and tiled for PICA200. Alpha uses a cutout threshold.
+- Stay within 384 surfaces, 60,000 triangles per surface and 12 MiB combined expanded geometry, textures and animation data. Instances repeat their data. Actual performance depends on scene complexity and hardware. Test on your target device.
+- Standalone BCH import supports common static geometry, vertex colors, primary UVs and embedded textures. A material may need manual adjustment. For skeletal clips, use a [rigged GLB](Animation.md). The BCH reader does not import bones, animation banks or game archives.
+- The scene player does not implement general engine services, 2D UI, audio, scene changes, autoloads, input remapping, custom shaders or animation graphs. The compiler rejects unsupported statements such as loops and arbitrary function calls. It cannot run an arbitrary existing Godot project.

@@ -1,8 +1,8 @@
-# Godot CTR 0.2
+# Godot CTR 0.3
 
-This experimental Godot 4.4.1 branch adds a built-in **Nintendo 3DS** export platform for small, single-scene 3D games. The editor imports BCH, compiles supported GDScript to ARM11, and builds a self-contained game. The target is a specialized libctru and citro3d player with a PICA200 vertex shader. It cannot run an arbitrary Godot project.
+This experimental Godot 4.4.1 branch adds a built-in **Nintendo 3DS** export platform for small, single-scene 3D games. The editor imports static BCH models and rigged GLB characters, compiles supported GDScript to ARM11, and builds a self-contained game. The target is a specialized libctru and citro3d player with a PICA200 vertex shader. It cannot run an arbitrary Godot project.
 
-[Quick start](START-HERE.txt) · [Supported scripts and nodes](Native-Scripting.md) · [Sample project](sample) · [Compiler](../../editor/ctr/arm_program.h)
+[Quick start](START-HERE.txt) · [Character animation](Animation.md) · [Supported scripts and nodes](Native-Scripting.md) · [Sample project](sample) · [Compiler](../../editor/ctr/arm_program.h)
 
 | Export Project extension | Intended use |
 | --- | --- |
@@ -11,7 +11,7 @@ This experimental Godot 4.4.1 branch adds a built-in **Nintendo 3DS** export pla
 
 ## Build
 
-Start with the [Godot 4.4 source build prerequisites](https://docs.godotengine.org/en/4.4/contributing/development/compiling/index.html). Use [devkitPro](https://github.com/devkitPro) with the 3ds-dev package group, Python 3, make, and a host copy of [makerom 0.19.0](https://github.com/3DSGuy/Project_CTR/releases/tag/makerom-v0.19.0). Run from the repository root. Set DEVKITPRO to the installation directory. Keep GDScript and the 3D editor enabled.
+Start with the [Godot 4.4 source build prerequisites](https://docs.godotengine.org/en/4.4/contributing/development/compiling/index.html). Use [devkitPro](https://github.com/devkitPro) with the 3ds-dev package group, Python 3, make, and a host copy of [makerom 0.19.0](https://github.com/3DSGuy/Project_CTR/releases/tag/makerom-v0.19.0). Run from the repository root. Set DEVKITPRO to the installation directory. Keep GDScript, glTF and the 3D editor enabled.
 
 ```sh
 scons platform=linuxbsd target=editor -j4
@@ -27,10 +27,12 @@ On Windows, build with `platform=windows` and use the devkitPro MSYS2 shell for 
 
 ## What runs on the handheld
 
-1. [The importer](../../editor/ctr/import.cpp) converts a supported standalone BCH into a regular Godot PackedScene. The reader decodes PICA register data, triangles, UVs, color, normals and common embedded texture formats. Game archives and animations are outside its scope.
-2. [The exporter](../../editor/ctr/export.cpp) validates the visible scene and bakes geometry into a versioned RomFS file. It traverses instantiated meshes, tracks actors, and enforces a 12 MiB expanded geometry and texture limit.
+1. [The importer](../../editor/ctr/import.cpp) converts a supported standalone BCH into a regular Godot PackedScene. The reader decodes PICA register data, triangles, UVs, color, normals and common embedded texture formats. The BCH reader handles static models. Use the glTF importer for rigged characters.
+2. [The exporter](../../editor/ctr/export.cpp) validates the visible scene and bakes geometry into a versioned RomFS file. It traverses instantiated meshes, tracks actors, and enforces a 12 MiB expanded scene limit, including geometry, textures and skin data.
 3. The compiler uses Godot's GDScript parser. It emits ARMv6K hard-float instructions for the supported expressions, branches and assignments. The template contains a 64 KiB relocation-free function in its executable segment. The editor verifies both template markers, fills that function in a temporary ELF and leaves the source template unchanged. No writable executable memory or script interpreter is needed at runtime.
 4. [The runtime](runtime/main.c) polls controls, executes compiled code, checks wall and collectible overlaps, draws a 400 by 240 view and updates a 320 by 240 map. The editor generates title metadata, calls makerom or 3dsxtool, and checks the output before copying it to the chosen destination.
+5. [The animation exporter](../../editor/ctr/animation_export.h) samples the bone tracks through Godot’s position, rotation and scale interpolators. It evaluates each pose from parent to child and combines it with the skin bind matrices. Skinless projects retain the version 2 scene layout. A version 3 scene adds a RIG3 section after the actor state.
+6. [The skinning code](runtime/motion.h) chooses a clip, interpolates matrices, blends movement changes and transforms each indexed vertex once before expanding to a second GPU vertex buffer. The PICA200 draws that mesh with its original vertex colors and UVs. The rigid actor transform still applies afterward.
 
 ## Verification
 
@@ -42,11 +44,15 @@ python3 misc/ctr/tests/inspect_cci.py "$PWD/Sunstone-Cay.3ds" --full-romfs
 python3 misc/ctr/tests/arm_test.py "$PWD/Sunstone-Cay.3dsx"
 ```
 
-The import tests cover geometry, 8-bit and 16-bit indices, textures, truncations and mutations. The end-to-end test imports a clean sample from a path containing spaces. It exports both formats, compares the scene payloads, edits a sprint-speed constant, checks that ARM code changes while the scene stays identical, rejects an unsupported call, preserves the previous output and checks a script-free CCI. The optional ARM test runs the game's compiled movement code with a controlled time step and math callbacks.
+The host motion test checks two-joint blending, locomotion, jumping, reset and a corrupted index. The import tests cover geometry, 8-bit and 16-bit indices, textures, truncations and mutations. The end-to-end test imports a clean sample from a path containing spaces. It exports both formats, compares the scene payloads, edits a sprint-speed constant, checks that ARM code changes while the scene stays identical, verifies all four skeletal clips and normalized vertex weights, rejects an unsupported call and a non-bone track, preserves the previous output and checks a script-free CCI. The optional ARM test runs the game's compiled movement code with a controlled time step and math callbacks.
 
 The read-only cartridge inspector checks decrypted 512-byte-unit NCSD/NCCH images with 4 KiB IVFC blocks. It reports partition layout, stack size and filesystem boundaries. It checks the extended header, ExeFS file hashes and filesystem superblocks. The optional full check covers the entire RomFS hash tree. These are structural and integrity checks. Boot tests and physical-device testing are separate.
 
 The homebrew format uses a single application partition, its own title ID and the project's own geometry and code. Additional retail partitions and assets are unnecessary. No commercial game image, private key or proprietary SDK is a build input.
+
+## Sample character
+
+The original [courier GLB](sample/courier.glb) contains a skinned fox with four embedded animation clips. To regenerate it from the repository root, run `python3 misc/ctr/tests/make_courier.py`. Reimport after changing the model. The fixture uses no retail assets.
 
 ## Credits
 

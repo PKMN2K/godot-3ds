@@ -8,3 +8,5 @@ for test in reader texture; do
 done
 "$dest/reader" ../sample/sunstone.bch wide.bch
 "$dest/texture" texture0.bch texture12.bch texture13.bch
+"${CC:-cc}" -std=c11 -Wall -Wextra ${CFLAGS:-} motion.c -lm -o "$dest/motion"
+"$dest/motion"

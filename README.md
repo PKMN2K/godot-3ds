@@ -1,8 +1,8 @@
-# Godot CTR 0.2
+# Godot CTR 0.3
 
-Build small 3D homebrew games for Nintendo 3DS in Godot 4.4.1. **Project → Export → Nintendo 3DS** produces `.3ds`, `.cci` and `.3dsx` files. The built-in exporter compiles a limited GDScript subset to ARM11 and packages one scene for a custom devkitPro runtime. General Godot project compatibility is still out of scope.
+Build small 3D homebrew games for Nintendo 3DS in Godot 4.4.1. **Project → Export → Nintendo 3DS** produces `.3ds`, `.cci` and `.3dsx` files. The built-in exporter compiles a limited GDScript subset to ARM11 and packages one scene for a custom devkitPro runtime. The sample now includes a rigged GLB character with idle, walk, run and jump clips, a follow camera and a ground shadow. The runtime supports a subset of Godot 4 projects.
 
-[Get started](misc/ctr/START-HERE.txt) · [Build and test](misc/ctr/README.md) · [Supported GDScript](misc/ctr/Native-Scripting.md) · [Sample game](misc/ctr/sample)
+[Get started](misc/ctr/START-HERE.txt) · [Build and test](misc/ctr/README.md) · [Supported GDScript](misc/ctr/Native-Scripting.md) · [Animate a character](misc/ctr/Animation.md) · [Sample game](misc/ctr/sample)
 
 ---
 

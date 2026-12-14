@@ -7,7 +7,7 @@ DEVKITARM ?= $(DEVKITPRO)/devkitARM
 ARM := $(DEVKITARM)/bin/arm-none-eabi
 CTR := $(DEVKITPRO)/libctru
 FLAGS := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft -D__3DS__ -I$(CTR)/include -Wall -Wextra -O2 -ffunction-sections -mword-relocations
-runtime.elf: main.c shader.h program.S abi.h
+runtime.elf: main.c shader.h program.S abi.h motion.h
 	$(ARM)-gcc $(FLAGS) -specs=3dsx.specs -Wl,-z,noexecstack main.c program.S -L$(CTR)/lib -lcitro3d -lctru -lm -o $@
 shader.h: vertex.v.pica
 	$(DEVKITPRO)/tools/bin/picasso -o vertex.bin $<

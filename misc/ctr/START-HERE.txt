@@ -1,4 +1,4 @@
-GODOT CTR 0.2     /     Nintendo 3DS homebrew     /     Godot 4.4.1
+GODOT CTR 0.3     /     Nintendo 3DS homebrew     /     Godot 4.4.1
 
 BUILD YOUR FIRST GAME
 
@@ -29,8 +29,17 @@ Hold B to run. Press A to hop, SELECT to reset and START to exit.
 Hopping is visual. Collisions use the player's footprint in the X/Z plane.
 
 On desktop, arrows, Escape and Enter correspond to movement, run and hop.
-The editor Play button previews the GDScript. The native runtime supplies
-the collection, walls, map and score when you run the exported game.
+The editor Play button previews the GDScript. Automatic clip selection,
+walls, pickups, score, follow camera and map run in the exported game.
+
+ANIMATED CHARACTERS
+
+The fox in courier.glb has 21 bones. Its four clips are Idle, Walk, Run
+and Jump. To try another rig, place a GLB under the Player node, remove
+the old Courier child, then save the scene. Leave player.gd on Player.
+Read Animation.md for naming, skin weights and export limits.
+Use the supplied ctr folder with this editor. Version 0.2 templates
+cannot play the new skeletal animation data.
 
 YOUR OWN PROJECT
 
@@ -43,11 +52,12 @@ and select it as the main scene. Choose Project > Export > Add > Nintendo
               Its first visible mesh supplies the collision footprint.
   Pickup...   Each visible mesh surface acts as a rotating collectible.
   Wall...     Each mesh blocks movement using its X/Z bounding rectangle.
-  Other       Static scenery or an independent scripted actor.
+  Other       Scenery, an animated character or a scripted actor.
 
 Names are case-sensitive. No Player gives an orbit viewer. With a Player,
 add one perspective Camera3D above the ground facing down toward -Z.
-Enable Scene > Follow Player in the preset for a moving camera. Use a
+Enable Scene > Follow Player for a moving camera. Scene > Player Shadow
+adds a soft shadow on a flat floor. Both are optional. Use a
 top-level actor with an unrotated, unscaled transform for a script.
 Its visible child meshes travel together. Keep the camera outside it.
 
@@ -58,7 +68,7 @@ position.x/y/z, rotation.y, visible and a fixed set of Input actions.
 The Native-Scripting.md guide covers supported syntax and limits.
 
 One saved 3D scene is exported. A general Godot runtime, full GDScript,
-C#, 2D nodes, audio, scene changes, complex physics, shaders, skeletal
-animation and stereoscopic output are outside this build. Check the
+C#, 2D nodes, audio, scene changes, complex physics, custom shaders
+and stereoscopic output are outside this build. Check the
 export log for unsupported nodes and statements. Source and test notes
 are in the ctr branch of https://github.com/PKMN2K/godot-3ds .
