@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "arm_program.h"
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -12,6 +13,51 @@
 #include "scene/resources/packed_scene.h"
 
 namespace {
+// SMDH title metadata shared by Homebrew Launcher and CCI ExeFS.
+bool write_smdh(const String &path, const String &title) {
+	Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
+	if (f.is_null()) {
+		return false;
+	}
+	f->store_32(0x48444d53);
+	f->store_32(0);
+	auto field = [&](const String &text, int capacity) {
+		Char16String utf = text.utf16();
+		int n = MIN(capacity - 1, utf.length());
+		if (n && (utf[n - 1] & 0xfc00) == 0xd800) {
+			--n;
+		}
+		for (int i = 0; i < capacity; ++i) {
+			f->store_16(i < n ? utf[i] : 0);
+		}
+	};
+	for (int i = 0; i < 16; ++i) {
+		field(title, 64);
+		field(title, 128);
+		field("Godot CTR", 64);
+	}
+	for (int i = 0; i < 14; ++i) {
+		f->store_32(i == 4 ? 0xffffffffu : i == 8 ? 1
+												  : 0);
+	}
+	// Launcher icons use 8 by 8 Morton-ordered RGB565 tiles.
+	for (int side : { 24, 48 }) {
+		for (int i = 0; i < side * side; ++i) {
+			int x = (i / 64 % (side / 8) * 8 + (i & 1) + ((i >> 1) & 2) + ((i >> 2) & 4)) * 24 / side;
+			int y = (i / (side * 8) * 8 + ((i >> 1) & 1) + ((i >> 2) & 2) + ((i >> 3) & 4)) * 24 / side;
+			bool body = x >= 2 && x < 22 && y >= 2 && y < 22 && y != 12;
+			bool screen = (x >= 5 && x < 19 && y >= 4 && y < 10) || (x >= 8 && x < 16 && y >= 14 && y < 20);
+			bool pad = (x == 5 && y >= 16 && y <= 18) || (x >= 4 && x <= 6 && y == 17);
+			bool button = x >= 18 && x < 20 && y >= 16 && y < 18;
+			f->store_16(button ? 0xfe93 : pad || screen ? 0x1188
+							: body						? 0x669c
+														: 0x0925);
+		}
+	}
+	f->flush();
+	return f->get_error() == OK && f->get_length() == 0x36c0;
+}
+
 struct CTRWriter {
 	Ref<FileAccess> file;
 	String problem;
@@ -20,6 +66,7 @@ struct CTRWriter {
 	int count = 0, players = 0, player_surfaces = 0, pickups = 0;
 	int64_t budget = 12 * 1024 * 1024;
 	AABB bounds;
+	CTRProgram program;
 	bool fail(const String &s) {
 		problem = s;
 		return false;
@@ -31,7 +78,7 @@ struct CTRWriter {
 	}
 	static uint32_t dimension(int n) { return CLAMP(next_power_of_2(n), 8U, 512U); }
 
-	bool draw(MeshInstance3D *node, const Transform3D &world, int surface, int role) {
+	bool draw(MeshInstance3D *node, const Transform3D &world, int surface, int role, int actor) {
 		Ref<Mesh> mesh = node->get_mesh();
 		String where = String(node->get_name()) + ": ";
 		if (mesh->surface_get_primitive_type(surface) != Mesh::PRIMITIVE_TRIANGLES || mesh->get_blend_shape_count()) {
@@ -90,6 +137,7 @@ struct CTRWriter {
 		vector(box.size * 0.5);
 		file->store_32(w);
 		file->store_32(h);
+		file->store_32(actor);
 		if (Math::is_zero_approx(world.basis.determinant())) {
 			return fail(where + "Zero scale is unsupported.");
 		}
@@ -137,17 +185,20 @@ struct CTRWriter {
 		return file->store_buffer(pixels) || fail("Could not write the scene texture.");
 	}
 
-	bool walk(Node *node, Transform3D parent, int role) {
+	bool walk(Node *node, Transform3D parent, int role, int actor = 0) {
 		String name = node->get_name();
-		if (node->get_script().get_type() != Variant::NIL && node->get_script().get_validated_object() != nullptr) {
-			return fail(name + ": scripts cannot run on the 3DS scene runtime. Use a script-free main scene.");
-		}
+		Ref<Script> script = node->get_script();
+		bool root_space = parent.is_equal_approx(Transform3D());
+		int inherited_role = role;
 		Node3D *spatial = Object::cast_to<Node3D>(node);
 		if (!spatial && node->get_class() != "Node") {
 			return fail(name + ": unsupported node type " + node->get_class() + ".");
 		}
 		if (spatial) {
 			if (!spatial->is_visible()) {
+				if (script.is_valid()) {
+					return fail(name + ": scripted actors must be visible when exported.");
+				}
 				return true;
 			}
 			parent = spatial->is_set_as_top_level() ? spatial->get_transform() : parent * spatial->get_transform();
@@ -161,6 +212,23 @@ struct CTRWriter {
 			role = 2;
 		} else if (name.begins_with("Wall")) {
 			role = 3;
+		}
+		if (actor && (role != inherited_role || (spatial && spatial->is_set_as_top_level()))) {
+			return fail(name + ": scripted actors cannot contain independent gameplay nodes or top-level children.");
+		}
+		if (script.is_valid()) {
+			if (actor || inherited_role || role > 1 || !spatial || (!root_space && !spatial->is_set_as_top_level()) ||
+					(node->get_class() != "Node3D" && node->get_class() != "MeshInstance3D") ||
+					!parent.basis.is_equal_approx(Basis()) || !parent.origin.is_finite()) {
+				return fail(name + ": attach a script to an unrotated, unscaled Node3D or MeshInstance3D in world space. Script the Player root or a scenery actor.");
+			}
+			if (!program.compile(script, parent.origin)) {
+				return fail(name + ": " + program.error);
+			}
+			actor = program.actors.size();
+		}
+		if (actor && Object::cast_to<Camera3D>(node)) {
+			return fail(name + ": place the camera outside the scripted actor.");
 		}
 		if (Camera3D *cam = Object::cast_to<Camera3D>(node)) {
 			if (fov || cam->get_projection() != Camera3D::PROJECTION_PERSPECTIVE) {
@@ -185,7 +253,7 @@ struct CTRWriter {
 				pickups += surfaces;
 			}
 			for (int i = 0; i < surfaces; i++) {
-				if (!draw(mi, parent, i, role)) {
+				if (!draw(mi, parent, i, role, actor)) {
 					return false;
 				}
 			}
@@ -193,18 +261,18 @@ struct CTRWriter {
 			return fail(name + ": unsupported 3D node type " + node->get_class() + ".");
 		}
 		for (int i = 0; i < node->get_child_count(); i++) {
-			if (!walk(node->get_child(i), parent, role)) {
+			if (!walk(node->get_child(i), parent, role, actor)) {
 				return false;
 			}
 		}
 		return true;
 	}
-	bool write(Node *root, const String &dest, Color background) {
+	bool write(Node *root, const String &dest, Color background, bool follow) {
 		file = FileAccess::open(dest, FileAccess::WRITE);
 		if (file.is_null()) {
 			return fail("Cannot create scene.bin.");
 		}
-		for (int j = 0; j < 88; j++) {
+		for (int j = 0; j < 96; j++) {
 			file->store_8(0);
 		}
 		if (!walk(root, Transform3D(), 0)) {
@@ -229,9 +297,15 @@ struct CTRWriter {
 			float distance = MAX(0.1f, (center - eye).dot(target - eye));
 			target = eye + (target - eye) * distance;
 		}
+		for (const auto &actor : program.actors) {
+			vector(actor.origin);
+			for (float value : actor.initial) {
+				file->store_float(value);
+			}
+		}
 		file->seek(0);
 		file->store_32(0x52544347);
-		file->store_32(1);
+		file->store_32(2);
 		file->store_32(count);
 		vector(eye);
 		vector(target);
@@ -242,6 +316,9 @@ struct CTRWriter {
 		for (int i = 0; i < MIN(31, title.length()); i++) {
 			file->store_8(title[i] >= 32 && title[i] < 127 ? title[i] : ' ');
 		}
+		file->seek(88);
+		file->store_32(program.actors.size());
+		file->store_32(follow ? 1 : 0);
 		file->flush();
 		if (file->get_error() != OK) {
 			return fail("Failed to flush scene.bin.");
@@ -255,8 +332,8 @@ struct CTRWriter {
 String CTRExport::tool(const String &file) const {
 	String base = OS::get_singleton()->get_executable_path().get_base_dir().path_join("ctr");
 #ifdef WINDOWS_ENABLED
-	if (file == "makerom") {
-		return base.path_join("makerom.exe");
+	if (file == "makerom" || file == "3dsxtool") {
+		return base.path_join(file + ".exe");
 	}
 #endif
 	return base.path_join(file);
@@ -274,12 +351,13 @@ Ref<Texture2D> CTRExport::get_logo() const {
 	return ImageTexture::create_from_image(img);
 }
 void CTRExport::get_export_options(List<ExportOption> *out) const {
+	out->push_back(ExportOption(PropertyInfo(Variant::BOOL, "scene/follow_player"), false));
 	out->push_back(ExportOption(PropertyInfo(Variant::COLOR, "scene/background"), Color::html("142e45")));
 	out->push_back(ExportOption(PropertyInfo(Variant::INT, "application/unique_id", PROPERTY_HINT_RANGE, "1,1048575,1"), 0xf5a12));
 }
 bool CTRExport::has_valid_export_configuration(const Ref<EditorExportPreset> &, String &reason, bool &missing, bool debug) const {
 	missing = false;
-	for (const char *file : { "makerom", "game.rsf", "runtime.elf" }) {
+	for (const char *file : { "makerom", "game.rsf", "runtime.elf", "3dsxtool" }) {
 		if (!FileAccess::exists(tool(file))) {
 			missing = true;
 			reason += "Missing " + tool(file) + "\n";
@@ -301,10 +379,13 @@ bool CTRExport::has_valid_project_configuration(const Ref<EditorExportPreset> &p
 	return true;
 }
 Error CTRExport::export_project(const Ref<EditorExportPreset> &preset, bool debug, const String &path, BitField<DebugFlags> flags) {
-	auto fail = [&](String why) {add_message(EXPORT_MESSAGE_ERROR,"3DS",why);return FAILED; };
+	auto fail = [&](String why) {
+		add_message(EXPORT_MESSAGE_ERROR, "3DS", why);
+		return FAILED;
+	};
 	String ext = path.get_extension().to_lower();
-	if (ext != "3ds" && ext != "cci") {
-		return fail("Choose a .3ds or .cci destination.");
+	if (ext != "3ds" && ext != "cci" && ext != "3dsx") {
+		return fail("Choose a .3ds, .cci or .3dsx destination.");
 	}
 	String reason;
 	bool missing = false;
@@ -333,45 +414,88 @@ Error CTRExport::export_project(const Ref<EditorExportPreset> &preset, bool debu
 		return fail("Main scene could not be instantiated.");
 	}
 	CTRWriter writer;
-	bool ok = writer.write(root, assets.path_join("scene.bin"), preset->get("scene/background"));
+	bool ok = writer.write(root, assets.path_join("scene.bin"), preset->get("scene/background"), preset->get("scene/follow_player"));
 	memdelete(root);
 	if (!ok) {
 		return fail(writer.problem);
 	}
-	String temp = work.path_join("game.3ds");
-	List<String> args;
-	for (const char *arg : { "-f", "cci", "-target", "t", "-desc", "app:4", "-rsf" }) {
-		args.push_back(arg);
+	String executable = work.path_join("game.elf");
+	if (!writer.program.link(tool("runtime.elf"), executable)) {
+		return fail(writer.program.error);
 	}
-	args.push_back(tool("game.rsf"));
-	args.push_back("-elf");
-	args.push_back(tool("runtime.elf"));
-	args.push_back("-DAPPID=0x" + String::num_int64(int64_t(preset->get("application/unique_id")), 16));
-	args.push_back("-DASSETS=" + assets.replace("\\", "/"));
-	args.push_back("-o");
-	args.push_back(temp);
+	String icon = work.path_join("game.smdh");
+	if (!write_smdh(icon, GLOBAL_GET("application/config/name"))) {
+		return fail("Could not prepare 3DS title and icon.");
+	}
+	bool launcher = ext == "3dsx";
+	String temp = work.path_join(launcher ? "game.3dsx" : "game.3ds");
+	String packer = launcher ? "3dsxtool" : "makerom";
+	List<String> args;
+	if (launcher) {
+		args.push_back(executable);
+		args.push_back(temp);
+		args.push_back("--smdh=" + icon);
+		args.push_back("--romfs=" + assets.replace("\\", "/"));
+	} else {
+		for (const char *arg : { "-f", "cci", "-target", "t", "-desc", "app:4", "-rsf" }) {
+			args.push_back(arg);
+		}
+		args.push_back(tool("game.rsf"));
+		args.push_back("-icon");
+		args.push_back(icon);
+		args.push_back("-elf");
+		args.push_back(executable);
+		args.push_back("-DAPPID=0x" + String::num_int64(int64_t(preset->get("application/unique_id")), 16));
+		args.push_back("-DASSETS=" + assets.replace("\\", "/"));
+		args.push_back("-o");
+		args.push_back(temp);
+	}
 	int code = -1;
 	String output;
-	Error e = OS::get_singleton()->execute(tool("makerom"), args, &output, &code, true);
+	Error e = OS::get_singleton()->execute(tool(packer), args, &output, &code, true);
 	if (e != OK || code != 0) {
-		return fail("makerom failed (" + itos(code) + "). " + output);
+		return fail(packer + " failed (" + itos(code) + "). " + output);
 	}
 	Ref<FileAccess> rom = FileAccess::open(temp, FileAccess::READ);
 	if (rom.is_null() || rom->get_length() < 0x4200) {
-		return fail("makerom did not produce a cartridge image.");
+		return fail(packer + " did not produce a complete output.");
 	}
-	rom->seek(0x100);
-	if (rom->get_32() != 0x4453434e) {
-		return fail("NCSD header missing.");
-	}
-	rom->seek(0x120);
-	uint64_t ncch = uint64_t(rom->get_32()) * 512;
-	if (!ncch || ncch + 512 > rom->get_length()) {
-		return fail("Invalid application partition.");
-	}
-	rom->seek(ncch + 0x100);
-	if (rom->get_32() != 0x4843434e) {
-		return fail("NCCH header missing.");
+	if (launcher) {
+		if (rom->get_32() != 0x58534433 || rom->get_16() < 44) {
+			return fail("Invalid 3DSX header.");
+		}
+		rom->seek(40);
+		uint64_t romfs = rom->get_32();
+		if (!romfs || romfs + 40 > rom->get_length()) {
+			return fail("Missing 3DSX RomFS.");
+		}
+	} else {
+		rom->seek(0x100);
+		if (rom->get_32() != 0x4453434e) {
+			return fail("NCSD header missing.");
+		}
+		rom->seek(0x120);
+		uint64_t ncch = uint64_t(rom->get_32()) * 512;
+		uint64_t length = uint64_t(rom->get_32()) * 512;
+		if (ncch < 0x4000 || length < 512 || ncch + length > rom->get_length()) {
+			return fail("Invalid application partition.");
+		}
+		rom->seek(ncch + 0x100);
+		if (rom->get_32() != 0x4843434e) {
+			return fail("NCCH header missing.");
+		}
+		for (int area : { 0x1a0, 0x1b0 }) {
+			rom->seek(ncch + area);
+			uint64_t offset = uint64_t(rom->get_32()) * 512;
+			uint64_t size = uint64_t(rom->get_32()) * 512;
+			if (!offset || !size || offset + size > length) {
+				return fail("Invalid ExeFS or RomFS extent.");
+			}
+			rom->seek(ncch + offset);
+			if (rom->get_32() != (area == 0x1a0 ? 0x646f632eu : 0x43465649u)) {
+				return fail("Missing .code or IVFC header.");
+			}
+		}
 	}
 	rom.unref();
 	String dest = ProjectSettings::get_singleton()->globalize_path(path);
@@ -381,6 +505,6 @@ Error CTRExport::export_project(const Ref<EditorExportPreset> &preset, bool debu
 	if (DirAccess::copy_absolute(temp, dest) != OK) {
 		return fail("Cannot write " + dest);
 	}
-	add_message(EXPORT_MESSAGE_INFO, "3DS", vformat("Exported %d surfaces to %s", writer.count, dest));
+	add_message(EXPORT_MESSAGE_INFO, "3DS", vformat("Exported %d surfaces and %d native scripts (%d ARM bytes) to %s", writer.count, writer.program.actors.size(), writer.program.words.size() * 4, dest));
 	return OK;
 }

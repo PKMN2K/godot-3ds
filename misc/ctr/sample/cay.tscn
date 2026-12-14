@@ -1,5 +1,7 @@
-[gd_scene load_steps=72 format=3]
+[gd_scene load_steps=74 format=3]
 
+[ext_resource type="Script" path="res://player.gd" id="2_player"]
+[ext_resource type="Script" path="res://tide.gd" id="3_tide"]
 [ext_resource type="PackedScene" path="res://sunstone.bch" id="1_gem"]
 
 [sub_resource type="StandardMaterial3D" id="M_35bad0"]
@@ -387,6 +389,7 @@ mesh = SubResource("Geo_6")
 [node name="Ripple1" type="MeshInstance3D" parent="."]
 position = Vector3(-1.68, -0.79, -5.34286)
 mesh = SubResource("Geo_7")
+script = ExtResource("3_tide")
 
 [node name="Ripple2" type="MeshInstance3D" parent="."]
 position = Vector3(8.64, -0.79, -2.18571)
@@ -767,6 +770,7 @@ mesh = SubResource("Geo_26")
 [node name="Player" type="MeshInstance3D" parent="."]
 position = Vector3(-3.6, 0.49, 1.7)
 mesh = SubResource("Geo_28")
+script = ExtResource("2_player")
 
 [node name="Boot0" type="MeshInstance3D" parent="Player"]
 position = Vector3(-0.21, -0.33, 0.08)

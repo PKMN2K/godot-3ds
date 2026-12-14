@@ -1,6 +1,8 @@
-# Godot CTR 0.1
+# Godot CTR 0.2
 
-This experimental branch adds native BCH scene import and a Nintendo 3DS export preset. The exported cartridge runs a limited, single-scene homebrew runtime. [Build notes and tests](misc/ctr/README.md) · [Getting started and limitations](misc/ctr/START-HERE.txt)
+Build small 3D homebrew games for Nintendo 3DS in Godot 4.4.1. **Project → Export → Nintendo 3DS** produces `.3ds`, `.cci` and `.3dsx` files. The built-in exporter compiles a limited GDScript subset to ARM11 and packages one scene for a custom devkitPro runtime. General Godot project compatibility is still out of scope.
+
+[Get started](misc/ctr/START-HERE.txt) · [Build and test](misc/ctr/README.md) · [Supported GDScript](misc/ctr/Native-Scripting.md) · [Sample game](misc/ctr/sample)
 
 ---
 

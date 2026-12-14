@@ -1,83 +1,64 @@
-GODOT CTR   /   0.1   /   Windows x64
-Experimental fork of Godot 4.4.1
+GODOT CTR 0.2     /     Nintendo 3DS homebrew     /     Godot 4.4.1
 
-GET STARTED
+BUILD YOUR FIRST GAME
 
-1. Extract the full Windows ZIP into a writable folder. Keep the ctr
-   directory beside Godot-CTR.exe. No separate SDK is needed for export.
-2. Double-click Open-Sunstone-Cay.cmd, or open Godot-CTR.exe and import
-   Sunstone-Cay/project.godot. Wait for the first asset scan.
-3. Open cay.tscn. The five orange gems are instances of sunstone.bch.
-   Move a gem and save the scene.
-4. Choose Project > Export > Nintendo 3DS > Export Project. Save as
-   a .3ds or .cci file. Both use the unencrypted CCI cartridge format.
-   Export-Sunstone-Cay.cmd also builds the included sample directly.
-5. Load the exported file in a compatible 3DS emulator. If the file chooser
-   only shows .cci files, change the .3ds extension to .cci. The bytes are
-   identical. This homebrew image is intended for emulators. It has no
-   retail signature. It is not a .3dsx Homebrew Launcher application.
+1. Extract the entire Windows ZIP to a writable directory. Keep ctr beside
+   Godot-CTR.exe. The Windows package includes the ARM runtime and packers.
+   This build uses the OpenGL Compatibility renderer, fallback text server
+   and a reduced set of editor modules.
+2. Double-click Open-Sunstone-Cay.cmd. Open cay.tscn after the asset scan.
+3. In player.gd, change the running speed from 5.0 to 7.0. Save the script.
+   Move a Pickup node in the 3D view and save the scene.
+4. Choose Project > Export > Nintendo 3DS > Export Project. Save a .3ds,
+   .cci or .3dsx file outside the project folder. Use Export Project for
+   all three. Export PCK/ZIP only produces a Godot data archive.
+5. Open the export in a compatible emulator. If the file picker expects
+   .cci, rename the .3ds extension or select .cci during export.
 
-CONTROLS
+Export-Sunstone-Cay.cmd builds both game formats from the saved project.
+The .3ds and .cci extensions represent the same unencrypted cartridge
+format. The .3dsx build has embedded RomFS data for Homebrew Launcher.
+The cartridge image carries no retail signature. An unmodified 3DS
+will not launch these as retail games.
 
-Use the Circle Pad or D-pad to find the five gems. Hold B to run.
-A resets the game and START exits. The bottom screen shows the score.
-The built-in 3DS controls run inside the exported image. Godot's desktop
-Play button previews the static scene only.
+SUNSTONE CAY
+
+Collect the five orange crystals. The lower screen shows the player,
+walls, remaining crystals and score. Use the Circle Pad or D-pad to move.
+Hold B to run. Press A to hop, SELECT to reset and START to exit.
+Hopping is visual. Collisions use the player's footprint in the X/Z plane.
+
+On desktop, arrows, Escape and Enter correspond to movement, run and hop.
+The editor Play button previews the GDScript. The native runtime supplies
+the collection, walls, map and score when you run the exported game.
 
 YOUR OWN PROJECT
 
-Create a Godot 4.4 project using Compatibility rendering. Copy a standalone
-.bch model into the project. After import, drag it from the FileSystem dock
-into a 3D scene. Save that scene as the main scene. Choose Project > Export
-> Add > Nintendo 3DS and use Export Project. Export PCK/ZIP creates a data
-archive and is unsuitable for a cartridge.
+Use a copy of a Godot 4.4 project and Compatibility rendering. Create a
+Node3D scene, add a MeshInstance3D with a BoxMesh, then save the scene
+and select it as the main scene. Choose Project > Export > Add > Nintendo
+3DS. Use a different application Unique ID for each cartridge project.
 
-Start with a single visible mesh. The runtime frames it automatically.
-With no Player, use Left/Right to orbit and Up/Down to zoom. Add one
-perspective Camera3D to choose the initial view.
+  Player      One MeshInstance3D or a Node3D with child meshes.
+              Its first visible mesh supplies the collision footprint.
+  Pickup...   Each visible mesh surface acts as a rotating collectible.
+  Wall...     Each mesh blocks movement using its X/Z bounding rectangle.
+  Other       Static scenery or an independent scripted actor.
 
-Use these case-sensitive node names for the collectible game mode.
+Names are case-sensitive. No Player gives an orbit viewer. With a Player,
+add one perspective Camera3D above the ground facing down toward -Z.
+Enable Scene > Follow Player in the preset for a moving camera. Use a
+top-level actor with an unrotated, unscaled transform for a script.
+Its visible child meshes travel together. Keep the camera outside it.
 
-  Player     One MeshInstance3D or a Node3D containing visible meshes.
-             Its first mesh supplies the collision footprint.
-  Pickup01   Any name beginning with Pickup. Each visible mesh surface
-             counts as one spinning collectible. Use one surface per gem.
-  WallNorth  Any name beginning with Wall. Each mesh blocks the player
-             using its X/Z bounding rectangle. Walls also bound the map.
-  Other      Static scenery. Keep labels outside the reserved prefixes.
+This fork has a small native compiler. Try the included player.gd and
+tide.gd first. Scripts can use _process(delta), initialized float and bool
+variables, arithmetic, if/elif/else, comparisons, sin, cos, absf, sqrt,
+position.x/y/z, rotation.y, visible and a fixed set of Input actions.
+The Native-Scripting.md guide covers supported syntax and limits.
 
-The controls move along world X and Z. Use a camera facing toward -Z
-and angle it down over the board. The camera stays fixed in game mode.
-Choose a different export Unique ID for each project used in one emulator.
-
-WHAT THIS VERSION SUPPORTS
-
-The editor includes a C++ BCH scene importer and a C++ 3DS export target.
-The console runs a dedicated ARM11 player built with libctru and citro3d.
-It reads the visible geometry of one saved main scene, including instances.
-This is a limited scene exporter. It does not run arbitrary Godot projects.
-
-  * BCH static triangle geometry, normals, vertex colors, primary UVs
-    and common embedded textures. Bones, animations, separate animation
-    banks, custom shader programs, game archives and encrypted files are
-    outside this version. Skinned data may appear distorted when imported
-    as static geometry. Some files need manual material assignment.
-  * Node, Node3D, Marker3D, MeshInstance3D, one perspective Camera3D and
-    a DirectionalLight3D for desktop preview. Use triangle meshes and
-    StandardMaterial3D. The player bakes a fixed light, vertex color and
-    albedo, with nearest texture filtering and alpha cutout. It omits
-    dynamic shadows, screen effects, complex materials and stereoscopy.
-  * No GDScript, C#, autoloads, general physics, audio, UI, scene changes,
-    skinning, animation players or custom shaders on the console. Unsupported
-    scripts and node types cause an export error. Check the export log.
-  * Up to 384 surfaces, 60,000 triangles per surface, and a combined
-    12 MiB of expanded geometry and textures. The exporter resizes albedo
-    images to powers of two between 8 and 512 pixels per dimension.
-    Keep projects small. Geometry and textures repeat for each instance.
-
-If the preset is missing, check that you launched this fork. If the
-exporter reports missing files, restore the complete ctr folder from
-the ZIP. Use a separate copy before opening an existing Godot project.
-
-This is an independent experimental build. Credits and third-party license
-texts are in notices. The included art and sample were made for this fork.
+One saved 3D scene is exported. A general Godot runtime, full GDScript,
+C#, 2D nodes, audio, scene changes, complex physics, shaders, skeletal
+animation and stereoscopic output are outside this build. Check the
+export log for unsupported nodes and statements. Source and test notes
+are in the ctr branch of https://github.com/PKMN2K/godot-3ds .

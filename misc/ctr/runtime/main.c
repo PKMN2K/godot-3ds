@@ -1,4 +1,5 @@
 // Small, standalone libctru scene player. All file fields are little-endian.
+#include "abi.h"
 #include "shader.h"
 #include <3ds.h>
 #include <citro3d.h>
@@ -25,11 +26,12 @@ typedef struct {
 	float fov;
 	u32 background;
 	char title[32];
+	u32 actors, follow;
 } Scene;
 typedef struct {
 	u32 type, count;
 	Vec center, half;
-	u32 w, h;
+	u32 w, h, actor;
 } Part;
 typedef struct {
 	Part part;
@@ -37,7 +39,17 @@ typedef struct {
 	C3D_Tex tex;
 	bool taken;
 } Draw;
-_Static_assert(sizeof(Scene) == 88 && sizeof(Part) == 40 && sizeof(Vertex) == 36, "Scene layout");
+typedef struct {
+	Vec origin;
+	float initial[CTR_TEMP - CTR_VARIABLES];
+} Actor;
+typedef float (*MathFn)(float);
+extern void ctr_process(float *state, const MathFn *functions);
+static const MathFn math_functions[] = { sinf, cosf };
+static Actor actors[CTR_MAX_ACTORS];
+static float state[CTR_MAX_ACTORS][CTR_STATE_FLOATS];
+_Static_assert(sizeof(Actor) == 180 && sizeof(state[0]) == 512, "ARM ABI");
+_Static_assert(sizeof(Scene) == 96 && sizeof(Part) == 44 && sizeof(Vertex) == 36, "Scene layout");
 static Draw draws[384];
 static Scene scene;
 static int player = -1, total, score;
@@ -52,7 +64,7 @@ static bool size_ok(u32 n) {
 }
 
 static bool load_scene(FILE *f) {
-	if (!f || fread(&scene, sizeof(scene), 1, f) != 1 || memcmp(scene.magic, "GCTR", 4) || scene.version != 1 || scene.count < 1 || scene.count > 384) {
+	if (!f || fread(&scene, sizeof(scene), 1, f) != 1 || memcmp(scene.magic, "GCTR", 4) || scene.version != 2 || scene.actors > CTR_MAX_ACTORS || scene.count < 1 || scene.count > 384) {
 		return false;
 	}
 	scene.title[31] = 0;
@@ -61,7 +73,7 @@ static bool load_scene(FILE *f) {
 		Draw *d = &draws[i];
 		Part *p = &d->part;
 		if (fread(p, sizeof(*p), 1, f) != 1 || !p->count || p->count > 180000 || p->count % 3 ||
-				p->type > WALL || !size_ok(p->w) || !size_ok(p->h)) {
+				p->type > WALL || p->actor > scene.actors || (p->actor && p->type > PLAYER) || !size_ok(p->w) || !size_ok(p->h)) {
 			return false;
 		}
 		unsigned bytes = p->count * sizeof(Vertex) + p->w * p->h * 4;
@@ -85,19 +97,122 @@ static bool load_scene(FILE *f) {
 			++total;
 		}
 	}
-	return true;
+	return fread(actors, sizeof(Actor), scene.actors, f) == scene.actors && fgetc(f) == EOF;
+}
+static void reset(void) {
+	dx = dz = yaw = 0;
+	score = 0;
+	zoom = 1;
+	for (unsigned i = 0; i < scene.count; ++i) {
+		draws[i].taken = false;
+	}
+	memset(state, 0, sizeof(state));
+	for (unsigned i = 0; i < scene.actors; ++i) {
+		memcpy(state[i], &actors[i].origin, sizeof(Vec));
+		state[i][4] = 1;
+		memcpy(state[i] + CTR_VARIABLES, actors[i].initial, sizeof(actors[i].initial));
+	}
+}
+// The lower LCD is RGB565, column-major, with the origin at bottom left.
+static PrintConsole *lower;
+static void rect(int x, int y, int w, int h, u16 color) {
+	int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
+	for (int i = x0; i < x + w && i < 320; ++i) {
+		for (int j = y0; j < y + h && j < 240; ++j) {
+			lower->frameBuffer[i * 240 + 239 - j] = color;
+		}
+	}
+}
+static void label(int x, int y, const char *text, u16 ink, int scale) {
+	for (; *text && x < 320; ++text, x += 8 * scale) {
+		unsigned c = (unsigned char)*text - lower->font.asciiOffset;
+		if (c >= lower->font.numChars) {
+			continue;
+		}
+		const u8 *glyph = lower->font.gfx + 8 * c;
+		for (int j = 0; j < 8; ++j) {
+			for (int i = 0; i < 8; ++i) {
+				if (glyph[j] & (128 >> i)) {
+					rect(x + scale * i, y + scale * j, scale, scale, ink);
+				}
+			}
+		}
+	}
+}
+static void diamond(int x, int y, int r, u16 color) {
+	for (int i = -r; i <= r; ++i) {
+		int width = r - abs(i);
+		rect(x - width, y + i, 2 * width + 1, 1, color);
+	}
 }
 static void hud(void) {
-	consoleClear();
-	printf("\x1b[3;3H%s", scene.title);
-	if (player >= 0) {
-		printf("\x1b[8;3HCollected   %d / %d", score, total);
-		printf("\x1b[11;3H%s", total && score == total ? "Complete!  Press A to replay." : "Circle Pad / D-pad    Move");
-		printf("\x1b[17;3HB   Run");
-	} else {
-		printf("\x1b[8;3HLeft / Right   Orbit\x1b[11;3HUp / Down      Zoom");
+	const u16 navy = 0x0925, water = 0x11eb, grid = 0x122c, aqua = 0x5e9b;
+	const u16 white = 0xf7de, gold = 0xfe68, coral = 0xfb28;
+	rect(0, 0, 320, 240, navy);
+	int scale = strlen(scene.title) <= 13 ? 2 : 1;
+	label(14, 20 - 4 * scale, scene.title, white, scale);
+	if (total) {
+		char progress[24];
+		snprintf(progress, sizeof(progress), "%d/%d", score, total);
+		int left = 304 - 8 * strlen(progress);
+		diamond(left - 13, 19, 5, gold);
+		label(left, 16, progress, gold, 1);
 	}
-	printf("\x1b[20;3HA   Reset\x1b[23;3HSTART   Exit");
+	rect(12, 39, 296, 162, water);
+	if (player >= 0) {
+		for (int x = 16; x < 308; x += 12) {
+			for (int y = 43; y < 201; y += 12) {
+				rect(x, y, 1, 1, grid + 0x0820);
+			}
+		}
+		Vec center = draws[player].part.center;
+		float px = center.x + dx, pz = center.z + dz;
+		float min_x = px - 0.5f, max_x = px + 0.5f, min_z = pz - 0.5f, max_z = pz + 0.5f;
+		for (unsigned i = 0; i < scene.count; ++i) {
+			Part p = draws[i].part;
+			if (p.type != WALL && p.type != PICKUP) {
+				continue;
+			}
+			min_x = fminf(min_x, p.center.x - p.half.x);
+			min_z = fminf(min_z, p.center.z - p.half.z);
+			max_x = fmaxf(max_x, p.center.x + p.half.x);
+			max_z = fmaxf(max_z, p.center.z + p.half.z);
+		}
+		float k = fminf(268.f / (max_x - min_x), 140.f / (max_z - min_z));
+		float cx = min_x * 0.5f + max_x * 0.5f, cz = min_z * 0.5f + max_z * 0.5f;
+		for (unsigned i = 0; i < scene.count; ++i) {
+			Part p = draws[i].part;
+			if (p.type != WALL && p.type != PICKUP) {
+				continue;
+			}
+			int x = 160 + (int)((p.center.x - cx) * k);
+			int y = 120 + (int)((p.center.z - cz) * k);
+			if (p.type == WALL) {
+				int w = (int)(p.half.x * k + 0.5f), h = (int)(p.half.z * k + 0.5f);
+				rect(x - w, y - h, w * 2 + 1, h * 2 + 1, 0x2c32);
+			} else if (draws[i].taken) {
+				diamond(x, y, 2, aqua);
+			} else {
+				diamond(x, y, 5, navy);
+				diamond(x, y, 4, gold);
+				diamond(x - 1, y - 1, 1, white);
+			}
+		}
+		int x = 160 + (int)((px - cx) * k), y = 120 + (int)((pz - cz) * k);
+		diamond(x, y, 7, navy);
+		diamond(x, y, 6, white);
+		diamond(x, y, 4, coral);
+		if (score && score == total) {
+			rect(104, 109, 112, 22, navy);
+			label(124, 116, "Complete!", gold, 1);
+		}
+	} else {
+		label(80, 99, "Left / Right   Orbit", aqua, 1);
+		label(80, 132, "Up / Down      Zoom", white, 1);
+	}
+	label(14, 217, scene.actors ? "SELECT  Reset" : "A  Reset", aqua, 1);
+	label(218, 217, "START  Exit", white, 1);
+	GSPGPU_FlushDataCache(lower->frameBuffer, 320 * 240 * 2);
 }
 static bool touches(Part p, float x, float z) {
 	Part me = draws[player].part;
@@ -114,14 +229,11 @@ static bool blocked(float x, float z) {
 }
 static void update(float dt) {
 	u32 k = hidKeysHeld();
-	if (hidKeysDown() & KEY_A) {
-		score = 0;
-		dx = dz = yaw = 0;
-		zoom = 1;
-		for (unsigned i = 0; i < scene.count; i++) {
-			draws[i].taken = false;
-		}
+	u32 down = hidKeysDown();
+	if (down & (scene.actors ? KEY_SELECT : KEY_A)) {
+		reset();
 		hud();
+		return;
 	}
 	circlePosition stick;
 	hidCircleRead(&stick);
@@ -130,17 +242,51 @@ static void update(float dt) {
 		x = stick.dx / 150.f;
 		z = -stick.dy / 150.f;
 	}
+	float divisor = fmaxf(1, sqrtf(x * x + z * z));
+	x /= divisor;
+	z /= divisor;
+	if (scene.actors) {
+		const u32 key[8] = { KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_A, KEY_B, KEY_X, KEY_Y };
+		float strengths[4] = { fmaxf(0, -x), fmaxf(0, x), fmaxf(0, -z), fmaxf(0, z) };
+		for (unsigned i = 0; i < scene.actors; ++i) {
+			state[i][5] = dt;
+			for (int j = 0; j < 8; ++j) {
+				state[i][CTR_HELD + j] = j < 4 ? strengths[j] : !!(k & key[j]);
+				state[i][CTR_PRESSED + j] = !!(down & key[j]);
+			}
+		}
+		ctr_process(state[0], math_functions);
+		for (unsigned i = 0; i < scene.actors; ++i) {
+			for (int j = 0; j < 5; ++j) {
+				if (!isfinite(state[i][j])) {
+					reset();
+					hud();
+					return;
+				}
+			}
+		}
+	}
 	if (player < 0) {
 		yaw += x * dt * 2;
 		zoom = fminf(4, fmaxf(0.15f, zoom + z * dt));
 		return;
 	}
-	float step = dt * ((k & KEY_B) ? 5 : 3) / fmaxf(1, sqrtf(x * x + z * z));
-	if (!blocked(dx + x * step, dz)) {
-		dx += x * step;
+	u32 actor = draws[player].part.actor;
+	float step = dt * ((k & KEY_B) ? 5 : 3);
+	float tx = dx + x * step, tz = dz + z * step;
+	if (actor) {
+		tx = state[actor - 1][0] - actors[actor - 1].origin.x;
+		tz = state[actor - 1][2] - actors[actor - 1].origin.z;
 	}
-	if (!blocked(dx, dz + z * step)) {
-		dz += z * step;
+	if (!blocked(tx, dz)) {
+		dx = tx;
+	}
+	if (!blocked(dx, tz)) {
+		dz = tz;
+	}
+	if (actor) {
+		state[actor - 1][0] = actors[actor - 1].origin.x + dx;
+		state[actor - 1][2] = actors[actor - 1].origin.z + dz;
 	}
 	for (unsigned i = 0; i < scene.count; i++) {
 		Draw *d = &draws[i];
@@ -160,6 +306,12 @@ static void render(float seconds) {
 		eye.y = target.y + zoom * (eye.y - target.y);
 		eye.z = target.z + zoom * (b * cosf(yaw) - a * sinf(yaw));
 	}
+	if (player >= 0 && scene.follow) {
+		eye.x += dx;
+		target.x += dx;
+		eye.z += dz;
+		target.z += dz;
+	}
 	Mtx_LookAt(&view, eye, target, up, false);
 	Mtx_Multiply(&vp, &proj, &view);
 	for (unsigned i = 0; i < scene.count; i++) {
@@ -169,7 +321,16 @@ static void render(float seconds) {
 			continue;
 		}
 		C3D_Mtx m = vp;
-		if (p.type == PLAYER) {
+		if (p.actor) {
+			float *a = state[p.actor - 1];
+			Vec origin = actors[p.actor - 1].origin;
+			if (a[4] == 0) {
+				continue;
+			}
+			Mtx_Translate(&m, a[0], a[1], a[2], true);
+			Mtx_RotateY(&m, a[3], true);
+			Mtx_Translate(&m, -origin.x, -origin.y, -origin.z, true);
+		} else if (p.type == PLAYER) {
 			Mtx_Translate(&m, dx, 0, dz, true);
 		}
 		if (p.type == PICKUP) {
@@ -187,7 +348,7 @@ static void render(float seconds) {
 }
 int main(void) {
 	gfxInitDefault();
-	consoleInit(GFX_BOTTOM, NULL);
+	lower = consoleInit(GFX_BOTTOM, NULL);
 	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
 	Result mount = romfsInit();
 	FILE *f = fopen("romfs:/scene.bin", "rb");
@@ -224,9 +385,12 @@ int main(void) {
 	C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_ALL);
 	C3D_AlphaTest(true, GPU_GREATER, 127);
 	Mtx_PerspTilt(&proj, scene.fov, 400.f / 240.f, 0.05f, 1000.f, false);
+	reset();
 	hud();
 	u64 prev = osGetTime();
 	float elapsed = 0;
+	float map_x = 0, map_z = 0;
+	unsigned frame = 0;
 	while (aptMainLoop()) {
 		hidScanInput();
 		if (hidKeysDown() & KEY_START) {
@@ -237,6 +401,11 @@ int main(void) {
 		prev = t;
 		elapsed += dt;
 		update(dt);
+		if (++frame % 4 == 0 && (dx != map_x || dz != map_z)) {
+			hud();
+			map_x = dx;
+			map_z = dz;
+		}
 		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 		C3D_RenderTargetClear(screen, C3D_CLEAR_ALL, scene.background, 0);
 		C3D_FrameDrawOn(screen);

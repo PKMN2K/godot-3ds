@@ -26,6 +26,7 @@ public:
 		List<String> r;
 		r.push_back("3ds");
 		r.push_back("cci");
+		r.push_back("3dsx");
 		return r;
 	}
 	void get_export_options(List<ExportOption> *out) const override;

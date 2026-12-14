@@ -33,6 +33,7 @@ https://github.com/brandonpelfrey/Fast-BVH
 MIT License
 Copyright (c) 2012 Brandon Pelfrey
 */
+#include <cstdlib>
 #include "xatlas.h"
 #ifndef XATLAS_C_API
 #define XATLAS_C_API 0

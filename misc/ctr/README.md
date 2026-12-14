@@ -1,48 +1,56 @@
-# Godot CTR 0.1
+# Godot CTR 0.2
 
-This branch adds a built-in BCH importer and an unencrypted 3DS cartridge exporter to Godot 4.4.1. The fork is experimental. See [the quick start](START-HERE.txt) for workflow, controls, limits and project requirements.
+This experimental Godot 4.4.1 branch adds a built-in **Nintendo 3DS** export platform for small, single-scene 3D games. The editor imports BCH, compiles supported GDScript to ARM11, and builds a self-contained game. The target is a specialized libctru and citro3d player with a PICA200 vertex shader. It cannot run an arbitrary Godot project.
 
-## How it works
+[Quick start](START-HERE.txt) · [Supported scripts and nodes](Native-Scripting.md) · [Sample project](sample) · [Compiler](../../editor/ctr/arm_program.h)
 
-- `editor/ctr/bch_reader.h` parses a bounded copy of the input, resolves BCH sections, decodes PICA register writes and reads interleaved vertices and indexed triangles. It accepts compatibility bytes 0x07 through 0x23, but the automated fixtures target 0x21. Other layouts can fail. Only the first texture name in 0x21+ materials is bound automatically. The reader handles the base mip of common 2D PICA formats including ETC1 and ETC1A4.
-- `editor/ctr/import.cpp` creates ImporterMeshInstance3D nodes so the normal Godot scene importer produces a PackedScene. No SPICA installation or intermediate model conversion is needed.
-- `editor/ctr/export.cpp` validates the visible main scene, flattens transforms and bakes meshes and materials. The binary scene is saved to a temporary RomFS. The editor invokes the bundled open-source makerom tool, verifies both the NCSD and application NCCH headers and copies the result to the selected destination.
-- `runtime/main.c` and `runtime/vertex.v.pica` run on the 3DS ARM11 and PICA200. The runtime has a fixed set of behaviors. It contains no Godot scripting VM or Godot engine port. It renders one monoscopic 400 by 240 view and uses the lower screen for controls and status.
+| Export Project extension | Intended use |
+| --- | --- |
+| `.3ds` or `.cci` | Unencrypted CCI for a compatible emulator. The two extensions use the same format. |
+| `.3dsx` | Homebrew Launcher executable with embedded SMDH metadata and RomFS. |
 
-## Build from the repository root
+## Build
 
-Use Godot's standard dependencies and SCons with a C++17 compiler. The distributed Windows build uses LLVM-MinGW and the Compatibility renderer. A typical local editor build is
+Start with the [Godot 4.4 source build prerequisites](https://docs.godotengine.org/en/4.4/contributing/development/compiling/index.html). Use [devkitPro](https://github.com/devkitPro) with the 3ds-dev package group, Python 3, make, and a host copy of [makerom 0.19.0](https://github.com/3DSGuy/Project_CTR/releases/tag/makerom-v0.19.0). Run from the repository root. Set DEVKITPRO to the installation directory. Keep GDScript and the 3D editor enabled.
 
 ```sh
 scons platform=linuxbsd target=editor -j4
+export MAKEROM=/absolute/path/to/makerom
+misc/ctr/install-template.sh bin
+EDITOR="$PWD/bin/godot.linuxbsd.editor.x86_64"
+"$EDITOR" --headless --path misc/ctr/sample --import
+"$EDITOR" --headless --path misc/ctr/sample --export-release "Nintendo 3DS" "$PWD/Sunstone-Cay.3ds"
+"$EDITOR" --headless --path misc/ctr/sample --export-release "Nintendo 3DS" "$PWD/Sunstone-Cay.3dsx"
 ```
 
-On Windows use `platform=windows`. Set up the devkitPro 3DS development tools including devkitARM, libctru, citro3d, picasso, make and Python 3. In that development shell run
+On Windows, build with `platform=windows` and use the devkitPro MSYS2 shell for the template step. The two host programs must match the desktop OS. For a cross-build, put the Windows versions of makerom.exe and 3dsxtool.exe with game.rsf and runtime.elf in the ctr folder beside the Windows editor. Export needs only those four files. Do not mix template versions. For a portable sample, place the two command files from [windows](windows) next to Godot-CTR.exe and Godot-CTR.console.exe. Copy the sample directory there as Sunstone-Cay. The packaged Windows editor uses the Compatibility renderer and the fallback text server. Some optional desktop modules and localized class documentation were omitted to reduce build size.
 
-```sh
-make -C misc/ctr/runtime
-mkdir -p bin/ctr
-cp misc/ctr/runtime/game.rsf misc/ctr/runtime/runtime.elf bin/ctr/
-```
+## What runs on the handheld
 
-Place [makerom 0.19.0](https://github.com/3DSGuy/Project_CTR/releases/tag/makerom-v0.19.0) for the editor host in `bin/ctr/`. Name it `makerom.exe` on Windows or `makerom` on Linux. Give the Linux binary execute permission. The adjacent tool directory is resolved from the editor executable. The editor does not download or run project-specified build tools.
+1. [The importer](../../editor/ctr/import.cpp) converts a supported standalone BCH into a regular Godot PackedScene. The reader decodes PICA register data, triangles, UVs, color, normals and common embedded texture formats. Game archives and animations are outside its scope.
+2. [The exporter](../../editor/ctr/export.cpp) validates the visible scene and bakes geometry into a versioned RomFS file. It traverses instantiated meshes, tracks actors, and enforces a 12 MiB expanded geometry and texture limit.
+3. The compiler uses Godot's GDScript parser. It emits ARMv6K hard-float instructions for the supported expressions, branches and assignments. The template contains a 64 KiB relocation-free function in its executable segment. The editor verifies both template markers, fills that function in a temporary ELF and leaves the source template unchanged. No writable executable memory or script interpreter is needed at runtime.
+4. [The runtime](runtime/main.c) polls controls, executes compiled code, checks wall and collectible overlaps, draws a 400 by 240 view and updates a 320 by 240 map. The editor generates title metadata, calls makerom or 3dsxtool, and checks the output before copying it to the chosen destination.
 
-## Tests
+## Verification
 
 ```sh
 misc/ctr/tests/check.sh
-python3 misc/ctr/tests/export_test.py /absolute/path/to/built/editor
+python3 -B misc/ctr/tests/export_test.py "$EDITOR" "$PWD/Sunstone-Cay.3ds"
+python3 misc/ctr/tests/inspect_cci.py "$PWD/Sunstone-Cay.3ds" --full-romfs
+# Optional independent instruction-level check, with the Python unicorn package installed
+python3 misc/ctr/tests/arm_test.py "$PWD/Sunstone-Cay.3dsx"
 ```
 
-The first test checks positions, winding, UVs, colors, signed short scaling, 8-bit and 16-bit indices, offsets and three texture formats against independently serialized fixtures. It also walks all truncations and single-byte XOR mutations of the sample. To enable instrumentation set `CXXFLAGS="-fsanitize=address,undefined -no-pie"` on compatible Linux compilers.
+The import tests cover geometry, 8-bit and 16-bit indices, textures, truncations and mutations. The end-to-end test imports a clean sample from a path containing spaces. It exports both formats, compares the scene payloads, edits a sprint-speed constant, checks that ARM code changes while the scene stays identical, rejects an unsupported call, preserves the previous output and checks a script-free CCI. The optional ARM test runs the game's compiled movement code with a controlled time step and math callbacks.
 
-The second test runs a fresh headless editor import, exports the sample from a temporary directory containing spaces, checks NCSD/NCCH, ExeFS and RomFS, verifies the five imported meshes and checks that a script prevents a second export from overwriting the first. Pass a second argument to keep a copy of the resulting cartridge. Emulator testing is separate.
+The read-only cartridge inspector checks decrypted 512-byte-unit NCSD/NCCH images with 4 KiB IVFC blocks. It reports partition layout, stack size and filesystem boundaries. It checks the extended header, ExeFS file hashes and filesystem superblocks. The optional full check covers the entire RomFS hash tree. These are structural and integrity checks. Boot tests and physical-device testing are separate.
 
-The fixture generator is a .NET 8 console program referencing the SPICA project at revision `82acbd63695e4ef8b95a92ce884f25ec1044788f`. Give it an output BCH path. The optional second argument is `wide` for the offset and 16-bit index test or `0`, `12`, or `13` for the texture fixtures. No game assets are included.
+The homebrew format uses a single application partition, its own title ID and the project's own geometry and code. Additional retail partitions and assets are unnecessary. No commercial game image, private key or proprietary SDK is a build input.
 
-## References and credits
+## Credits
 
-- [Godot](https://github.com/godotengine/godot/tree/4.4.1-stable), MIT. The changes here use the same license. The third-party include fixes enable compilation with recent LLVM-MinGW headers.
-- [SPICA by gdkchan and contributors](https://github.com/gdkchan/SPICA) for BCH, PICA and texture format research, test serialization and reference decoding.
-- [devkitPro](https://github.com/devkitPro) for libctru, citro3d, the 3DS examples and build tools.
+- [Godot](https://github.com/godotengine/godot/tree/4.4.1-stable), MIT. This branch uses the same license for its additions. The small standard-header fixes in third-party sources support LLVM-MinGW.
+- [devkitPro libctru](https://github.com/devkitPro/libctru), [citro3d](https://github.com/devkitPro/citro3d), [3dstools](https://github.com/devkitPro/3dstools) and [3ds-examples](https://github.com/devkitPro/3ds-examples).
 - [Project CTR](https://github.com/3DSGuy/Project_CTR) for makerom.
+- [SPICA](https://github.com/gdkchan/SPICA) for BCH research and reference decoding. The fixtures use the original sample geometry. GenerateFixture.cs targets .NET 8 with SPICA revision 82acbd63695e4ef8b95a92ce884f25ec1044788f.
