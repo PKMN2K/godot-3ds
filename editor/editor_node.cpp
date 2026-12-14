@@ -114,6 +114,7 @@
 #include "editor/gui/editor_title_bar.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/history_dock.h"
+#include "editor/ctr/ctr.h"
 #include "editor/import/3d/editor_import_collada.h"
 #include "editor/import/3d/resource_importer_obj.h"
 #include "editor/import/3d/resource_importer_scene.h"
@@ -7104,6 +7105,10 @@ EditorNode::EditorNode() {
 		ResourceFormatImporter::get_singleton()->add_importer(import_animation);
 
 		{
+			Ref<BCHSceneImporter> import_bch;
+			import_bch.instantiate();
+			ResourceImporterScene::add_scene_importer(import_bch);
+
 			Ref<EditorSceneFormatImporterCollada> import_collada;
 			import_collada.instantiate();
 			ResourceImporterScene::add_scene_importer(import_collada);
@@ -7165,6 +7170,9 @@ EditorNode::EditorNode() {
 	DisplayServer::set_early_window_clear_color_override(true, theme->get_color(SNAME("background"), EditorStringName(Editor)));
 
 	register_exporters();
+	Ref<CTRExport> ctr_export;
+	ctr_export.instantiate();
+	editor_export->add_export_platform(ctr_export);
 
 	ED_SHORTCUT("canvas_item_editor/pan_view", TTRC("Pan View"), Key::SPACE);
 

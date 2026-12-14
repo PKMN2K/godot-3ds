@@ -1,0 +1,17 @@
+BasicInfo:
+  Title: GodotCTR
+  ProductCode: CTR-P-GCTR
+TitleInfo:
+  Category: Application
+  UniqueId: $(APPID)
+Option:
+  UseOnSD: false
+  FreeProductCode: true
+  MediaFootPadding: false
+  EnableCrypt: false
+  EnableCompress: true
+RomFs:
+  RootPath: '$(ASSETS)'
+SystemControlInfo:
+  StackSize: 0x40000
+  RemasterVersion: 0

@@ -1,3 +1,4 @@
+#include <cstdlib>
 /*
  * Copyright (c) 2020 - 2024 the ThorVG project. All rights reserved.
 

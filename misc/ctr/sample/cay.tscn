@@ -1,0 +1,873 @@
+[gd_scene load_steps=72 format=3]
+
+[ext_resource type="PackedScene" path="res://sunstone.bch" id="1_gem"]
+
+[sub_resource type="StandardMaterial3D" id="M_35bad0"]
+albedo_color = Color(0.207843, 0.729412, 0.815686, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_0"]
+material = SubResource("M_35bad0")
+size = Vector3(80, 0.1, 80)
+
+[sub_resource type="StandardMaterial3D" id="M_84e6dd"]
+albedo_color = Color(0.517647, 0.901961, 0.866667, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_1"]
+material = SubResource("M_84e6dd")
+size = Vector3(14.9, 0.1, 10.2)
+
+[sub_resource type="StandardMaterial3D" id="M_dcfff3"]
+albedo_color = Color(0.862745, 1, 0.952941, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_2"]
+material = SubResource("M_dcfff3")
+size = Vector3(14.1, 0.1, 9.6)
+
+[sub_resource type="StandardMaterial3D" id="M_f7ca88"]
+albedo_color = Color(0.968627, 0.792157, 0.533333, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_3"]
+material = SubResource("M_f7ca88")
+size = Vector3(13.7, 0.46, 9.3)
+
+[sub_resource type="StandardMaterial3D" id="M_b27655"]
+albedo_color = Color(0.698039, 0.462745, 0.333333, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_4"]
+material = SubResource("M_b27655")
+size = Vector3(13.2, 0.33, 8.8)
+
+[sub_resource type="StandardMaterial3D" id="M_9ed664"]
+albedo_color = Color(0.619608, 0.839216, 0.392157, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_5"]
+material = SubResource("M_9ed664")
+size = Vector3(13, 0.12, 8.6)
+
+[sub_resource type="StandardMaterial3D" id="M_b8f4e9"]
+albedo_color = Color(0.721569, 0.956863, 0.913725, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_6"]
+material = SubResource("M_b8f4e9")
+size = Vector3(0.36, 0.04, 0.08)
+
+[sub_resource type="BoxMesh" id="Geo_7"]
+material = SubResource("M_b8f4e9")
+size = Vector3(0.54, 0.04, 0.08)
+
+[sub_resource type="BoxMesh" id="Geo_8"]
+material = SubResource("M_b8f4e9")
+size = Vector3(0.72, 0.04, 0.08)
+
+[sub_resource type="StandardMaterial3D" id="M_468e60"]
+albedo_color = Color(0.27451, 0.556863, 0.376471, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_9"]
+material = SubResource("M_468e60")
+size = Vector3(12.6, 0.24, 0.34)
+
+[sub_resource type="StandardMaterial3D" id="M_72bd62"]
+albedo_color = Color(0.447059, 0.741176, 0.384314, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_10"]
+material = SubResource("M_72bd62")
+size = Vector3(12.67, 0.1, 0.41)
+
+[sub_resource type="BoxMesh" id="Geo_11"]
+material = SubResource("M_468e60")
+size = Vector3(0.34, 0.24, 8.2)
+
+[sub_resource type="BoxMesh" id="Geo_12"]
+material = SubResource("M_72bd62")
+size = Vector3(0.41, 0.1, 8.27)
+
+[sub_resource type="StandardMaterial3D" id="M_c07e50"]
+albedo_color = Color(0.752941, 0.494118, 0.313725, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_13"]
+material = SubResource("M_c07e50")
+size = Vector3(0.36, 0.78, 0.36)
+
+[sub_resource type="StandardMaterial3D" id="M_ffe0a4"]
+albedo_color = Color(1, 0.878431, 0.643137, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_14"]
+material = SubResource("M_ffe0a4")
+size = Vector3(0.44, 0.13, 0.44)
+
+[sub_resource type="StandardMaterial3D" id="M_f7d897"]
+albedo_color = Color(0.968627, 0.847059, 0.592157, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_15"]
+material = SubResource("M_f7d897")
+size = Vector3(9.8, 0.024, 1.38)
+
+[sub_resource type="BoxMesh" id="Geo_16"]
+material = SubResource("M_f7d897")
+size = Vector3(1.36, 0.026, 3.8)
+
+[sub_resource type="StandardMaterial3D" id="M_ad6249"]
+albedo_color = Color(0.678431, 0.384314, 0.286275, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_17"]
+material = SubResource("M_ad6249")
+size = Vector3(1.52, 0.33, 1.42)
+
+[sub_resource type="StandardMaterial3D" id="M_ffb477"]
+albedo_color = Color(1, 0.705882, 0.466667, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_18"]
+material = SubResource("M_ffb477")
+size = Vector3(1.63, 0.18, 1.52)
+
+[sub_resource type="StandardMaterial3D" id="M_588352"]
+albedo_color = Color(0.345098, 0.513725, 0.321569, 1)
+roughness = 1.0
+
+[sub_resource type="BoxMesh" id="Geo_19"]
+material = SubResource("M_588352")
+size = Vector3(1.45, 0.1, 1.34)
+
+[sub_resource type="StandardMaterial3D" id="M_956446"]
+albedo_color = Color(0.584314, 0.392157, 0.27451, 1)
+roughness = 1.0
+
+[sub_resource type="CylinderMesh" id="Geo_20"]
+material = SubResource("M_956446")
+top_radius = 0.14
+bottom_radius = 0.22
+height = 1.1
+radial_segments = 7
+rings = 1
+
+[sub_resource type="StandardMaterial3D" id="M_248d66"]
+albedo_color = Color(0.141176, 0.552941, 0.4, 1)
+roughness = 1.0
+
+[sub_resource type="CylinderMesh" id="Geo_21"]
+material = SubResource("M_248d66")
+top_radius = 0.035
+bottom_radius = 0.86
+height = 1.26
+radial_segments = 8
+rings = 1
+
+[sub_resource type="StandardMaterial3D" id="M_43bc6d"]
+albedo_color = Color(0.262745, 0.737255, 0.427451, 1)
+roughness = 1.0
+
+[sub_resource type="CylinderMesh" id="Geo_22"]
+material = SubResource("M_43bc6d")
+top_radius = 0.035
+bottom_radius = 0.65
+height = 1.17
+radial_segments = 8
+rings = 1
+
+[sub_resource type="StandardMaterial3D" id="M_9de864"]
+albedo_color = Color(0.615686, 0.909804, 0.392157, 1)
+roughness = 1.0
+
+[sub_resource type="CylinderMesh" id="Geo_23"]
+material = SubResource("M_9de864")
+top_radius = 0.035
+bottom_radius = 0.43
+height = 0.97
+radial_segments = 8
+rings = 1
+
+[sub_resource type="StandardMaterial3D" id="M_fff2bd"]
+albedo_color = Color(1, 0.94902, 0.741176, 1)
+roughness = 1.0
+
+[sub_resource type="SphereMesh" id="Geo_24"]
+material = SubResource("M_fff2bd")
+radius = 0.15
+height = 0.23
+radial_segments = 6
+rings = 5
+
+[sub_resource type="StandardMaterial3D" id="M_ff7892"]
+albedo_color = Color(1, 0.470588, 0.572549, 1)
+roughness = 1.0
+
+[sub_resource type="SphereMesh" id="Geo_25"]
+material = SubResource("M_ff7892")
+radius = 0.15
+height = 0.23
+radial_segments = 6
+rings = 5
+
+[sub_resource type="StandardMaterial3D" id="M_5ba451"]
+albedo_color = Color(0.356863, 0.643137, 0.317647, 1)
+roughness = 1.0
+
+[sub_resource type="CylinderMesh" id="Geo_26"]
+material = SubResource("M_5ba451")
+top_radius = 0.013
+bottom_radius = 0.1
+height = 0.21
+radial_segments = 5
+rings = 1
+
+[sub_resource type="CylinderMesh" id="Geo_27"]
+material = SubResource("M_5ba451")
+top_radius = 0.013
+bottom_radius = 0.1
+height = 0.29
+radial_segments = 5
+rings = 1
+
+[sub_resource type="StandardMaterial3D" id="M_ff624e"]
+albedo_color = Color(1, 0.384314, 0.305882, 1)
+roughness = 1.0
+
+[sub_resource type="SphereMesh" id="Geo_28"]
+material = SubResource("M_ff624e")
+radius = 0.4
+height = 0.88
+radial_segments = 14
+rings = 5
+
+[sub_resource type="StandardMaterial3D" id="M_213454"]
+albedo_color = Color(0.129412, 0.203922, 0.329412, 1)
+roughness = 1.0
+
+[sub_resource type="SphereMesh" id="Geo_29"]
+material = SubResource("M_213454")
+radius = 0.18
+height = 0.22
+radial_segments = 10
+rings = 5
+
+[sub_resource type="StandardMaterial3D" id="M_92fff1"]
+albedo_color = Color(0.572549, 1, 0.945098, 1)
+roughness = 1.0
+
+[sub_resource type="SphereMesh" id="Geo_30"]
+material = SubResource("M_92fff1")
+radius = 0.058
+height = 0.135
+radial_segments = 10
+rings = 5
+
+[sub_resource type="StandardMaterial3D" id="M_ffbd53"]
+albedo_color = Color(1, 0.741176, 0.32549, 1)
+roughness = 1.0
+
+[sub_resource type="SphereMesh" id="Geo_31"]
+material = SubResource("M_ffbd53")
+radius = 0.14
+height = 0.35
+radial_segments = 10
+rings = 5
+
+[sub_resource type="StandardMaterial3D" id="M_fff9d8"]
+albedo_color = Color(1, 0.976471, 0.847059, 1)
+roughness = 1.0
+
+[sub_resource type="SphereMesh" id="Geo_32"]
+material = SubResource("M_fff9d8")
+radius = 0.48
+height = 0.82
+radial_segments = 16
+rings = 5
+
+[sub_resource type="StandardMaterial3D" id="M_203655"]
+albedo_color = Color(0.12549, 0.211765, 0.333333, 1)
+roughness = 1.0
+
+[sub_resource type="SphereMesh" id="Geo_33"]
+material = SubResource("M_203655")
+radius = 0.356
+height = 0.5
+radial_segments = 16
+rings = 5
+
+[sub_resource type="StandardMaterial3D" id="M_8dfff3"]
+albedo_color = Color(0.552941, 1, 0.952941, 1)
+roughness = 1.0
+
+[sub_resource type="SphereMesh" id="Geo_34"]
+material = SubResource("M_8dfff3")
+radius = 0.045
+height = 0.127
+radial_segments = 8
+rings = 5
+
+[sub_resource type="StandardMaterial3D" id="M_ff5342"]
+albedo_color = Color(1, 0.32549, 0.258824, 1)
+roughness = 1.0
+
+[sub_resource type="SphereMesh" id="Geo_35"]
+material = SubResource("M_ff5342")
+radius = 0.094
+height = 0.18
+radial_segments = 10
+rings = 5
+
+[sub_resource type="StandardMaterial3D" id="M_d79662"]
+albedo_color = Color(0.843137, 0.588235, 0.384314, 1)
+roughness = 1.0
+
+[sub_resource type="CylinderMesh" id="Geo_36"]
+material = SubResource("M_d79662")
+top_radius = 0.41
+bottom_radius = 0.41
+height = 0.015
+radial_segments = 12
+rings = 1
+
+[sub_resource type="StandardMaterial3D" id="M_ffe7a3"]
+albedo_color = Color(1, 0.905882, 0.639216, 1)
+roughness = 1.0
+
+[sub_resource type="CylinderMesh" id="Geo_37"]
+material = SubResource("M_ffe7a3")
+top_radius = 0.35
+bottom_radius = 0.35
+height = 0.016
+radial_segments = 12
+rings = 1
+
+[node name="SunstoneCay" type="Node3D"]
+
+[node name="View" type="Camera3D" parent="."]
+position = Vector3(0, 9.6, 10.8)
+rotation = Vector3(-0.756, 0, 0)
+fov = 43.0
+current = true
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.94, -0.67, 0)
+light_energy = 1.2
+
+[node name="Sea" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.85, 0)
+mesh = SubResource("Geo_0")
+
+[node name="Shallows" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.76, 0)
+mesh = SubResource("Geo_1")
+
+[node name="Foam" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.68, 0)
+mesh = SubResource("Geo_2")
+
+[node name="Sand" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.47, 0)
+mesh = SubResource("Geo_3")
+
+[node name="Bank" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.23, 0)
+mesh = SubResource("Geo_4")
+
+[node name="Green" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.06, 0)
+mesh = SubResource("Geo_5")
+
+[node name="Ripple0" type="MeshInstance3D" parent="."]
+position = Vector3(-12, -0.79, -8.5)
+mesh = SubResource("Geo_6")
+
+[node name="Ripple1" type="MeshInstance3D" parent="."]
+position = Vector3(-1.68, -0.79, -5.34286)
+mesh = SubResource("Geo_7")
+
+[node name="Ripple2" type="MeshInstance3D" parent="."]
+position = Vector3(8.64, -0.79, -2.18571)
+mesh = SubResource("Geo_8")
+
+[node name="Ripple5" type="MeshInstance3D" parent="."]
+position = Vector3(-8.4, -0.79, 7.28571)
+mesh = SubResource("Geo_8")
+
+[node name="Ripple6" type="MeshInstance3D" parent="."]
+position = Vector3(1.92, -0.79, -6.55714)
+mesh = SubResource("Geo_6")
+
+[node name="Ripple7" type="MeshInstance3D" parent="."]
+position = Vector3(-11.76, -0.79, -3.4)
+mesh = SubResource("Geo_7")
+
+[node name="Ripple9" type="MeshInstance3D" parent="."]
+position = Vector3(8.88, -0.79, 2.91429)
+mesh = SubResource("Geo_6")
+
+[node name="Ripple10" type="MeshInstance3D" parent="."]
+position = Vector3(-4.8, -0.79, 6.07143)
+mesh = SubResource("Geo_7")
+
+[node name="Ripple11" type="MeshInstance3D" parent="."]
+position = Vector3(5.52, -0.79, -7.77143)
+mesh = SubResource("Geo_8")
+
+[node name="Ripple12" type="MeshInstance3D" parent="."]
+position = Vector3(-8.16, -0.79, -4.61429)
+mesh = SubResource("Geo_6")
+
+[node name="Ripple14" type="MeshInstance3D" parent="."]
+position = Vector3(-11.52, -0.79, 1.7)
+mesh = SubResource("Geo_8")
+
+[node name="Ripple16" type="MeshInstance3D" parent="."]
+position = Vector3(9.12, -0.79, 8.01429)
+mesh = SubResource("Geo_7")
+
+[node name="Ripple17" type="MeshInstance3D" parent="."]
+position = Vector3(-4.56, -0.79, -5.82857)
+mesh = SubResource("Geo_8")
+
+[node name="Ripple19" type="MeshInstance3D" parent="."]
+position = Vector3(-7.92, -0.79, 0.485714)
+mesh = SubResource("Geo_7")
+
+[node name="Ripple21" type="MeshInstance3D" parent="."]
+position = Vector3(-11.28, -0.79, 6.8)
+mesh = SubResource("Geo_6")
+
+[node name="Ripple22" type="MeshInstance3D" parent="."]
+position = Vector3(-0.96, -0.79, -7.04286)
+mesh = SubResource("Geo_7")
+
+[node name="Ripple23" type="MeshInstance3D" parent="."]
+position = Vector3(9.36, -0.79, -3.88571)
+mesh = SubResource("Geo_8")
+
+[node name="Ripple26" type="MeshInstance3D" parent="."]
+position = Vector3(-7.68, -0.79, 5.58571)
+mesh = SubResource("Geo_8")
+
+[node name="WallNorth" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.12, -4.05)
+mesh = SubResource("Geo_9")
+
+[node name="TrimNorth" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.26, -4.05)
+mesh = SubResource("Geo_10")
+
+[node name="WallSouth" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.12, 4.05)
+mesh = SubResource("Geo_9")
+
+[node name="TrimSouth" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.26, 4.05)
+mesh = SubResource("Geo_10")
+
+[node name="WallWest" type="MeshInstance3D" parent="."]
+position = Vector3(-6.18, 0.12, 0)
+mesh = SubResource("Geo_11")
+
+[node name="TrimWest" type="MeshInstance3D" parent="."]
+position = Vector3(-6.18, 0.26, 0)
+mesh = SubResource("Geo_12")
+
+[node name="WallEast" type="MeshInstance3D" parent="."]
+position = Vector3(6.18, 0.12, 0)
+mesh = SubResource("Geo_11")
+
+[node name="TrimEast" type="MeshInstance3D" parent="."]
+position = Vector3(6.18, 0.26, 0)
+mesh = SubResource("Geo_12")
+
+[node name="Post0" type="MeshInstance3D" parent="."]
+position = Vector3(-5.78, 0.39, -3.64)
+mesh = SubResource("Geo_13")
+
+[node name="Cap0" type="MeshInstance3D" parent="."]
+position = Vector3(-5.78, 0.79, -3.64)
+mesh = SubResource("Geo_14")
+
+[node name="Post1" type="MeshInstance3D" parent="."]
+position = Vector3(5.78, 0.39, -3.64)
+mesh = SubResource("Geo_13")
+
+[node name="Cap1" type="MeshInstance3D" parent="."]
+position = Vector3(5.78, 0.79, -3.64)
+mesh = SubResource("Geo_14")
+
+[node name="Post2" type="MeshInstance3D" parent="."]
+position = Vector3(-5.78, 0.39, 3.64)
+mesh = SubResource("Geo_13")
+
+[node name="Cap2" type="MeshInstance3D" parent="."]
+position = Vector3(-5.78, 0.79, 3.64)
+mesh = SubResource("Geo_14")
+
+[node name="Post3" type="MeshInstance3D" parent="."]
+position = Vector3(5.78, 0.39, 3.64)
+mesh = SubResource("Geo_13")
+
+[node name="Cap3" type="MeshInstance3D" parent="."]
+position = Vector3(5.78, 0.79, 3.64)
+mesh = SubResource("Geo_14")
+
+[node name="Walk0" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.013, -2.15)
+mesh = SubResource("Geo_15")
+
+[node name="Walk1" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.013, 1.7)
+mesh = SubResource("Geo_15")
+
+[node name="Path0" type="MeshInstance3D" parent="."]
+position = Vector3(-4.18, 0.018, -0.18)
+mesh = SubResource("Geo_16")
+
+[node name="Path1" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.018, -0.18)
+mesh = SubResource("Geo_16")
+
+[node name="Path2" type="MeshInstance3D" parent="."]
+position = Vector3(4.18, 0.018, -0.18)
+mesh = SubResource("Geo_16")
+
+[node name="WallBed0" type="MeshInstance3D" parent="."]
+position = Vector3(-2.1, 0.18, -0.2)
+mesh = SubResource("Geo_17")
+
+[node name="Ledge0" type="MeshInstance3D" parent="."]
+position = Vector3(-2.1, 0.37, -0.2)
+mesh = SubResource("Geo_18")
+
+[node name="Garden0" type="MeshInstance3D" parent="."]
+position = Vector3(-2.1, 0.485, -0.2)
+mesh = SubResource("Geo_19")
+
+[node name="Trunk0" type="MeshInstance3D" parent="."]
+position = Vector3(-2.1, 1.02, -0.2)
+mesh = SubResource("Geo_20")
+
+[node name="Leaves0_0" type="MeshInstance3D" parent="."]
+position = Vector3(-2.1, 1.39, -0.2)
+mesh = SubResource("Geo_21")
+
+[node name="Leaves0_1" type="MeshInstance3D" parent="."]
+position = Vector3(-2.1, 1.91, -0.2)
+mesh = SubResource("Geo_22")
+
+[node name="Leaves0_2" type="MeshInstance3D" parent="."]
+position = Vector3(-2.1, 2.32, -0.2)
+mesh = SubResource("Geo_23")
+
+[node name="Bloom0_-1" type="MeshInstance3D" parent="."]
+position = Vector3(-2.6, 0.6, 0.25)
+mesh = SubResource("Geo_24")
+
+[node name="Bloom0_1" type="MeshInstance3D" parent="."]
+position = Vector3(-1.6, 0.6, 0.25)
+mesh = SubResource("Geo_25")
+
+[node name="WallBed1" type="MeshInstance3D" parent="."]
+position = Vector3(2.1, 0.18, -0.2)
+mesh = SubResource("Geo_17")
+
+[node name="Ledge1" type="MeshInstance3D" parent="."]
+position = Vector3(2.1, 0.37, -0.2)
+mesh = SubResource("Geo_18")
+
+[node name="Garden1" type="MeshInstance3D" parent="."]
+position = Vector3(2.1, 0.485, -0.2)
+mesh = SubResource("Geo_19")
+
+[node name="Trunk1" type="MeshInstance3D" parent="."]
+position = Vector3(2.1, 1.02, -0.2)
+mesh = SubResource("Geo_20")
+
+[node name="Leaves1_0" type="MeshInstance3D" parent="."]
+position = Vector3(2.1, 1.39, -0.2)
+mesh = SubResource("Geo_21")
+
+[node name="Leaves1_1" type="MeshInstance3D" parent="."]
+position = Vector3(2.1, 1.91, -0.2)
+mesh = SubResource("Geo_22")
+
+[node name="Leaves1_2" type="MeshInstance3D" parent="."]
+position = Vector3(2.1, 2.32, -0.2)
+mesh = SubResource("Geo_23")
+
+[node name="Bloom1_-1" type="MeshInstance3D" parent="."]
+position = Vector3(1.6, 0.6, 0.25)
+mesh = SubResource("Geo_24")
+
+[node name="Bloom1_1" type="MeshInstance3D" parent="."]
+position = Vector3(2.6, 0.6, 0.25)
+mesh = SubResource("Geo_25")
+
+[node name="WallBed2" type="MeshInstance3D" parent="."]
+position = Vector3(-5.36, 0.18, -3.15)
+mesh = SubResource("Geo_17")
+
+[node name="Ledge2" type="MeshInstance3D" parent="."]
+position = Vector3(-5.36, 0.37, -3.15)
+mesh = SubResource("Geo_18")
+
+[node name="Garden2" type="MeshInstance3D" parent="."]
+position = Vector3(-5.36, 0.485, -3.15)
+mesh = SubResource("Geo_19")
+
+[node name="Trunk2" type="MeshInstance3D" parent="."]
+position = Vector3(-5.36, 1.02, -3.15)
+mesh = SubResource("Geo_20")
+
+[node name="Leaves2_0" type="MeshInstance3D" parent="."]
+position = Vector3(-5.36, 1.39, -3.15)
+mesh = SubResource("Geo_21")
+
+[node name="Leaves2_1" type="MeshInstance3D" parent="."]
+position = Vector3(-5.36, 1.91, -3.15)
+mesh = SubResource("Geo_22")
+
+[node name="Leaves2_2" type="MeshInstance3D" parent="."]
+position = Vector3(-5.36, 2.32, -3.15)
+mesh = SubResource("Geo_23")
+
+[node name="Bloom2_-1" type="MeshInstance3D" parent="."]
+position = Vector3(-5.86, 0.6, -2.7)
+mesh = SubResource("Geo_24")
+
+[node name="Bloom2_1" type="MeshInstance3D" parent="."]
+position = Vector3(-4.86, 0.6, -2.7)
+mesh = SubResource("Geo_25")
+
+[node name="WallBed3" type="MeshInstance3D" parent="."]
+position = Vector3(5.36, 0.18, -3.15)
+mesh = SubResource("Geo_17")
+
+[node name="Ledge3" type="MeshInstance3D" parent="."]
+position = Vector3(5.36, 0.37, -3.15)
+mesh = SubResource("Geo_18")
+
+[node name="Garden3" type="MeshInstance3D" parent="."]
+position = Vector3(5.36, 0.485, -3.15)
+mesh = SubResource("Geo_19")
+
+[node name="Trunk3" type="MeshInstance3D" parent="."]
+position = Vector3(5.36, 1.02, -3.15)
+mesh = SubResource("Geo_20")
+
+[node name="Leaves3_0" type="MeshInstance3D" parent="."]
+position = Vector3(5.36, 1.39, -3.15)
+mesh = SubResource("Geo_21")
+
+[node name="Leaves3_1" type="MeshInstance3D" parent="."]
+position = Vector3(5.36, 1.91, -3.15)
+mesh = SubResource("Geo_22")
+
+[node name="Leaves3_2" type="MeshInstance3D" parent="."]
+position = Vector3(5.36, 2.32, -3.15)
+mesh = SubResource("Geo_23")
+
+[node name="Bloom3_-1" type="MeshInstance3D" parent="."]
+position = Vector3(4.86, 0.6, -2.7)
+mesh = SubResource("Geo_24")
+
+[node name="Bloom3_1" type="MeshInstance3D" parent="."]
+position = Vector3(5.86, 0.6, -2.7)
+mesh = SubResource("Geo_25")
+
+[node name="Grass0_0" type="MeshInstance3D" parent="."]
+position = Vector3(-3, 0.06, 3.2)
+mesh = SubResource("Geo_26")
+
+[node name="Grass0_1" type="MeshInstance3D" parent="."]
+position = Vector3(-2.85, 0.06, 3.31)
+mesh = SubResource("Geo_27")
+
+[node name="Grass0_2" type="MeshInstance3D" parent="."]
+position = Vector3(-2.7, 0.06, 3.2)
+mesh = SubResource("Geo_26")
+
+[node name="Grass1_0" type="MeshInstance3D" parent="."]
+position = Vector3(3.4, 0.06, 3.02)
+mesh = SubResource("Geo_26")
+
+[node name="Grass1_1" type="MeshInstance3D" parent="."]
+position = Vector3(3.55, 0.06, 3.13)
+mesh = SubResource("Geo_27")
+
+[node name="Grass1_2" type="MeshInstance3D" parent="."]
+position = Vector3(3.7, 0.06, 3.02)
+mesh = SubResource("Geo_26")
+
+[node name="Grass2_0" type="MeshInstance3D" parent="."]
+position = Vector3(-1.2, 0.06, -3.43)
+mesh = SubResource("Geo_26")
+
+[node name="Grass2_1" type="MeshInstance3D" parent="."]
+position = Vector3(-1.05, 0.06, -3.32)
+mesh = SubResource("Geo_27")
+
+[node name="Grass2_2" type="MeshInstance3D" parent="."]
+position = Vector3(-0.9, 0.06, -3.43)
+mesh = SubResource("Geo_26")
+
+[node name="Grass3_0" type="MeshInstance3D" parent="."]
+position = Vector3(2, 0.06, -3.5)
+mesh = SubResource("Geo_26")
+
+[node name="Grass3_1" type="MeshInstance3D" parent="."]
+position = Vector3(2.15, 0.06, -3.39)
+mesh = SubResource("Geo_27")
+
+[node name="Grass3_2" type="MeshInstance3D" parent="."]
+position = Vector3(2.3, 0.06, -3.5)
+mesh = SubResource("Geo_26")
+
+[node name="Grass4_0" type="MeshInstance3D" parent="."]
+position = Vector3(-5.5, 0.06, 1.5)
+mesh = SubResource("Geo_26")
+
+[node name="Grass4_1" type="MeshInstance3D" parent="."]
+position = Vector3(-5.35, 0.06, 1.61)
+mesh = SubResource("Geo_27")
+
+[node name="Grass4_2" type="MeshInstance3D" parent="."]
+position = Vector3(-5.2, 0.06, 1.5)
+mesh = SubResource("Geo_26")
+
+[node name="Grass5_0" type="MeshInstance3D" parent="."]
+position = Vector3(5.39, 0.06, 0.51)
+mesh = SubResource("Geo_26")
+
+[node name="Grass5_1" type="MeshInstance3D" parent="."]
+position = Vector3(5.54, 0.06, 0.62)
+mesh = SubResource("Geo_27")
+
+[node name="Grass5_2" type="MeshInstance3D" parent="."]
+position = Vector3(5.69, 0.06, 0.51)
+mesh = SubResource("Geo_26")
+
+[node name="Grass6_0" type="MeshInstance3D" parent="."]
+position = Vector3(-0.87, 0.06, 2.92)
+mesh = SubResource("Geo_26")
+
+[node name="Grass6_1" type="MeshInstance3D" parent="."]
+position = Vector3(-0.72, 0.06, 3.03)
+mesh = SubResource("Geo_27")
+
+[node name="Grass6_2" type="MeshInstance3D" parent="."]
+position = Vector3(-0.57, 0.06, 2.92)
+mesh = SubResource("Geo_26")
+
+[node name="Player" type="MeshInstance3D" parent="."]
+position = Vector3(-3.6, 0.49, 1.7)
+mesh = SubResource("Geo_28")
+
+[node name="Boot0" type="MeshInstance3D" parent="Player"]
+position = Vector3(-0.21, -0.33, 0.08)
+mesh = SubResource("Geo_29")
+
+[node name="Eye0" type="MeshInstance3D" parent="Player"]
+position = Vector3(-0.1533, 0.39, 0.36)
+mesh = SubResource("Geo_30")
+
+[node name="Ear0" type="MeshInstance3D" parent="Player"]
+position = Vector3(-0.4494, 0.35, 0)
+mesh = SubResource("Geo_31")
+
+[node name="Boot1" type="MeshInstance3D" parent="Player"]
+position = Vector3(0.21, -0.33, 0.08)
+mesh = SubResource("Geo_29")
+
+[node name="Eye1" type="MeshInstance3D" parent="Player"]
+position = Vector3(0.1533, 0.39, 0.36)
+mesh = SubResource("Geo_30")
+
+[node name="Ear1" type="MeshInstance3D" parent="Player"]
+position = Vector3(0.4494, 0.35, 0)
+mesh = SubResource("Geo_31")
+
+[node name="Shell" type="MeshInstance3D" parent="Player"]
+position = Vector3(0, 0.39, 0)
+mesh = SubResource("Geo_32")
+
+[node name="Visor" type="MeshInstance3D" parent="Player"]
+position = Vector3(0, 0.39, 0.22)
+mesh = SubResource("Geo_33")
+
+[node name="Led0" type="MeshInstance3D" parent="Player"]
+position = Vector3(-0.13, 0.43, 0.553)
+mesh = SubResource("Geo_34")
+
+[node name="Led1" type="MeshInstance3D" parent="Player"]
+position = Vector3(0.13, 0.43, 0.553)
+mesh = SubResource("Geo_34")
+
+[node name="Beacon" type="MeshInstance3D" parent="Player"]
+position = Vector3(0, 0.81, 0)
+mesh = SubResource("Geo_35")
+
+[node name="Inlay0" type="MeshInstance3D" parent="."]
+position = Vector3(-1.35, 0.04, 1.7)
+mesh = SubResource("Geo_36")
+
+[node name="Halo0" type="MeshInstance3D" parent="."]
+position = Vector3(-1.35, 0.056, 1.7)
+mesh = SubResource("Geo_37")
+
+[node name="Pickup1" parent="." instance=ExtResource("1_gem")]
+position = Vector3(-1.35, 0.19, 1.7)
+scale = Vector3(1.04, 1.04, 1.04)
+
+[node name="Inlay1" type="MeshInstance3D" parent="."]
+position = Vector3(3.8, 0.04, 1.7)
+mesh = SubResource("Geo_36")
+
+[node name="Halo1" type="MeshInstance3D" parent="."]
+position = Vector3(3.8, 0.056, 1.7)
+mesh = SubResource("Geo_37")
+
+[node name="Pickup2" parent="." instance=ExtResource("1_gem")]
+position = Vector3(3.8, 0.19, 1.7)
+scale = Vector3(1.04, 1.04, 1.04)
+
+[node name="Inlay2" type="MeshInstance3D" parent="."]
+position = Vector3(-4.1, 0.04, -2.15)
+mesh = SubResource("Geo_36")
+
+[node name="Halo2" type="MeshInstance3D" parent="."]
+position = Vector3(-4.1, 0.056, -2.15)
+mesh = SubResource("Geo_37")
+
+[node name="Pickup3" parent="." instance=ExtResource("1_gem")]
+position = Vector3(-4.1, 0.19, -2.15)
+scale = Vector3(1.04, 1.04, 1.04)
+
+[node name="Inlay3" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.04, -2.15)
+mesh = SubResource("Geo_36")
+
+[node name="Halo3" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.056, -2.15)
+mesh = SubResource("Geo_37")
+
+[node name="Pickup4" parent="." instance=ExtResource("1_gem")]
+position = Vector3(0, 0.19, -2.15)
+scale = Vector3(1.04, 1.04, 1.04)
+
+[node name="Inlay4" type="MeshInstance3D" parent="."]
+position = Vector3(4.1, 0.04, -2.15)
+mesh = SubResource("Geo_36")
+
+[node name="Halo4" type="MeshInstance3D" parent="."]
+position = Vector3(4.1, 0.056, -2.15)
+mesh = SubResource("Geo_37")
+
+[node name="Pickup5" parent="." instance=ExtResource("1_gem")]
+position = Vector3(4.1, 0.19, -2.15)
+scale = Vector3(1.04, 1.04, 1.04)

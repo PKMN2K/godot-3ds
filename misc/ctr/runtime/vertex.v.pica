@@ -1,0 +1,16 @@
+.fvec mvp[4]
+.constf constants(1, 0, 0, 0)
+.out pos position
+.out color color
+.out uv texcoord0
+.proc main
+    mov r0.xyz, v0
+    mov r0.w, constants.xxxx
+    dp4 pos.x, mvp[0], r0
+    dp4 pos.y, mvp[1], r0
+    dp4 pos.z, mvp[2], r0
+    dp4 pos.w, mvp[3], r0
+    mov color, v1
+    mov uv, v2
+    end
+.end

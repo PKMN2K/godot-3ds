@@ -135,6 +135,7 @@ void register_exporter_types() {{
 
     env.add_source_files(env.editor_sources, "*.cpp")
     env.add_source_files(env.editor_sources, gen_exporters)
+    env.add_source_files(env.editor_sources, "ctr/*.cpp")
 
     SConscript("debugger/SCsub")
     SConscript("export/SCsub")

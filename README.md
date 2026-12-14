@@ -1,3 +1,9 @@
+# Godot CTR 0.1
+
+This experimental branch adds native BCH scene import and a Nintendo 3DS export preset. The exported cartridge runs a limited, single-scene homebrew runtime. [Build notes and tests](misc/ctr/README.md) · [Getting started and limitations](misc/ctr/START-HERE.txt)
+
+---
+
 # Godot Engine
 
 <p align="center">

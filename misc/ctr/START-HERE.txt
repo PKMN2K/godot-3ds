@@ -1,0 +1,83 @@
+GODOT CTR   /   0.1   /   Windows x64
+Experimental fork of Godot 4.4.1
+
+GET STARTED
+
+1. Extract the full Windows ZIP into a writable folder. Keep the ctr
+   directory beside Godot-CTR.exe. No separate SDK is needed for export.
+2. Double-click Open-Sunstone-Cay.cmd, or open Godot-CTR.exe and import
+   Sunstone-Cay/project.godot. Wait for the first asset scan.
+3. Open cay.tscn. The five orange gems are instances of sunstone.bch.
+   Move a gem and save the scene.
+4. Choose Project > Export > Nintendo 3DS > Export Project. Save as
+   a .3ds or .cci file. Both use the unencrypted CCI cartridge format.
+   Export-Sunstone-Cay.cmd also builds the included sample directly.
+5. Load the exported file in a compatible 3DS emulator. If the file chooser
+   only shows .cci files, change the .3ds extension to .cci. The bytes are
+   identical. This homebrew image is intended for emulators. It has no
+   retail signature. It is not a .3dsx Homebrew Launcher application.
+
+CONTROLS
+
+Use the Circle Pad or D-pad to find the five gems. Hold B to run.
+A resets the game and START exits. The bottom screen shows the score.
+The built-in 3DS controls run inside the exported image. Godot's desktop
+Play button previews the static scene only.
+
+YOUR OWN PROJECT
+
+Create a Godot 4.4 project using Compatibility rendering. Copy a standalone
+.bch model into the project. After import, drag it from the FileSystem dock
+into a 3D scene. Save that scene as the main scene. Choose Project > Export
+> Add > Nintendo 3DS and use Export Project. Export PCK/ZIP creates a data
+archive and is unsuitable for a cartridge.
+
+Start with a single visible mesh. The runtime frames it automatically.
+With no Player, use Left/Right to orbit and Up/Down to zoom. Add one
+perspective Camera3D to choose the initial view.
+
+Use these case-sensitive node names for the collectible game mode.
+
+  Player     One MeshInstance3D or a Node3D containing visible meshes.
+             Its first mesh supplies the collision footprint.
+  Pickup01   Any name beginning with Pickup. Each visible mesh surface
+             counts as one spinning collectible. Use one surface per gem.
+  WallNorth  Any name beginning with Wall. Each mesh blocks the player
+             using its X/Z bounding rectangle. Walls also bound the map.
+  Other      Static scenery. Keep labels outside the reserved prefixes.
+
+The controls move along world X and Z. Use a camera facing toward -Z
+and angle it down over the board. The camera stays fixed in game mode.
+Choose a different export Unique ID for each project used in one emulator.
+
+WHAT THIS VERSION SUPPORTS
+
+The editor includes a C++ BCH scene importer and a C++ 3DS export target.
+The console runs a dedicated ARM11 player built with libctru and citro3d.
+It reads the visible geometry of one saved main scene, including instances.
+This is a limited scene exporter. It does not run arbitrary Godot projects.
+
+  * BCH static triangle geometry, normals, vertex colors, primary UVs
+    and common embedded textures. Bones, animations, separate animation
+    banks, custom shader programs, game archives and encrypted files are
+    outside this version. Skinned data may appear distorted when imported
+    as static geometry. Some files need manual material assignment.
+  * Node, Node3D, Marker3D, MeshInstance3D, one perspective Camera3D and
+    a DirectionalLight3D for desktop preview. Use triangle meshes and
+    StandardMaterial3D. The player bakes a fixed light, vertex color and
+    albedo, with nearest texture filtering and alpha cutout. It omits
+    dynamic shadows, screen effects, complex materials and stereoscopy.
+  * No GDScript, C#, autoloads, general physics, audio, UI, scene changes,
+    skinning, animation players or custom shaders on the console. Unsupported
+    scripts and node types cause an export error. Check the export log.
+  * Up to 384 surfaces, 60,000 triangles per surface, and a combined
+    12 MiB of expanded geometry and textures. The exporter resizes albedo
+    images to powers of two between 8 and 512 pixels per dimension.
+    Keep projects small. Geometry and textures repeat for each instance.
+
+If the preset is missing, check that you launched this fork. If the
+exporter reports missing files, restore the complete ctr folder from
+the ZIP. Use a separate copy before opening an existing Godot project.
+
+This is an independent experimental build. Credits and third-party license
+texts are in notices. The included art and sample were made for this fork.
