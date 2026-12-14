@@ -88,6 +88,11 @@ void SMBPitchShift::PitchShift(float pitchShift, long numSampsToProcess, long ff
 	double freqPerBin, expct;
 	long i,k, qpd, index, inFifoLatency, stepSize, fftFrameSize2;
 
+	// Check bounds before dividing or converting the signed size to a byte count.
+	if (fftFrameSize <= 0 || fftFrameSize > MAX_FRAME_LENGTH || osamp <= 0 || osamp > fftFrameSize) {
+		return;
+	}
+
 	/* set up some handy variables */
 	fftFrameSize2 = fftFrameSize/2;
 	stepSize = fftFrameSize/osamp;
