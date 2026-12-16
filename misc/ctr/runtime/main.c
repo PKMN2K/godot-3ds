@@ -384,6 +384,8 @@ static void draw_shadow(C3D_Mtx vp) {
 	C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_ALL);
 	C3D_AlphaTest(true, GPU_GREATER, 127);
 	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+	// The shadow draw cleared the dirty flag. Mark stage 0 for the next draw.
+	env = C3D_GetTexEnv(0);
 	C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
 	C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
 }

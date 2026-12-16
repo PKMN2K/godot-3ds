@@ -204,7 +204,7 @@ struct CTRWriter {
 			file->store_float(i < uv.size() ? uv[i].x : 0);
 			file->store_float(i < uv.size() ? 1.0f - uv[i].y : 0);
 		}
-		// Pack vertically flipped 8x8 tiles in PICA200 Morton order.
+		// V was inverted above. Keep image rows in source order when tiling for PICA200.
 		PackedByteArray pixels;
 		pixels.resize(w * h * 4);
 		uint8_t *ptr = pixels.ptrw();
@@ -212,7 +212,7 @@ struct CTRWriter {
 			for (int x = 0; x < w; x++) {
 				unsigned morton = (x & 1) | ((y & 1) << 1) | ((x & 2) << 1) | ((y & 2) << 2) | ((x & 4) << 2) | ((y & 4) << 3);
 				unsigned off = 4 * ((y / 8 * w / 8 + x / 8) * 64 + morton);
-				uint32_t rgba = image.is_valid() ? image->get_pixel(x, h - 1 - y).to_rgba32() : 0xffffffffu;
+				uint32_t rgba = image.is_valid() ? image->get_pixel(x, y).to_rgba32() : 0xffffffffu;
 				for (int k = 0; k < 4; k++) {
 					ptr[off + k] = uint8_t(rgba >> (8 * k));
 				}
