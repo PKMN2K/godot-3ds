@@ -4,6 +4,10 @@ Build small 3D homebrew games for Nintendo 3DS in Godot 4.4.1. **Project → Exp
 
 [Get started](misc/ctr/START-HERE.txt) · [Build and test](misc/ctr/README.md) · [Supported GDScript](misc/ctr/Native-Scripting.md) · [Animate a character](misc/ctr/Animation.md) · [Sample game](misc/ctr/sample)
 
+### Single-screen RPG starter
+
+[Open Bellshore Fieldkit](misc/ctr/fieldkit/README.md) for a desktop Godot project with a walkable 3D world, editable encounters, party management, turn-based battles and a Field Guide editor. It uses the regular Godot runtime. The experimental Nintendo 3DS exporter does not support this project. Sunstone Cay remains the handheld export example.
+
 ---
 
 # Godot Engine

@@ -1,0 +1,5 @@
+{
+  "tonic": {"name":"Tonic", "description":"Restores up to 20 HP to one conscious partner.", "effect":"heal", "price":200},
+  "prism": {"name":"Prism", "description":"Catch a wild partner. Weaken it first to improve your chances.", "effect":"catch", "price":150},
+  "berry": {"name":"Sun Berry", "description":"Give to a partner. Restores 10 HP at half health in battle.", "effect":"hold", "price":100}
+}

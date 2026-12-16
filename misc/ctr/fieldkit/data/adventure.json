@@ -1,0 +1,9 @@
+{
+  "title":"Bellshore", "home":"bellshore",
+  "players":{"hero":"Kai","guide":"Ari"},
+  "starters":["sprig","coal","tide"],
+  "counters":{"sprig":"coal","coal":"tide","tide":"sprig"},
+  "inventory":{"tonic":5, "prism":10, "berry":2},
+  "funds":1200,
+  "intro":"The path north leads to Sailwind Trail. Catch a partner in the grass, then find Ren at the lookout."
+}

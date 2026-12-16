@@ -1,0 +1,42 @@
+{
+  "bellshore": {
+    "name": "Bellshore",
+    "spawn": [0, 2],
+    "bounds": [-10, -9, 10, 6],
+    "houses": [
+      {"at": [-5.6, -4.3], "roof": "e75151", "kind": "heal"},
+      {"at": [5.6, -4.3], "roof": "3089ba", "kind": "shop"}
+    ],
+    "trees": [[-9.6, -3], [9.6, -3], [-9.2, 3.8], [9.4, 4.2], [-3.3, -7.8], [3.3, -7.8]],
+    "barriers": [[-10, -9, -2.5, -4], [2.5, -9, 10, -4]],
+    "events": [
+      {"kind": "heal", "id": "clinic", "name": "Nurse Ivy", "at": [-5.6, -0.6], "actor": "nurse", "text": "A little sea air works wonders. Your team is fully rested!"},
+      {"kind": "storage", "id": "vault", "name": "Storage", "at": [-7.7, -0.6], "text": "Manage your reserves."},
+      {"kind": "shop", "id": "market", "name": "Finn", "at": [5.6, -0.6], "actor": "shop", "text": "Stock up before the trail!"},
+      {"kind": "talk", "id": "guide", "name": "Marin", "at": [2.8, 3.4], "actor": "guide", "text": "Follow the path north to Sailwind Trail. Wild creatures hide in the tall grass. Stop by the red roof to heal, or the blue roof for supplies."},
+      {"kind": "pickup", "id": "dock_cache", "at": [-6, 4.6], "item": "prism", "count": 3},
+      {"kind": "warp", "id": "gate_north", "at": [0, -8.5], "zone": [-2.5, -10, 2.5, -8], "map": "trail", "target": [0, 8]}
+    ]
+  },
+  "trail": {
+    "name": "Sailwind Trail",
+    "spawn": [0, 8],
+    "bounds": [-8, -12, 8, 11],
+    "trees": [[-6.6, 6], [-7, 0], [-6.9, -5.5], [-4.5, -10.5], [-2.8, 10.6], [2.8, 10.6]],
+    "grass": [[-5.8, 2.5, -0.5, 7.4], [2.4, 3.6, 7.2, 8.5], [0.5, -5.1, 7, -1.8], [-6.1, -7.6, -1.1, -3.3]],
+    "encounters": [
+      {"id": "wool", "weight": 38, "levels": [3, 5]},
+      {"id": "shale", "weight": 28, "levels": [3, 5]},
+      {"id": "spark", "weight": 22, "levels": [4, 5]},
+      {"id": "sprig", "weight": 4, "levels": [4, 5]},
+      {"id": "tide", "weight": 4, "levels": [4, 5]},
+      {"id": "coal", "weight": 4, "levels": [4, 5]}
+    ],
+    "events": [
+      {"kind": "trainer", "id": "trainer1", "name": "Scout", "actor": "trainer", "at": [-2.6, 0], "sight": [1, 0], "range": 5.5, "text": "Let's see how well you and your partner work together!"},
+      {"kind": "trainer", "id": "rival", "name": "Rival", "actor": "rival", "at": [0, -9], "sight": [0, 1], "range": 2.5, "text": "You made it to the lookout! Ready for a battle?"},
+      {"kind": "pickup", "id": "cliff_cache", "at": [6.2, -9.4], "item": "tonic", "count": 2},
+      {"kind": "warp", "id": "gate_south", "at": [0, 10.8], "zone": [-2, 10, 2, 12], "map": "bellshore", "target": [0, -6.5]}
+    ]
+  }
+}

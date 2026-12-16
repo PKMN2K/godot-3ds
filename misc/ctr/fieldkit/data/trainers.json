@@ -1,0 +1,14 @@
+{
+  "trainer1": {
+    "name": "Scout Kip", "reward": 250,
+    "before": "I caught my partner right here in this grass. Want to see what we can do?",
+    "after": "Keep going north. Your rival is waiting at the lookout!",
+    "party": [{"id":"wool","level":4}]
+  },
+  "rival": {
+    "name":"Ren", "reward": 600,
+    "before": "You took the long way up, huh? Let's see what you learned along the way!",
+    "after":"That was a good battle. I'll take the next one! Meet me here again when you're ready.",
+    "party": [{"id":"spark","level":4},{"id":"counter","level":5}]
+  }
+}

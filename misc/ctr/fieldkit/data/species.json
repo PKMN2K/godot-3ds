@@ -1,0 +1,56 @@
+{
+  "sprig": {
+    "name": "Spriglet", "types": ["grass"], "ability": "Greenheart",
+    "base": {"hp": 46, "atk": 52, "def": 48, "spa": 61, "spd": 60, "spe": 53},
+    "catch_rate": 70, "yield": 70, "evolution": {"level": 8, "id": "grove"},
+    "learn": [[1, "bump"], [2, "ruffle"], [4, "bud_burst"], [6, "drowse"], [8, "leaf_lance"], [11, "sap_sip"]]
+  },
+  "grove": {
+    "name": "Grovebound", "types": ["grass", "fairy"], "ability": "Greenheart",
+    "base": {"hp": 62, "atk": 68, "def": 62, "spa": 81, "spd": 76, "spe": 71},
+    "catch_rate": 45, "yield": 120,
+    "learn": [[1, "bump"], [2, "ruffle"], [4, "bud_burst"], [6, "drowse"], [8, "leaf_lance"], [11, "sap_sip"], [14, "star_ring"]]
+  },
+  "coal": {
+    "name": "Coalfinch", "types": ["fire"], "ability": "Kindling",
+    "base": {"hp": 42, "atk": 60, "def": 44, "spa": 59, "spd": 47, "spe": 68},
+    "catch_rate": 70, "yield": 70, "evolution": {"level": 8, "id": "flare"},
+    "learn": [[1, "bump"], [2, "scowl"], [4, "coal_spark"], [6, "wing_clip"], [8, "swoop"], [11, "blaze_dive"]]
+  },
+  "flare": {
+    "name": "Flarewing", "types": ["fire", "flying"], "ability": "Kindling",
+    "base": {"hp": 58, "atk": 79, "def": 58, "spa": 80, "spd": 60, "spe": 85},
+    "catch_rate": 45, "yield": 120,
+    "learn": [[1, "bump"], [2, "scowl"], [4, "coal_spark"], [6, "wing_clip"], [8, "swoop"], [11, "blaze_dive"], [14, "sunjet"]]
+  },
+  "tide": {
+    "name": "Tidepup", "types": ["water"], "ability": "Undertow",
+    "base": {"hp": 54, "atk": 50, "def": 61, "spa": 59, "spd": 51, "spe": 45},
+    "catch_rate": 70, "yield": 70, "evolution": {"level": 8, "id": "surf"},
+    "learn": [[1, "bump"], [2, "brace"], [4, "froth"], [6, "skip"], [8, "ripple"], [11, "hail_pearl"]]
+  },
+  "surf": {
+    "name": "Surfhound", "types": ["water", "ice"], "ability": "Undertow",
+    "base": {"hp": 72, "atk": 66, "def": 80, "spa": 76, "spd": 69, "spe": 57},
+    "catch_rate": 45, "yield": 120,
+    "learn": [[1, "bump"], [2, "brace"], [4, "froth"], [6, "skip"], [8, "ripple"], [11, "hail_pearl"], [14, "ice_snap"]]
+  },
+  "wool": {
+    "name": "Woolbee", "types": ["bug"], "ability": "Wide Awake",
+    "base": {"hp": 42, "atk": 41, "def": 42, "spa": 48, "spd": 52, "spe": 51},
+    "catch_rate": 245, "yield": 65,
+    "learn": [[1, "bump"], [2, "ruffle"], [3, "fuzz_sting"], [5, "buzz"], [7, "drowse"], [10, "sap_sip"], [13, "star_ring"]]
+  },
+  "shale": {
+    "name": "Shaleling", "types": ["rock"], "ability": "Hard Shell",
+    "base": {"hp": 50, "atk": 55, "def": 76, "spa": 40, "spd": 34, "spe": 25},
+    "catch_rate": 190, "yield": 82,
+    "learn": [[1, "bump"], [2, "brace"], [4, "scree"], [6, "scowl"], [8, "rumble"], [10, "ice_snap"], [13, "boulder"]]
+  },
+  "spark": {
+    "name": "Sparkit", "types": ["electric"], "ability": "Hotfoot",
+    "base": {"hp": 39, "atk": 50, "def": 39, "spa": 58, "spd": 43, "spe": 70},
+    "catch_rate": 200, "yield": 78,
+    "learn": [[1, "bump"], [2, "scowl"], [4, "arc"], [5, "skip"], [7, "static_fur"], [9, "flicker"], [12, "sunjet"]]
+  }
+}

@@ -1,0 +1,6 @@
+.godot/
+*.tmp
+*.bak
+*.uid
+build/
+models/
