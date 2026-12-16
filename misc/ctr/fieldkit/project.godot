@@ -18,7 +18,7 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
 
 [editor_plugins]
-enabled=PackedStringArray("res://addons/field_guide/plugin.cfg")
+enabled=PackedStringArray("res://addons/field_guide/plugin.cfg", "res://addons/map_painter/plugin.cfg")
 
 [rendering]
 renderer/rendering_method="gl_compatibility"

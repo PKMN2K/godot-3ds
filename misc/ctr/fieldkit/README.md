@@ -18,6 +18,10 @@ Back in Bellshore, the nurse under the red roof heals your party. The terminal b
 
 Menu choices also accept left clicks. Right-click goes back. Progress lives in `user://journey.dat` with the previous valid save at `user://journey.dat.bak`. The editor’s **Project → Open User Data Folder** opens that directory. Each project name has its own save folder.
 
+## Paint maps
+
+Open **Map Painter** at the top of Godot. Choose **+ New**, pick the river template, drag a path and try **Test map**. Press **F8** to return, then **Save maps** to keep your work. The [painter guide](addons/map_painter/README.md) covers controls, events, linking routes and recovery.
+
 ## Build a game
 
 Use the [Field Guide](addons/field_guide/README.md) bottom panel to pick a data table, select an entry and edit its JSON. **Duplicate** makes a new entry with its own ID. Save and restart the game to apply an edit. Use source control when changing IDs or replacing maps. Renaming an ID can invalidate saves that contain it.

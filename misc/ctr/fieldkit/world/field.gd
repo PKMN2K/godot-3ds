@@ -12,7 +12,7 @@ const STEP := 1.05
 var map_id: String
 var player: Node3D
 var _camera: Camera3D
-var _scenery: Node3D
+var _scenery: Landscape
 var _maps: Dictionary
 var _flags: Dictionary
 var _actors: Dictionary
@@ -120,7 +120,7 @@ func _rect(edges: Array) -> Rect2:
 
 
 func _free(p: Vector2) -> bool:
-	if not _bounds.has_point(p):
+	if not _bounds.has_point(p) or _scenery.paint_blocks(p, RADIUS):
 		return false
 	for box in _blocks:
 		if p.distance_squared_to(p.clamp(box.position, box.end)) < RADIUS * RADIUS:
@@ -174,13 +174,22 @@ func _triggers(p: Vector2, distance: float) -> void:
 	if _walked < STEP:
 		return
 	_walked -= STEP
+	if _in_grass(p, data):
+		_grass_steps += 1
+		if _grass_steps >= 8 or (_grass_steps >= 2 and _rng.randf() < 0.24):
+			_grass_steps = 0
+			_roll(data.get("encounters", []))
+
+
+func _in_grass(p: Vector2, data: Dictionary) -> bool:
+	if _scenery.paint_at("detail", p) == "h":
+		return true
+	if _scenery.paint_at("ground", p) != ".":
+		return false
 	for patch in data.get("grass", []):
 		if _rect(patch).has_point(p):
-			_grass_steps += 1
-			if _grass_steps >= 8 or (_grass_steps >= 2 and _rng.randf() < 0.24):
-				_grass_steps = 0
-				_roll(data.encounters)
-			break
+			return true
+	return false
 
 
 func _roll(table: Array) -> void:

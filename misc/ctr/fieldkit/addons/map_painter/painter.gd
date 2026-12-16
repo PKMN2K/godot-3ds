@@ -1,0 +1,604 @@
+@tool
+extends Control
+## Visual map editor shared by the editor workspace and standalone scene.
+const Board = preload("board.gd")
+const Brush = preload("brush.gd")
+const Document = preload("document.gd")
+const Placement = preload("placements.gd")
+const Tiles = preload("tiles.gd")
+const INK := Color("101c2a")
+const PANEL := Color("1c2c40")
+const SLOT := Color("293e56")
+const TEXT := Color("eff7ff")
+const SUB := Color("aeccdc")
+const MINT := Color("60e1be")
+const AMBER := Color("ffd276")
+const TERRAIN := {"g":"Lawn", "p":"Path", "s":"Sand", "c":"Stone", "w":"Water", "b":"Bridge",
+	"t":"Tree", "r":"Rock", "f":"Fence", "x":"Flowers", "h":"Tall grass", "#":"Block"}
+const EVENTS := {"select":"Edit / move", "spawn":"Spawn", "talk":"Sign / NPC", "trainer":"Trainer",
+	"warp":"Warp", "pickup":"Item", "shop":"Shop", "heal":"Heal", "storage":"Storage"}
+const TOOLS := {"brush":"Brush", "rect":"Rectangle", "fill":"Fill", "erase":"Eraser"}
+const HINT := {"t":"Solid tree", "w":"Water blocks walking. Paint bridge tiles across it.",
+	"h":"Tall grass uses this map's wild encounters.", "r":"Solid rock", "f":"Solid fence",
+	"#":"An invisible wall in the game.", "select":"Click an event to edit or delete. Drag it to move.",
+	"spawn":"Click a walkable tile to move the test spawn.", "warp":"Choose a destination and optionally add a return warp."}
+
+signal saved
+signal test_requested(payload: Dictionary)
+var board := Board.new()
+var doc := Document.new()
+var forms := Placement.new()
+var picker := OptionButton.new()
+var status := Label.new()
+var coords := Label.new()
+var title := Label.new()
+var zoom_label := Label.new()
+var save_button: Button
+var undo_button: Button
+var redo_button: Button
+var test_button: Button
+var terrain_tab: Button
+var event_tab: Button
+var tile_grid := GridContainer.new()
+var tool_buttons := {}
+var size_picker := OptionButton.new()
+var events_button: Button
+var tiles := {}
+var info := Label.new()
+var preview: SubViewportContainer
+var draft := Timer.new()
+var creation: ConfirmationDialog
+var ask := ConfirmationDialog.new()
+var name_entry := LineEdit.new()
+var w_entry := SpinBox.new()
+var h_entry := SpinBox.new()
+var layout_picker := OptionButton.new()
+var spec_error := Label.new()
+var file_hash := ""
+var event_mode := false
+var dirty_mark := Label.new()
+var world_button: Button
+
+
+func _ready() -> void:
+	custom_minimum_size = Vector2(450, 260)
+	size_flags_vertical = SIZE_EXPAND_FILL
+	size_flags_horizontal = SIZE_EXPAND_FILL
+	add_child(forms)
+	add_child(draft)
+	draft.one_shot = true
+	draft.wait_time = 0.65
+	draft.timeout.connect(_draft)
+	add_child(ask)
+	board.doc = doc
+	var shell := VBoxContainer.new()
+	add_child(shell)
+	shell.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	shell.add_theme_constant_override("separation", 0)
+	_header(shell)
+	var split := HBoxContainer.new()
+	split.add_theme_constant_override("separation", 0)
+	split.size_flags_vertical = SIZE_EXPAND_FILL
+	shell.add_child(split)
+	_sidebar(split)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = SIZE_EXPAND_FILL
+	split.add_child(body)
+	body.add_theme_constant_override("separation", 0)
+	_tools(body)
+	body.add_child(board)
+	_footer(shell)
+	_new_dialog()
+	board.changed.connect(_edited)
+	board.hovered.connect(_hover)
+	board.zoomed.connect(func(v): zoom_label.text = "%d px" % int(v))
+	board.issue.connect(func(t): notify(t, true))
+	board.place.connect(func(at, kind, index): forms.place(doc.maps, board.id, at, kind, index))
+	board.sampled.connect(func(code): _set_tab(false); _pick(code))
+	forms.applied.connect(_apply)
+	_reload()
+	_set_tab(false)
+	if doc.has_draft():
+		var err := doc.restore_draft()
+		if err.is_empty():
+			_show_map(doc.maps.keys().back())
+			notify("Recovered unsaved changes. Save to keep them or reload to discard.")
+		else:
+			notify(err, true)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(board):
+		board.end_stroke()
+	doc.save_draft()
+
+
+func _draft() -> void:
+	if board.anchor == Board.NONE:
+		doc.save_draft()
+	else:
+		draft.start()
+
+
+func _style(c: Color, radius := 6, pad := 9) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = c
+	style.set_corner_radius_all(radius)
+	style.content_margin_left = pad
+	style.content_margin_right = pad
+	style.content_margin_top = 5
+	style.content_margin_bottom = 5
+	return style
+
+
+func _label(parent: Node, text: String, size_px := 14, tint := TEXT) -> Label:
+	var item := Label.new()
+	_config_label(item, text, size_px, tint)
+	parent.add_child(item)
+	return item
+
+
+func _config_label(item: Label, text: String, size_px: int, tint: Color) -> void:
+	item.text = text
+	item.add_theme_font_size_override("font_size", size_px)
+	item.add_theme_color_override("font_color", tint)
+	item.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+
+func _row(parent: Node, color: Color, pad := 12) -> HBoxContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _style(color, 0, pad))
+	parent.add_child(panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	panel.add_child(row)
+	return row
+
+
+func _gap(parent: Node) -> void:
+	var gap := Control.new()
+	gap.size_flags_horizontal = SIZE_EXPAND_FILL
+	parent.add_child(gap)
+
+
+func _button(parent: Node, label: String, callback: Callable, hint := "", accent := false) -> Button:
+	var button := Button.new()
+	parent.add_child(button)
+	button.text = label
+	button.tooltip_text = hint
+	button.focus_mode = FOCUS_NONE
+	button.custom_minimum_size.y = 32
+	button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	button.add_theme_font_size_override("font_size", 14)
+	button.add_theme_stylebox_override("normal", _style(MINT if accent else SLOT))
+	button.add_theme_stylebox_override("hover", _style(Color("8df6d9") if accent else Color("415d78")))
+	button.add_theme_stylebox_override("pressed", _style(MINT))
+	button.add_theme_stylebox_override("hover_pressed", _style(Color("83ebd2")))
+	button.add_theme_stylebox_override("disabled", _style(Color("243449")))
+	for key in ["font_color", "font_hover_color"]:
+		button.add_theme_color_override(key, INK if accent else TEXT)
+	for key in ["font_pressed_color", "font_hover_pressed_color"]:
+		button.add_theme_color_override(key, INK)
+	button.add_theme_color_override("font_disabled_color", Color("8293a8"))
+	button.pressed.connect(callback)
+	return button
+
+
+func _toggle(parent: Node, label: String, active: bool, callback: Callable, hint := "") -> Button:
+	var b := _button(parent, label, callback, hint)
+	b.toggle_mode = true
+	b.set_pressed_no_signal(active)
+	return b
+
+
+func _option(parent: Node, box: OptionButton, min_width: int) -> void:
+	parent.add_child(box)
+	box.custom_minimum_size = Vector2(min_width, 32)
+	box.fit_to_longest_item = false
+	box.focus_mode = FOCUS_NONE
+	box.add_theme_font_size_override("font_size", 14)
+	for key in ["normal", "hover", "pressed"]:
+		box.add_theme_stylebox_override(key, _style(SLOT if key == "normal" else Color("405b77")))
+	box.add_theme_color_override("font_color", TEXT)
+
+
+func _header(shell: Node) -> void:
+	var bar := _row(shell, INK)
+	_label(bar, "Map Painter   ", 18, MINT)
+	_option(bar, picker, 162)
+	picker.item_selected.connect(func(i): _show_map(picker.get_item_metadata(i)))
+	_button(bar, "+ New", _new_map, "Create a blank map, crossroads or riverside")
+	_button(bar, "Reload", _reload_request, "Reload maps from disk")
+	_gap(bar)
+	dirty_mark.clip_text = true
+	dirty_mark.size_flags_horizontal = SIZE_EXPAND_FILL
+	dirty_mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_config_label(dirty_mark, "", 13, AMBER)
+	bar.add_child(dirty_mark)
+	undo_button = _button(bar, "Undo", _history.bind(false), "Undo a stroke  (Ctrl+Z)")
+	redo_button = _button(bar, "Redo", _history.bind(true), "Redo  (Ctrl+Shift+Z)")
+	save_button = _button(bar, "Save maps", _save, "Save all maps and keep one backup  (Ctrl+S)")
+	test_button = _button(bar, "Test map", _test, "Play this map without saving changes", true)
+
+
+func _sidebar(parent: Node) -> void:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _style(PANEL, 0, 10))
+	panel.custom_minimum_size.x = 228
+	parent.add_child(panel)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 8)
+	panel.add_child(stack)
+	var bar := HBoxContainer.new()
+	stack.add_child(bar)
+	terrain_tab = _toggle(bar, "Terrain", true, _set_tab.bind(false))
+	event_tab = _toggle(bar, "Events", false, _set_tab.bind(true))
+	terrain_tab.size_flags_horizontal = SIZE_EXPAND_FILL
+	event_tab.size_flags_horizontal = SIZE_EXPAND_FILL
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	stack.add_child(scroll)
+	tile_grid.columns = 2
+	tile_grid.size_flags_horizontal = SIZE_EXPAND_FILL
+	tile_grid.add_theme_constant_override("v_separation", 5)
+	tile_grid.add_theme_constant_override("h_separation", 5)
+	scroll.add_child(tile_grid)
+	for key in TERRAIN.merged(EVENTS):
+		var label: String = TERRAIN.get(key, EVENTS.get(key, ""))
+		var b := _toggle(tile_grid, "", false, _pick.bind(key), HINT.get(key, label))
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(85, 62)
+		b.texture_filter = TEXTURE_FILTER_NEAREST
+		b.draw.connect(_draw_swatch.bind(b, key, label))
+		tiles[key] = b
+	_config_label(info, "", 13, SUB)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.custom_minimum_size = Vector2(185, 47)
+	stack.add_child(info)
+	world_button = _button(stack, "Wild encounters…", _encounters, "Set species, weights and level ranges")
+
+
+func _draw_swatch(b: Button, key: String, label: String) -> void:
+	var center := roundf(b.size.x * 0.5)
+	var r := Rect2(center - 16, 5, 32, 32)
+	if key == "select":
+		var pts := PackedVector2Array([Vector2(2, 1), Vector2(8, 27), Vector2(14, 21), Vector2(22, 30), Vector2(26, 26), Vector2(18, 17), Vector2(28, 13)])
+		for i in pts.size(): pts[i] += r.position
+		b.draw_colored_polygon(pts, INK if b.button_pressed else TEXT)
+	else:
+		Tiles.paint(b, key, r)
+	b.draw_string(ThemeDB.fallback_font, Vector2(0, 54), label, HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 14, INK if b.button_pressed else TEXT)
+
+
+func _tools(parent: Node) -> void:
+	var tools := _row(parent, Color("203249"), 8)
+	for key in TOOLS:
+		tool_buttons[key] = _toggle(tools, TOOLS[key], key == "brush", _tool.bind(key),
+			{"brush":"Paint a stroke  (B)", "rect":"Drag a filled rectangle  (R)", "fill":"Fill adjacent cells on one layer  (F)", "erase":"Restore this layer  (E)"}[key])
+	_option(tools, size_picker, 78)
+	for width in [1, 2, 3, 5]:
+		size_picker.add_item("%d × %d" % [width, width], width)
+	size_picker.item_selected.connect(func(i): board.width = size_picker.get_item_id(i); board.queue_redraw())
+	_gap(tools)
+	_toggle(tools, "Grid", true, func(): board.grid = not board.grid; board.queue_redraw())
+	_toggle(tools, "Walls", false, func(): board.blocks = not board.blocks; board.queue_redraw(), "Tint all blocked areas")
+	events_button = _toggle(tools, "Pins", true, func(): board.events = not board.events; board.queue_redraw(), "Show events, exits and spawn")
+	var nav := _row(parent, PANEL, 10)
+	_config_label(title, "", 14, SUB)
+	title.clip_text = true
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	nav.add_child(title)
+	_button(nav, " − ", board.zoom.bind(0.8))
+	_config_label(zoom_label, "32 px", 13, SUB)
+	zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	zoom_label.custom_minimum_size.x = 50
+	nav.add_child(zoom_label)
+	_button(nav, " + ", board.zoom.bind(1.25))
+	_button(nav, "Fit", board.fit, "Fit the entire map  (Home)")
+
+
+func _footer(shell: Node) -> void:
+	var row := _row(shell, INK)
+	_config_label(status, "", 14, SUB)
+	status.size_flags_horizontal = SIZE_EXPAND_FILL
+	status.clip_text = true
+	row.add_child(status)
+	_config_label(coords, "", 14, MINT)
+	row.add_child(coords)
+
+
+func notify(text: String, warning := false) -> void:
+	status.text = text
+	status.tooltip_text = text
+	status.add_theme_color_override("font_color", AMBER if warning else SUB)
+
+
+func _hover(point: Vector2i) -> void:
+	coords.text = "X  %d     Z  %d" % [point.x, point.y] if board.area.has_point(point) else ""
+
+
+func _set_tab(on: bool) -> void:
+	board.end_stroke()
+	event_mode = on
+	terrain_tab.set_pressed_no_signal(not on)
+	event_tab.set_pressed_no_signal(on)
+	for key in tiles:
+		tiles[key].visible = (key in EVENTS) == on
+	for b in tool_buttons.values():
+		b.disabled = on
+	if on:
+		board.events = true
+		events_button.set_pressed_no_signal(true)
+	_pick("select" if on else "p")
+
+
+func _pick(key: String) -> void:
+	board.end_stroke()
+	board.code = key
+	for k in tiles:
+		tiles[k].set_pressed_no_signal(k == key)
+		tiles[k].queue_redraw()
+	if key.length() == 1 and board.tool == "erase":
+		board.tool = "brush"
+	_tool(board.tool)
+	info.text = HINT.get(key, "Click a tile to place an event." if event_mode else "Right-click to erase this layer. Alt-click to sample.")
+	board.queue_redraw()
+
+
+func _tool(key: String) -> void:
+	board.end_stroke()
+	board.tool = key
+	for k in tool_buttons:
+		tool_buttons[k].set_pressed_no_signal(not event_mode and k == key)
+	size_picker.disabled = event_mode or key in ["fill", "rect"]
+	if not board.map.is_empty():
+		var size := board.area.size
+		var label: String = EVENTS.get(board.code, TERRAIN.get(board.code, ""))
+		if not event_mode:
+			label = Brush.layer(board.code).capitalize() + "   /   " + label
+		title.text = "%d × %d    ·    %s" % [size.x, size.y, label]
+
+
+func _show_map(key: String) -> void:
+	if not doc.maps.has(key):
+		return
+	board.display(key, key != board.id)
+	picker.clear()
+	for id in doc.maps:
+		picker.add_item(doc.maps[id].name)
+		var i := picker.item_count - 1
+		picker.set_item_metadata(i, id)
+		picker.set_item_tooltip(i, id)
+		if id == key: picker.select(i)
+	_tool(board.tool)
+	_refresh()
+	notify("Drag to paint   ·   Right-click erases   ·   Scroll to zoom   ·   Space + drag to pan")
+
+
+func _refresh() -> void:
+	save_button.disabled = not doc.dirty()
+	undo_button.disabled = not doc.can_undo()
+	redo_button.disabled = not doc.can_redo()
+	test_button.disabled = doc.maps.is_empty()
+	world_button.disabled = doc.maps.is_empty()
+	dirty_mark.text = "Unsaved    " if doc.dirty() else ""
+	board.queue_redraw()
+
+
+func _edited() -> void:
+	_refresh()
+	draft.start()
+	notify("Edited %s. Test map previews changes before you save." % board.map.name)
+
+
+func _apply(id: String, changes: Dictionary) -> void:
+	doc.begin(id)
+	for key in changes:
+		doc.maps[key] = changes[key]
+	if doc.finish(): _edited()
+
+
+func _history(forward: bool) -> void:
+	board.end_stroke()
+	var id := doc.redo() if forward else doc.undo()
+	if id != "":
+		_show_map(id)
+		draft.start()
+		notify("Redid last change." if forward else "Undid last change.")
+
+
+func _encounters() -> void:
+	board.end_stroke()
+	forms.encounters(doc.maps, board.id)
+
+
+func _reload_request() -> void:
+	board.end_stroke()
+	if doc.dirty() or doc.has_draft():
+		ask.title = "Reload maps?"
+		ask.dialog_text = "Discard unsaved changes and load maps from disk?"
+		ask.ok_button_text = "Discard and reload"
+		if not ask.confirmed.is_connected(_discard):
+			ask.confirmed.connect(_discard)
+		ask.popup_centered()
+	else:
+		_reload()
+
+
+func _discard() -> void:
+	if _reload(): doc.clear_draft()
+
+
+func _reload() -> bool:
+	var err := doc.load_maps()
+	if not err.is_empty():
+		_refresh()
+		notify(err, true)
+		return false
+	file_hash = FileAccess.get_sha256("res://data/maps.json")
+	_show_map(board.id if doc.maps.has(board.id) else doc.maps.keys()[0])
+	return true
+
+
+func refresh_disk() -> void:
+	# The plugin can open before the initial import of the map images completes.
+	if board.backdrop == null and not board.map.is_empty():
+		board.display(board.id, false)
+	if FileAccess.get_sha256("res://data/maps.json") == file_hash:
+		return
+	if doc.dirty():
+		notify("Maps changed on disk. Reload before saving, or copy the recovery draft first.", true)
+	else:
+		_reload()
+
+
+func _save() -> void:
+	board.end_stroke()
+	var err := doc.save()
+	if not err.is_empty():
+		notify(err, true)
+		return
+	file_hash = FileAccess.get_sha256("res://data/maps.json")
+	_refresh()
+	notify("Maps saved. The previous version is backed up in your user data folder.")
+	saved.emit()
+
+
+func _new_dialog() -> void:
+	creation = ConfirmationDialog.new()
+	creation.title = "Create a map"
+	creation.ok_button_text = "Create map"
+	creation.dialog_hide_on_ok = false
+	add_child(creation)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 9)
+	creation.add_child(list)
+	_label(list, "Map name")
+	name_entry.placeholder_text = "Brookside"
+	name_entry.max_length = 40
+	list.add_child(name_entry)
+	_label(list, "Starting terrain")
+	layout_picker.add_item("Blank meadow")
+	layout_picker.add_item("Crossroads")
+	layout_picker.add_item("River and bridge")
+	list.add_child(layout_picker)
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 10)
+	list.add_child(line)
+	for picker_box in [w_entry, h_entry]:
+		_label(line, "Width" if picker_box == w_entry else "Height")
+		picker_box.min_value = 8
+		picker_box.max_value = 64
+		picker_box.value = 26 if picker_box == w_entry else 18
+		picker_box.custom_minimum_size.x = 92
+		line.add_child(picker_box)
+	_label(list, "Connect this map later with Events / Warp.", 14, SUB)
+	_config_label(spec_error, "", 13, AMBER)
+	list.add_child(spec_error)
+	creation.confirmed.connect(_create)
+
+
+func _new_map() -> void:
+	board.end_stroke()
+	if doc.maps.is_empty():
+		notify("Reload your existing maps first.", true)
+		return
+	name_entry.text = ""
+	spec_error.text = ""
+	creation.popup_centered(Vector2i(380, 260))
+	name_entry.grab_focus()
+
+
+func _create() -> void:
+	var title_text := name_entry.text.strip_edges()
+	if title_text == "":
+		spec_error.text = "Enter a name first."
+		return
+	for row in doc.maps.values():
+		if row.name.to_lower() == title_text.to_lower():
+			spec_error.text = "Choose a different name for this map."
+			return
+	var simple := RegEx.new()
+	simple.compile("[^a-z0-9]+")
+	var id := simple.sub(title_text.to_lower(), "_", true).trim_suffix("_")
+	if not id.is_valid_ascii_identifier(): id = "map_" + id
+	while doc.maps.has(id): id += "_2"
+	var encounters: Array = board.map.get("encounters", [])
+	if encounters.is_empty():
+		for m in doc.maps.values():
+			if not m.get("encounters", []).is_empty():
+				encounters = m.encounters
+				break
+	doc.begin(board.id)
+	doc.maps[id] = Brush.make_map(title_text, int(w_entry.value), int(h_entry.value), layout_picker.selected, encounters)
+	doc.finish()
+	creation.hide()
+	_set_tab(false)
+	_show_map(id)
+	_edited()
+	notify("New map ready. Add a warp from another map to reach it in the game.")
+
+
+func _test() -> void:
+	board.end_stroke()
+	var err := doc.validate()
+	if not err.is_empty():
+		notify(err, true)
+		return
+	var payload := {"maps": doc.maps, "id": board.id}
+	if Engine.is_editor_hint():
+		test_requested.emit(payload)
+		return
+	var scene := load("res://addons/map_painter/preview.tscn") as PackedScene
+	if not scene:
+		notify("Unable to open the test scene.", true)
+		return
+	preview = SubViewportContainer.new()
+	preview.stretch = false
+	add_child(preview)
+	preview.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(1280, 720)
+	viewport.own_world_3d = true
+	viewport.handle_input_locally = false
+	preview.add_child(viewport)
+	var session = scene.instantiate()
+	session.payload = payload
+	session.embedded = true
+	session.closed.connect(_close_test)
+	viewport.add_child(session)
+	notify("Map test running")
+
+
+func _close_test() -> void:
+	preview.queue_free()
+	preview = null
+	notify("Test finished. Your regular game save is unchanged.")
+
+
+func _input(event: InputEvent) -> void:
+	if preview or not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit:
+		return
+	if event.ctrl_pressed or event.meta_pressed:
+		match event.keycode:
+			KEY_Z: _history(event.shift_pressed)
+			KEY_Y: _history(true)
+			KEY_S: _save()
+			_: return
+	elif event.alt_pressed or event.shift_pressed:
+		return
+	elif event.keycode == KEY_HOME:
+		board.fit()
+	elif not event_mode:
+		match event.keycode:
+			KEY_B: _tool("brush")
+			KEY_F: _tool("fill")
+			KEY_R: _tool("rect")
+			KEY_E: _tool("erase")
+			_: return
+	else:
+		return
+	get_viewport().set_input_as_handled()

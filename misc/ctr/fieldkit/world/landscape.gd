@@ -10,6 +10,17 @@ var _boats: Node3D
 var _canopies: Array[MeshInstance3D] = []
 var _veil: StandardMaterial3D
 var _clock := 0.0
+var _paint: Dictionary = {}
+var _origin := Vector2.ZERO
+var _extent := Vector2i.ZERO
+var _solid := {}
+var _batches := {}
+var _ripples: Array[MultiMeshInstance3D] = []
+
+# Painted ground sits just above the plaza mosaic, below actors' shadows.
+const PAINT_Y := 0.019
+const PALETTE := {"g":0x9ddc71, "p":0xffd699, "s":0xffebbd, "c":0x8a929b, "w":0x36b8c9, "b":0x885533}
+const SIDES := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 
 const CREAM := 0xfff3d2
 const WOOD := 0x8b5747
@@ -63,11 +74,16 @@ func _ring(p: Vector3, r: float, end: float, height: float, rgb: int, sides := 1
 
 
 func _finish() -> MeshInstance3D:
+	var model := MeshInstance3D.new()
+	model.mesh = _take_mesh()
+	return model
+
+
+func _take_mesh() -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _vertices
 	arrays[Mesh.ARRAY_COLOR] = _colors
-	var model := MeshInstance3D.new()
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var material := StandardMaterial3D.new()
@@ -76,10 +92,9 @@ func _finish() -> MeshInstance3D:
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mesh.surface_set_material(0, material)
-	model.mesh = mesh
 	_vertices.clear()
 	_colors.clear()
-	return model
+	return mesh
 
 
 static func shadow(body: Node3D) -> void:
@@ -264,6 +279,10 @@ func _grass(edge: Array) -> void:
 				var tip := root + Vector3(side*0.23 + _rng.randf_range(-0.06,0.06), _rng.randf_range(0.39,0.64), -0.07)
 				var base: Vector3 = root + Vector3.RIGHT*0.08*side
 				var blade := _color([0x257e58, 0x41ba5d, 0xa4e451][side+1])
+				if not _paint.is_empty():
+					# Retain the map's random sequence, but clear blades overlapping new terrain.
+					if _covered(root) or _covered(tip) or _covered(base - Vector3.RIGHT*0.15) or _covered(base + Vector3.RIGHT*0.15):
+						continue
 				_tri(base - Vector3.RIGHT*0.15, base + Vector3.RIGHT*0.15, tip, blade)
 
 
@@ -350,6 +369,15 @@ func _boat(p: Vector3, s: float, tint: int) -> void:
 
 
 func build(data: Dictionary, id: String) -> void:
+	_paint = data.get("paint", {})
+	_origin = Vector2(data.bounds[0], data.bounds[1])
+	_extent = Vector2i(int(data.bounds[2] - _origin.x), int(data.bounds[3] - _origin.y))
+	_backdrop(data, id)
+	if not _paint.is_empty():
+		_build_paint(hash(id))
+
+
+func _backdrop(data: Dictionary, id: String) -> void:
 	# Imported maps can replace the procedural backdrop while reusing all field logic.
 	if not data.get("models", []).is_empty():
 		for spec in data.models:
@@ -403,8 +431,12 @@ func build(data: Dictionary, id: String) -> void:
 		canopy.position = Vector3(coords[0], 0, coords[1])
 		_canopies.append(canopy)
 		add_child(canopy)
+	var island := id not in ["bellshore", "trail"] and not _paint.is_empty()
 	for i in 460:
 		var p := Vector3(_rng.randf_range(-24,24),-1.62,_rng.randf_range(-25,25))
+		if island:
+			p.x = center.x + p.x * (width + 28) / 48.0
+			p.z = center.z + p.z * (length + 28) / 50.0
 		_ring(p, _rng.randf_range(0.14,0.93), 0, 0, 0xabf5f2 if i%3 else 0x64d5da, 6, 0.12)
 	_glints = _finish()
 	add_child(_glints)
@@ -412,6 +444,9 @@ func build(data: Dictionary, id: String) -> void:
 		_boat(Vector3(3.7,-1.54,-16), 1.15, 0xf75e42)
 		_boat(Vector3(14,-1.54,1), 0.88, 0xffc044)
 		_boat(Vector3(-3,-1.54,-20), 0.65, 0xffbd42)
+	elif island:
+		_boat(Vector3(b[0] - 5.2, -1.54, center.z), 0.94, 0xff6653)
+		_boat(Vector3(center.x + width * 0.23, -1.54, b[1] - 5.5), 1.07, 0xffbb33)
 	else:
 		_boat(Vector3(-15.2,-1.54,-2.4), 0.94, 0xff6653)
 		_boat(Vector3(14.2,-1.54,-6.5), 1.07, 0xffbb33)
@@ -427,7 +462,238 @@ func reveal_player(p: Vector3) -> void:
 
 
 func _process(delta: float) -> void:
+	_clock += delta
+	for i in _ripples.size():
+		_ripples[i].position.x = 0.067 * sin(1.55 * _clock + i * 2.0)
 	if _glints:
-		_clock += delta
 		_boats.position = Vector3(0.48*sin(_clock*0.4), 0.038*cos(1.7*_clock), 0)
 		_glints.position = Vector3(0.45*sin(_clock), 0, 0.18*cos(_clock))
+
+
+# A cell is anchored at its top left. Subtract the map origin before flooring,
+# including on maps extending west or north of the world origin.
+func _tile(layer: String, cell: Vector2i) -> String:
+	var rows: Array = _paint.get(layer, [])
+	if cell.x < 0 or cell.y < 0 or cell.x >= _extent.x or cell.y >= _extent.y or cell.y >= rows.size():
+		return "."
+	var row: String = rows[cell.y]
+	return row[cell.x] if cell.x < row.length() else "."
+
+
+func paint_at(layer: String, point: Vector2) -> String:
+	return _tile(layer, Vector2i((point - _origin).floor()))
+
+
+func _covered(p: Vector3) -> bool:
+	var cell := Vector2i((Vector2(p.x, p.z) - _origin).floor())
+	return _tile("ground", cell) != "." or _tile("detail", cell) == "h"
+
+
+func paint_blocks(p: Vector2, radius: float) -> bool:
+	if _solid.is_empty():
+		return false
+	# Check only cells overlapping the player's circular footprint.
+	var local := p - _origin
+	var first := Vector2i((local - Vector2.ONE * radius).floor())
+	var last := Vector2i((local + Vector2.ONE * radius).floor())
+	for z in range(first.y, last.y + 1):
+		for x in range(first.x, last.x + 1):
+			if _solid.has(Vector2i(x, z)):
+				var corner := Vector2(x, z)
+				if local.distance_squared_to(local.clamp(corner, corner + Vector2.ONE)) < radius * radius:
+					return true
+	return false
+
+
+func _flat(p: Vector3, width: float, length: float, rgb: int) -> void:
+	var dx := Vector3.RIGHT * width * 0.5
+	var dz := Vector3.BACK * length * 0.5
+	_quad(p-dx-dz, p+dx-dz, p+dx+dz, p-dx+dz, _color(rgb))
+
+
+# Sloping banks and foam are drawn only at exposed water edges. The same
+# technique trims paths without seams between adjacent brush strokes.
+func _rim(p: Vector3, cell: Vector2i, side: Vector2i, code: String) -> void:
+	var water := code == "w"
+	var across := Vector2i(-side.y, side.x)
+	var left := 0.0 if _tile("ground", cell - across) in [code, "b"] else 1.0
+	var right := 0.0 if _tile("ground", cell + across) in [code, "b"] else 1.0
+	var outward := Vector3(side.x, 0, side.y)
+	var along := Vector3(-side.y, 0, side.x)
+	var edge := p + outward * 0.5 + Vector3.UP * 0.0006
+	var a := edge - along * 0.5
+	var b := edge + along * 0.5
+	var width := 0.16 if water else 0.075
+	var inner := edge - outward * width
+	var c := inner + along * (0.5 - width * right)
+	var d := inner - along * (0.5 - width * left)
+	_quad(a, b, c, d, _color(0x85e4db if water else 0xe6b777))
+	if water:
+		var mid := edge - outward * 0.054 + Vector3.UP * 0.00035
+		_quad(a, b, mid + along*(0.5 - 0.054*right), mid - along*(0.5 - 0.054*left), _color(0xe2fff2))
+
+
+func _build_paint(seed_value: int) -> void:
+	for z in _extent.y:
+		for x in _extent.x:
+			var cell := Vector2i(x, z)
+			var ground := _tile("ground", cell)
+			var detail := _tile("detail", cell)
+			if ground == "w" or detail in ["t", "r", "f"] or _tile("block", cell) == "#":
+				_solid[cell] = true
+			var p := Vector3(_origin.x + x + 0.5, PAINT_Y, _origin.y + z + 0.5)
+			var variant := posmod(hash(cell) ^ seed_value, 3)
+			if PALETTE.has(ground):
+				_flat(p, 1.0, 1.0, PALETTE[ground])
+				if ground in ["w", "p"]:
+					for side in SIDES:
+						var other := _tile("ground", cell + side)
+						if other != ground and other != "b":
+							_rim(p, cell, side, ground)
+				var across := false
+				if ground == "b":
+					# Planks run across the crossing, perpendicular to travel.
+					var h := 0
+					var v := 0
+					for side in SIDES:
+						var other := _tile("ground", cell + side)
+						var score := 1 if other == "b" else (-1 if other == "w" else 0)
+						if side.x:
+							h += score
+						else:
+							v += score
+					across = h > v
+				_stamp(ground, variant, cell, p, across)
+			if detail == "f":
+				var joined := false
+				for side in SIDES:
+					if _tile("detail", cell + side) == "f":
+						joined = true
+						if side.x > 0 or side.y > 0:
+							_stamp("rails", 0, cell, p + Vector3(side.x, 0, side.y)*0.5, side.y != 0)
+				_stamp("post", 0, cell, p)
+				if not joined:
+					_stamp("rails", 0, cell, p)
+			elif detail in ["t", "r", "x", "h"]:
+				_stamp(detail, variant, cell, p)
+	if not _vertices.is_empty():
+		var tiles := _finish()
+		tiles.name = "PaintedGround"
+		add_child(tiles)
+	_flush_stamps()
+
+
+# Props of one style share a mesh. Each block of 16x16 cells has its own
+# instance list so off-camera forest or grass need not be drawn.
+func _stamp(code: String, variant: int, cell: Vector2i, p: Vector3, across := false) -> void:
+	var style := code + str(variant)
+	var chunk := Vector2i(cell.x >> 4, cell.y >> 4)
+	if not _batches.has(style):
+		_batches[style] = {}
+	if not _batches[style].has(chunk):
+		_batches[style][chunk] = []
+	var basis := Basis(Vector3.UP, PI * 0.5) if across else Basis.IDENTITY
+	_batches[style][chunk].append(Transform3D(basis, p))
+
+
+func _flush_stamps() -> void:
+	for style in _batches:
+		_rng.seed = hash(style)
+		_stamp_mesh(style.left(-1), int(style.right(1)))
+		var mesh := _take_mesh()
+		for chunk in _batches[style]:
+			var transforms: Array = _batches[style][chunk]
+			var batch := MultiMesh.new()
+			batch.transform_format = MultiMesh.TRANSFORM_3D
+			batch.mesh = mesh
+			batch.instance_count = transforms.size()
+			for index in transforms.size():
+				batch.set_instance_transform(index, transforms[index])
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = batch
+			add_child(node)
+			if style.begins_with("w"):
+				_ripples.append(node)
+	_batches.clear()
+
+
+# Mesh coordinates are local to the middle of the painted cell.
+func _stamp_mesh(code: String, variant: int) -> void:
+	var dx := _rng.randf_range(-0.19, 0.19)
+	var dz := _rng.randf_range(-0.19, 0.19)
+	var spot := Vector3(dx, 0.0007, dz)
+	match code:
+		"g":
+			_ring(spot, 0.10 + variant*0.043, 0, 0, 0xaee67d if variant else 0x90cf67, 6, 0.5)
+			if variant == 1:
+				_tri(spot, spot + Vector3(0.05,0,0), spot + Vector3(0.1,0.082,0), _color(0x68b364))
+				_tri(spot, spot + Vector3(-0.06,0,0), spot + Vector3(-0.08,0.063,0), _color(0x77bd67))
+		"p", "s":
+			var pebble := 0xeac084 if code == "p" else 0xf2d5a1
+			_ring(spot, 0.116, 0, 0, pebble, 6, 0.46)
+			_ring(spot + Vector3(0.16, 0, -0.09), 0.04, 0, 0, pebble, 5, 0.65)
+			if variant == 2:
+				_ring(spot + Vector3(-0.13, 0, 0.12), 0.082, 0, 0, CREAM, 6, 0.54)
+		"w":
+			spot.x *= 0.77
+			var light := 0x64d8d8 if variant else 0xaceeec
+			_ring(spot, 0.116 + 0.05*variant, 0, 0, light, 6, 0.11)
+			if variant == 0:
+				_ring(spot + Vector3(-0.15,0,0.055), 0.076, 0, 0, 0xa3efec, 6, 0.16)
+		"b":
+			for i in 4:
+				var mid := Vector3(0, 0.0006, (i - 1.5)*0.25)
+				_flat(mid, 0.99, 0.224, [0xd59b63,0xe8b178,0xefc388][(i+variant)%3])
+				_flat(mid + Vector3(0,0.0003,-0.078), 0.99, 0.029, 0xffd599)
+				for side in [-1,1]:
+					_flat(mid + Vector3(0.39*side, 0.0003, 0.025), 0.037, 0.045, 0x774c46)
+		"c":
+			for j in 2:
+				for i in 2 + j:
+					var half := j == 1 and i != 1
+					var width := 0.214 if half else 0.464
+					var x := (i-0.5)*0.5 if j == 0 else (i-1)*0.375
+					var mid := Vector3(x, 0.0006, (j-0.5)*0.5)
+					var shade: int = [0xaaaeb3,0xc6c2bb,0xc8ccd0,0xbdb7ae][(i+j+variant)%4]
+					_flat(mid, width, 0.464, shade)
+					_flat(mid + Vector3(0,0.00036,-0.197), width - 0.045, 0.032, 0xdcdcd1)
+		"t":
+			# Keep these trees shorter than the decorative forest so the player's
+			# head remains visible when walking behind a dense row.
+			_tree(Vector3.ZERO, 0.413 + 0.024*variant)
+		"r":
+			var h := 0.32 + variant*0.08
+			_ring(Vector3(0.05,0.002,0.02), 0.46, 0, 0, 0x6e8472, 8, 0.88)
+			_ring(Vector3.ZERO, 0.39, 0.42, h*0.5, 0x777c91, 7, 0.9)
+			_ring(Vector3.UP*h*0.5, 0.42, 0.28, h*0.5, 0xacacb1, 7, 0.9)
+			_ring(Vector3.UP*h, 0.28, 0, 0.078, 0xd2d1bf, 7, 0.9)
+			var small := Vector3(-0.30,0,0.245)
+			_ring(small, 0.18, 0.13, 0.15, 0x918c98, 6)
+			_ring(small + Vector3.UP*0.15, 0.13, 0, 0.08, 0xbdc092, 6)
+		"rails":
+			for y in [0.28,0.56]:
+				_box(Vector3(0,y,0), Vector3(0.99,0.095,0.06), 0xdcaa71)
+			for side in [-1,1]:
+				_box(Vector3(side*0.29,0.37,0.044), Vector3(0.13,0.67,0.053), CREAM)
+				_ring(Vector3(side*0.29,0.705,0.044), 0.083, 0, 0.102, 0xffe6ba, 4, 0.6)
+		"post":
+			_box(Vector3(0,0.42,0), Vector3(0.19,0.84,0.18), 0xe7bb88)
+			_box(Vector3(0,0.84,0), Vector3(0.236,0.09,0.226), CREAM)
+		"x":
+			for i in 5:
+				var p := Vector3(cos(i*2.4),0,sin(i*2.4)) * 0.31 if i else Vector3.ZERO
+				var bud := p + Vector3.UP*(0.17 + i*0.024)
+				_tri(p, bud, p + Vector3(0.15,0.13,0), _color(0x40975e))
+				_tri(p, p + Vector3(-0.15,0.1,0), bud, _color(0x347e53))
+				_ring(bud, 0.124, 0, 0.048, [0xff7483,0xffebac,0xb0a8f4][(variant+(1 if i == 4 else 0))%3], 7)
+				_ring(bud + Vector3.UP*0.04, 0.049, 0, 0.026, 0xffb031, 5)
+		"h":
+			_flat(Vector3.UP*0.0013, 1.0, 1.0, 0x4dad5b)
+			for i in 3:
+				for j in 3:
+					var base := Vector3((i-1)*0.31, 0.0015, (j-1)*0.31 + _rng.randf_range(-0.028,0.028))
+					for side in [-1,0,1]:
+						var tip := base + Vector3(side*0.172, _rng.randf_range(0.38,0.61), -0.077)
+						var edge := base + Vector3(0.046*side,0,0)
+						var color := _color([0x257e58, 0x41ba5d, 0xa4e451][side+1])
+						_tri(edge-Vector3.RIGHT*0.132, edge+Vector3.RIGHT*0.132, tip, color)
