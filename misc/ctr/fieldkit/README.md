@@ -1,6 +1,10 @@
 # Bellshore Fieldkit
 
-An editable single-screen 3D monster RPG for the **desktop** Godot editor in the CTR fork. It runs as a normal Godot project using the Compatibility renderer. The fork’s specialized handheld player cannot run this project. The separate Sunstone Cay example remains available for 3DS exports.
+The default Godot scene is a dual-screen 3D RPG. The upper view shows travel, dialogue and battles. Use the lower view for choices, party management, menus and battle commands. Click it with a mouse or use a touchscreen. The two SubViewports share one game state. Their layouts preserve the 400 × 240 and 320 × 240 aspect ratios.
+
+Press **F6** in the running game or use the layout button to alternate between stacked and side-by-side views. Run `main.tscn` separately to use the previous single-screen layout. Both modes read the same game data and save.
+
+For native 3DS development, the [Twin Tides example](../dual_runtime/README.md) builds an independent application with two LCD framebuffers and stylus input. Its C runtime does not interpret the desktop project's GDScript. The existing Sunstone Cay exporter is also available.
 
 ## Play
 
@@ -70,6 +74,7 @@ godot --headless --import
 godot --headless --script res://tests/battle_test.gd
 godot --headless --script res://tests/field_test.gd
 godot --headless --script res://tests/game_test.gd
+godot --headless --script res://tests/dual_screen_test.gd
 ```
 
 Windows and Linux presets include the JSON data. For a standalone executable, install matching desktop export templates and create the build directory or choose an existing output folder. The editor can play the project without export templates.
