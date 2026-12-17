@@ -57,6 +57,8 @@ def integrate(path, s):
             return;
         }''')
         return s
+    if path != "humaninterface/LayoutDesigner.java":
+        return s
     default = 'Paths.get(System.getProperty("user.home"),"Porymap3D","Layouts")'
     s = change(s, default, 'Paths.get(System.getProperty("mte.layouts",' + default + '.toString()))')
     s = change(s, 'private final LayoutCanvas canvas;', '''private final LayoutCanvas canvas;
@@ -93,15 +95,19 @@ def compile_jar(pory, tmp):
     classes = tmp / "classes"
     classes.mkdir()
     with ZipFile(io.BytesIO(pory.read("Porymap3D/source/Porymap3D-0.5-source.zip"))) as source:
-        for name in ("Workspace.java", "CtrmapMainframe.java", "humaninterface/LayoutDesigner.java"):
+        from tiles_patch import patch
+        for name in ("Workspace.java", "CtrmapMainframe.java", "MapLayout.java", "MapPainter.java",
+                     "humaninterface/LayoutCanvas.java", "humaninterface/LayoutDesigner.java",
+                     "humaninterface/LayoutTarget.java", "humaninterface/PaintForm.java", "humaninterface/LayoutPreview.java"):
             text = source.read("Porymap3D/src/ctrmap/" + name).decode("utf-8").replace("\r\n", "\n")
             dest = tmp / Path(name).name
-            dest.write_text(integrate(name, text), encoding="utf-8")
+            dest.write_text(patch(name, integrate(name, text)), encoding="utf-8")
             sources.append(dest)
     subprocess.run(["java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-source", "17",
                     "-target", "17", "-encoding", "UTF-8", "-proc:none", "-d", str(classes),
                     "-cp", str(tmp / "app.jar") + os.pathsep + str(libs / "*"), *map(str, sources)], check=True)
     modified = {f.relative_to(classes).as_posix(): f.read_bytes() for f in classes.rglob("*.class")}
+    modified["ctrmap/resources/mte_tiles.py"] = (ROOT / "blender/mte_tiles.py").read_bytes()
     jar = io.BytesIO()
     with ZipFile(jar, "w", ZIP_DEFLATED) as out, ZipFile(io.BytesIO(original)) as old:
         for name in old.namelist():

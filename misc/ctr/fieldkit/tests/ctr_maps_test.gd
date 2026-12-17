@@ -22,7 +22,7 @@ func _run() -> void:
 	var store := Store.new()
 	var plan := {"version":1, "product":Card.PRODUCT, "source_sha256":"a".repeat(64), "english_title":"", "species":{}}
 	check(store.create_card(base.path_join("original"), plan), "create")
-	for path in ["layouts/../bad.p3l", "layouts/sub/file.p3t", "layouts/.hidden.p3l", "layouts/NUL.p3l", "MapWork/RomFS/foo", "layouts/zone.gd", "layouts/abc.p3l:bad"]:
+	for path in ["layouts/../bad.p3l", "layouts/sub/file.p3t", "layouts/.hidden.p3l", "layouts/NUL.p3l", "MapWork/RomFS/foo", "layouts/zone.gd", "layouts/abc.p3l:bad", "layouts/foo.mtetiles", "layouts/blender-" + "g".repeat(64) + ".mtetiles", "layouts/input.blend", "layouts/input.obj"]:
 		check(not Store.allowed(path), "reject " + path)
 	var index := Context.root.path_join(Maps.INDEX)
 	store._write(index, "6\tLittleroot Town\t1\t8\n536\tCedar Run\t431\t229\n537\tLittleroot Town\t432\t230\n".to_utf8_buffer())
@@ -49,9 +49,20 @@ func _run() -> void:
 	DirAccess.remove_absolute(pending)
 	store._write(Context.root.path_join("layouts/River.p3l"), PackedByteArray([1, 2]))
 	store._write(Context.root.path_join("layouts/zone-6.p3t"), "MTE-OR palette 1\nterrain PATH\n".to_utf8_buffer())
+	var kit := "MTB1test".to_utf8_buffer()
+	var hash := HashingContext.new()
+	hash.start(HashingContext.HASH_SHA256)
+	hash.update(kit)
+	var digest := hash.finish()
+	var library := "layouts/blender-" + digest.hex_encode() + ".mtetiles"
+	kit.append_array(digest)
+	store._write(Context.root.path_join(library), kit + PackedByteArray([1]))
+	check(not store.pack(checkpoint), "reject mismatched kit")
+	store._write(Context.root.path_join(library), kit)
 	check(store.pack(checkpoint), "pack layouts")
 	check(store.restore(checkpoint, base.path_join("restored")), "restore")
 	check(FileAccess.file_exists(Context.root.path_join("layouts/River.p3l")) and FileAccess.file_exists(Context.root.path_join("layouts/zone-6.p3t")), "layouts restored")
+	check(FileAccess.get_file_as_bytes(Context.root.path_join(library)) == kit, "kit restored")
 	check(not FileAccess.file_exists(Context.root.path_join(Maps.INDEX)), "workspace excluded")
 	store._write(Context.root.path_join(Maps.DELTA), PackedByteArray([1,2,3]))
 	check(not store.validate_active(), "bad checksum")

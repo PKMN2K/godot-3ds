@@ -54,7 +54,7 @@ func _ready() -> void:
 	actions.add_child(return_button)
 	var help := Label.new()
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help.text = "Open a template and choose New Map to add a location. Use Design map to paint, then Compile to zone. Save and close the map window to sync."
+	help.text = "Choose New Map to add a location. In Design map, use Blender / OBJ to import brushes. Paint, compile to the zone, then save and close to sync."
 	add_child(help)
 
 func refresh(path: String) -> void:

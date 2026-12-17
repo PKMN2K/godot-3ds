@@ -210,10 +210,26 @@ func create(dest: String, title: String) -> bool:
 
 static func _layout(path: String) -> bool:
 	var file := path.get_file()
-	if path != "layouts/" + file or file.begins_with(".") or not file.is_valid_filename() or file.get_extension().to_lower() not in ["p3l", "p3t"]:
+	if path != "layouts/" + file or file.begins_with(".") or not file.is_valid_filename() or file.get_extension().to_lower() not in ["p3l", "p3t", "mtetiles"]:
 		return false
+	if file.get_extension().to_lower() == "mtetiles":
+		var digest := file.trim_prefix("blender-").trim_suffix(".mtetiles")
+		return file == "blender-" + digest + ".mtetiles" and digest.length() == 64 and digest.to_lower() == digest and digest.is_valid_hex_number(false)
 	var stem := file.get_slice(".", 0).strip_edges().to_upper()
 	return not (stem in ["CON", "PRN", "AUX", "NUL"] or (stem.length() == 4 and stem.left(3) in ["COM", "LPT"] and stem.right(1).is_valid_int()))
+
+# Keep a converted brush library with its layouts. Match both the embedded
+# checksum and the immutable ID that the palette and design reference.
+static func _kit_valid(name: String, data: PackedByteArray) -> bool:
+	if not name.ends_with(".mtetiles"):
+		return true
+	if data.size() < 40 or data.size() > 4194304 or data.slice(0, 4).get_string_from_ascii() != "MTB1":
+		return false
+	var hash := HashingContext.new()
+	hash.start(HashingContext.HASH_SHA256)
+	hash.update(data.slice(0, data.size() - 32))
+	var digest := hash.finish()
+	return digest == data.slice(data.size() - 32) and name == "layouts/blender-" + digest.hex_encode() + ".mtetiles"
 
 static func allowed(path: String) -> bool:
 	if path in [MANIFEST, Card.TABLE, Maps.DELTA] or _layout(path) or Sequence.valid_path(path, true):
@@ -263,7 +279,7 @@ func pack(path: String) -> bool:
 		if layouts:
 			var names := {}
 			for name in layouts.get_files():
-				if name.get_extension().to_lower() not in ["p3l", "p3t"]:
+				if name.get_extension().to_lower() not in ["p3l", "p3t", "mtetiles"]:
 					continue
 				if layouts.is_link(name) or not _layout("layouts/" + name) or names.has(name.to_lower()) or files.size() >= MAX_FILES:
 					return _fail("Invalid, linked or duplicate layout file " + name)
@@ -292,7 +308,7 @@ func pack(path: String) -> bool:
 			break
 		var bytes := f.get_buffer(f.get_length())
 		count += bytes.size()
-		if zip.start_file(relative) != OK or zip.write_file(bytes) != OK or zip.close_file() != OK:
+		if not _kit_valid(relative, bytes) or zip.start_file(relative) != OK or zip.write_file(bytes) != OK or zip.close_file() != OK:
 			ok = false
 			break
 	if zip.close() != OK:
@@ -379,7 +395,7 @@ func restore(path: String, dest: String) -> bool:
 			continue
 		var bytes := zip.read_file(name, true)
 		total += bytes.size()
-		if bytes.is_empty() or bytes.size() > MAX_FILE or total > MAX_PACK or not _write(stage.path_join(name), bytes):
+		if bytes.is_empty() or bytes.size() > MAX_FILE or total > MAX_PACK or not _kit_valid(name, bytes) or not _write(stage.path_join(name), bytes):
 			zip.close()
 			_clean(stage)
 			return _fail("Checkpoint extraction failed: " + name)

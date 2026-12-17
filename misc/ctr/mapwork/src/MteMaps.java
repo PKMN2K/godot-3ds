@@ -129,7 +129,7 @@ public final class MteMaps {
         }
         Compiler host=new Compiler();
         String report=layout.multi()?MapPainter.compileLayout(loaded,id,grid,layout,host):
-            MapPainter.compileLayout(loaded,id,grid.id(0,0),layout.ground,layout.level,layout.objects,host);
+            MapPainter.compileLayout(loaded,id,grid.id(0,0),layout,host);
         check(host.staged,"Map compilation stopped. "+report);
         return sync(ws)+" "+report;
     }
@@ -140,11 +140,11 @@ public final class MteMaps {
             return "Repacked native maps and verified the changed archives.";
         }
         prepare();
+        System.setProperty("mte.layouts",layouts.toString());
         if("edit".equals(a[0])){
             check(!java.awt.GraphicsEnvironment.isHeadless(),"A desktop is required to edit maps.");
             atomic(pending,new byte[]{1});
             System.setProperty("mte.mapRoot",game.toString());
-            System.setProperty("mte.layouts",layouts.toString());
             System.setProperty("mte.zone",Integer.toString(Integer.parseInt(a[5])));
             CtrmapMainframe.main(new String[0]);
             return null;
@@ -153,6 +153,10 @@ public final class MteMaps {
         switch(a[0]){
             case "prepare": return index(ws)+" zones ready. Open a map to edit its terrain and events.";
             case "sync": return sync(ws);
+            case "import-tiles":
+                int zone=Integer.parseInt(a[5]);
+                check(zone>=0 && zone<MasterTable.read(ws).zones(),"Select an existing map.");
+                return ctrmap.humaninterface.MapTilesets.importKit(zone,Path.of(a[6]),ctrmap.BlenderTiles.executable()).summary();
             case "compile":
                 atomic(pending,new byte[]{1});
                 return compile(ws,Integer.parseInt(a[5]),Path.of(a[6]));

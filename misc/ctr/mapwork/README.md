@@ -15,6 +15,34 @@ MTE-OR uses Porymap3D 0.5 for native map and event editing. The companion runs i
 
 To practice independently, open MapWorkshop/Porymap3D.exe. Launch through MTE-OR for automatic project sync. The standalone game setup wizard and the Bellshore demo use separate workflows. See MapWorkshop/QUICKSTART.md for the detailed Porymap3D controls.
 
+## Make a tileset from a Blender scene or OBJ
+
+Open a source-backed project and choose **Maps & events → Open map & events → Design map → Blender / OBJ…**. Pick a trusted .blend, .obj or .mtetiles file. On Windows, point the first conversion at your installed blender.exe. Blender 4.3.2 was used for testing. The converter runs Blender in the background with automatic script execution disabled. For headless use, put Blender on PATH or set MTE_BLENDER to the full path of its executable. A converted .mtetiles file and a restored checkpoint work without Blender.
+
+1. Make a library of separate static assets. Place one tile, tree or building in each named object. The importer normalizes the positions. An entire town joined into one mesh becomes one asset. In Blender, parent components to a mesh or to an Empty with mte_name or mte_role to combine them into one brush. Set mte_ignore on helpers. The importer skips cameras, lights and objects hidden from render.
+2. For OBJ, use one named object per brush or separate named groups in a single object. Use the standard Blender OBJ axis settings (Y up, −Z forward). Keep the .mtl and images with the .obj. Export UVs and materials. Example names are Daisy_Meadow, Honeybrick_Path, Azure_Water, Cedar_Boardwalk, Citrus_Pine_Tree and Pink_Flower. Prefix ambiguous names with Tile_ or Prop_. OBJ loses Blender custom properties and collections.
+3. Use a flat opaque base colour or a single opaque image connected to Base Color with UVs inside the 0–1 square. Pack the images or keep them accessible. Bake procedural materials first. Light, transparency, animation and shader graphs are outside the static brush format. Each material uses a 60 × 60 image with two pixels of padding per side. A set supports 64 materials, 128 brushes, up to 4,096 triangles per brush and 32,768 per set.
+4. Review the names, thumbnails, movement and footprints in the import result. Use **Terrain** for ground and **Objects** for scenery. Right-click samples a tile. Use **Tileset…** to hide brushes or copy another palette in the same project. Save the layout inside layouts, use F3 to preview the native geometry, then **Compile to zone**. Place NPCs, triggers, warps and dialogue separately in **Events**.
+
+### How the importer decides
+
+Blender properties take priority. Next come explicit name prefixes, collection names such as Terrain or Props, then ordinary names and the shape of the evaluated mesh. Unclassified low flat meshes default to grass. Taller meshes default to props. Flowers, decorations and decals allow passage. Other props block their full rectangular footprint. One Blender unit equals one game tile by default. Terrain fits one cell. Props keep their proportions and use the next whole number of tiles along each axis.
+
+| Optional Blender property | Where to put it | Meaning |
+| --- | --- | --- |
+| mte_tile_size | Scene | Positive number of Blender units per tile |
+| mte_role | Root object | AUTO, TERRAIN or OBJECT |
+| mte_behavior | Root object | GRASS, PATH, TALL_GRASS, SAND, WATER, WALKWAY, ROCK, INDOOR or OBJECT |
+| mte_solid | Root object | Boolean that blocks or allows passage through a prop |
+| mte_width, mte_depth | Root object | Integer footprint dimensions from 1 to 16 cells |
+| mte_name, mte_ignore | Object | Custom label or Boolean exclusion flag |
+
+The native compiler batches the geometry into one mesh and material per used tileset per region, with a limit of 20,000 imported triangles from a set in each 40 × 40 region. It preserves the selected movement type and the underlying walkable surface. Small terrain relief is cosmetic. Use the height, stairs and event tools for functional changes. Place props on level ground entirely inside one region. Keep the doorway and its approach free. Use the original water brush if you want the game's animated texture.
+
+### Try the Millbrook sample
+
+In the separate sample ZIP, import any one of Millbrook.obj, Millbrook.blend or Millbrook.mtetiles. Each supplies four ground brushes and four props. Importing both source formats can add two sets of brushes. For a ready-painted example, restore MTE-OR-Millbrook.mtepack to a fresh directory, attach the original and open **#536 → Design map → Open → Millbrook.p3l**. This checkpoint uses the OBJ conversion in a copy of Cedar Run. The location name and its local greeting are unchanged. The original Cedar.p3l is included for comparison. The windmill is static scenery. The entrance below returns to Littleroot.
+
 ## Cedar Run test map
 
 If you have the separate MTE-OR-Cedar-Run.mtepack, restore it as above and search for **#536**. The editable design is layouts/Cedar.p3l. The example includes a river crossing, elevated ground, stairs, a house, scenery and a local greeting. It is a test area with a single return warp. The house and sign serve as landmarks.
@@ -32,14 +60,14 @@ In Littleroot Town (#6), approach tile (98, 173) from (98, 174) by walking north
 | Edit events | No native event authoring in Studio | NPCs, warps, triggers, objects, command sequences, scripts, map properties and encounters |
 | Save and build | Plan and fingerprint | Layouts and palettes, verified changes, native card rebuild and the separate Porymap3D mod export option |
 
-**Design map → Tileset…** selects terrain brushes and catalog objects for the current zone. Use **Copy from…** to reuse another zone’s .p3t selection. Changing a palette leaves placed content intact. This is an MTE-OR palette format. Custom Blender geometry still needs explicit model, collision and placement work. Opening an arbitrary scene does not automatically classify meshes as working brushes or events.
+**Design map → Tileset…** selects terrain brushes and catalog objects for the current zone. Use **Copy from…** to reuse another zone’s .p3t selection. Changing a palette leaves placed content intact. The .p3t file lists native brushes and imported libraries. Conversions are stored as immutable, checksum-verified .mtetiles files. Importing a changed asset library leaves existing placements intact. Select the updated brushes and repaint where needed.
 
 Designs can span up to 8 × 8 regions. An object must fit inside one region. Whole-map compilation requires a matching rectangular matrix. A layout file alone does not change a game. Compiling the design and syncing the workspace does. The game has finite area IDs, memory, location names and script space. Check the editor’s review before allocating new maps.
 
 ## Storage and recovery
 
 - MapWork holds local game files, the executable, pristine snapshots and the workspace. Keep the project private. Do not move or edit its files with the window open.
-- A checkpoint includes the plan, manifest, optional data/field.mted and .p3l and .p3t files saved directly under layouts. It omits the original image, extracted game tree, executable, save and machine paths. Map changes can contain game-derived data. Keep these checkpoints private. The limits are 64 MiB per file, 256 MiB total and 4,096 entries.
+- A checkpoint includes the plan, manifest, optional data/field.mted and .p3l, .p3t and .mtetiles files saved directly under layouts. It excludes source .blend and .obj files. Keep those separately for future edits. It omits the original image, extracted game tree, executable, save and machine paths. Map changes can contain game-derived data. Keep these checkpoints private. The limits are 64 MiB per file, 256 MiB total and 4,096 entries.
 - If the editor closes unexpectedly, open **Maps & events → Sync changes**. Pending changes block builds and checkpoints until sync completes. If an extraction is damaged, back up the whole project first. Restore a checked checkpoint into a fresh directory and reattach the original.
 - For an expanded map table the builder regenerates the matching executable changes from the original code and new table. It repacks archives in a temporary copy, updates file locations and integrity tables and preserves secondary partitions. Do not layer the same changes over the rebuilt image. Modified cards are unsigned and intended for emulator testing.
 - The separate animation editor exports its own mod. Those standalone exports are outside the map checkpoint.
@@ -49,7 +77,7 @@ Designs can span up to 8 × 8 regions. An object must fit inside one region. Who
 From misc/ctr, use Python 3.10+ and a full JDK 17 or 21 with java on PATH. Supply the original Porymap3D-0.5-Windows-x64.zip and Godot-CTR-0.3-Windows-x64.zip packages. The script checks the SHA-256 values pinned in build.py. It patches the bundled Java sources, compiles the companion for Java 17 and retains the original sources, licenses and notices. No game files are required for packaging.
 
 ```sh
-python3 mapwork/build.py Porymap3D-0.5-Windows-x64.zip --godot Godot-CTR-0.3-Windows-x64.zip --windows MTE-OR-Maps-Windows-x64.zip
+python3 mapwork/build.py Porymap3D-0.5-Windows-x64.zip --godot Godot-CTR-0.3-Windows-x64.zip --windows MTE-OR-Blender-OBJ-Windows-x64.zip
 ```
 
 For a development install, use --jar MapWorkshop/app/Porymap3D.jar with the same Porymap3D ZIP. On Linux supply Java 17+, the original app/lib jars and the matching JOGL and GlueGen natives from the bundled source archive. Set MTE_MAP_HOME to the absolute companion directory if it is outside misc/ctr. On Windows use the packaged launcher configuration. The Java companion and build script are GPL-3.0-only. The Godot editor invokes the companion as a separate program.
@@ -63,6 +91,7 @@ godot --headless --script res://tests/ctr_maps_test.gd
 godot --headless --script res://mte/ctr_cli.gd -- import /games/source.3ds /games/test
 godot --headless --script res://mte/ctr_cli.gd -- maps prepare /games/test/project.mteproj /games/source.3ds
 godot --headless --script res://mte/ctr_cli.gd -- maps new /games/test/project.mteproj /games/source.3ds 6 "Cedar Run" 2 2 98 173 41 40
+godot --headless --script res://mte/ctr_cli.gd -- maps import-tiles /games/test/project.mteproj /games/source.3ds 536 /assets/Millbrook.obj
 godot --headless --script res://mte/ctr_cli.gd -- maps compile /games/test/project.mteproj /games/source.3ds 536 /games/test/layouts/Cedar.p3l
 godot --headless --script res://mte/ctr_cli.gd -- checkpoint /games/test/project.mteproj /games/test.mtepack
 godot --headless --script res://mte/ctr_cli.gd -- restore /games/test.mtepack /games/roundtrip
@@ -70,3 +99,15 @@ godot --headless --script res://mte/ctr_cli.gd -- build /games/roundtrip/project
 ```
 
 Supply or create the layout before the compile step. For the reproducible fixture, compile mapwork/tests/*.java against the integrated JAR and app/lib/*. Run ctrmap.setup.FieldFixture with /games/test/MapWork and create after maps new, then run it with check after maps compile. After restoring, run maps prepare to rebuild the local workspace before another check. Run ctrmap.humaninterface.TilesetTest for a game-free palette check.
+
+To generate the game-free assets, run the following from misc/ctr. Use different empty test folders for OBJ and Blender inputs. For the optional private test, prepare the Cedar Run fixture in a disposable project, import one kit, run BlenderTest with sample, compile Millbrook.p3l and run BlenderTest with verify. Verification reads the packed native models, texture pixels, NPC, entrance and movement cells.
+
+```sh
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python mapwork/blender/make_sample.py -- /assets/Millbrook
+java -Djava.awt.headless=true -cp "$CP" ctrmap.humaninterface.BlenderTest /tmp/obj-kit import /assets/Millbrook/Millbrook.obj
+java -Djava.awt.headless=true -cp "$CP" ctrmap.humaninterface.BlenderTest /tmp/blend-kit import /assets/Millbrook/Millbrook.blend
+java -Djava.awt.headless=true -cp "$CP" ctrmap.humaninterface.BlenderTest /games/test sample /tmp/paint.png
+java -Djava.awt.headless=true -cp "$CP" ctrmap.humaninterface.BlenderTest /games/test verify
+```
+
+CP must include the compiled test classes, the integrated JAR and its app/lib/* dependencies. Use the platform classpath separator.
