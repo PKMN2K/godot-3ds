@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Package the MTE-OR project editor and a separate, project-aware Porymap3D process."""
+import argparse
+import hashlib
+import io
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from zipfile import ZipFile, ZIP_DEFLATED
+
+ROOT = Path(__file__).resolve().parent
+PORY = "34a6f21ee6da5e8237ce6f5d597c23bc3c7f2394019dadd0662f9b6400e45fba"
+GODOT = "3bb6f61990672c9ed6c2ed314e807685a8e4401328afa6e8df3b1240b74d6f62"
+MAIN = "ctrmap.setup.MteMaps"
+
+
+def checked(path, expected):
+    if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        raise ValueError(f"Unexpected release {path.name}. See mapwork/README.md for pinned inputs.")
+    return ZipFile(path)
+
+
+def change(source, before, after):
+    if source.count(before) != 1:
+        raise ValueError("Source no longer matches " + before)
+    return source.replace(before, after)
+
+
+def integrate(path, s):
+    if path == "Workspace.java":
+        return change(s, '"Porymap3D/Workspace"', '"MTE-OR/MapWorkshop"')
+    if path == "CtrmapMainframe.java":
+        s = change(s, 'Workspace.loadWorkspace();', '''Workspace.loadWorkspace();
+        String root = System.getProperty("mte.mapRoot");
+        if (root != null) {
+            Workspace.WORKSPACE_PATH = new java.io.File(root, "Workspace").getAbsolutePath();
+            Workspace.GAMEDIR_PATH = new java.io.File(root, "RomFS").getAbsolutePath();
+            Workspace.TILESET_DEFAULT = true;
+        }''')
+        s = change(s, 'new JFrame("Porymap3D")', 'new JFrame("MTE-OR  ·  Maps & events  |  Porymap3D")')
+        s = change(s, 'mZonePnl.loadEverything();\n\t\t\tmTextEditor.loadGarc();', '''String selected = System.clearProperty("mte.zone");
+            if (selected == null) mZonePnl.loadEverything();
+            else mZonePnl.loadEverything(() -> {
+                int zone = Integer.parseInt(selected);
+                desk.reveal(zone);
+                mZonePnl.selectZone(zone);
+            });
+            mTextEditor.loadGarc();''')
+        # The MTE session must never silently switch to an unrelated workspace.
+        for method in ("setupGame", "workspaceSettingsAction"):
+            entry = "private void " + method + "() {"
+            s = change(s, entry, entry + '''
+        if (System.getProperty("mte.mapRoot") != null) {
+            JOptionPane.showMessageDialog(frame, "Save and close Maps & events, then switch projects in MTE-OR.");
+            return;
+        }''')
+        return s
+    default = 'Paths.get(System.getProperty("user.home"),"Porymap3D","Layouts")'
+    s = change(s, default, 'Paths.get(System.getProperty("mte.layouts",' + default + '.toString()))')
+    s = change(s, 'private final LayoutCanvas canvas;', '''private final LayoutCanvas canvas;
+    private final MapTilesets sets = new MapTilesets();''')
+    s = change(s, 'toggles.add(guides);', '''if (!patch && System.getProperty("mte.layouts") != null)
+            toggles.add(button("Tileset…", () -> { if (sets.manage(this)) applySet(); }));
+        toggles.add(guides);''')
+    s = change(s, 'target=live;\n        offline=problem;', '''target=live;
+        offline=problem;
+        if (!patch && live != null && System.getProperty("mte.layouts") != null) {
+            sets.attach(this, live.zone);
+            applySet();
+        }''')
+    s = change(s, 'private void filter() {', '''private void applySet() {
+        tiles.setListData(sets.terrain());
+        tiles.setSelectedIndex(0);
+        search.setText("");
+        filter();
+    }
+
+    private void filter() {''')
+    return change(s, 'if (!e.auto && (e.name+', 'if (!e.auto && sets.includes(e) && (e.name+')
+
+
+def compile_jar(pory, tmp):
+    original = pory.read("Porymap3D/app/Porymap3D.jar")
+    (tmp / "app.jar").write_bytes(original)
+    libs = tmp / "lib"
+    libs.mkdir()
+    for name in pory.namelist():
+        if name.startswith("Porymap3D/app/lib/") and name.endswith(".jar"):
+            (libs / Path(name).name).write_bytes(pory.read(name))
+    sources = list(sorted((ROOT / "src").glob("*.java")))
+    classes = tmp / "classes"
+    classes.mkdir()
+    with ZipFile(io.BytesIO(pory.read("Porymap3D/source/Porymap3D-0.5-source.zip"))) as source:
+        for name in ("Workspace.java", "CtrmapMainframe.java", "humaninterface/LayoutDesigner.java"):
+            text = source.read("Porymap3D/src/ctrmap/" + name).decode("utf-8").replace("\r\n", "\n")
+            dest = tmp / Path(name).name
+            dest.write_text(integrate(name, text), encoding="utf-8")
+            sources.append(dest)
+    subprocess.run(["java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-source", "17",
+                    "-target", "17", "-encoding", "UTF-8", "-proc:none", "-d", str(classes),
+                    "-cp", str(tmp / "app.jar") + os.pathsep + str(libs / "*"), *map(str, sources)], check=True)
+    modified = {f.relative_to(classes).as_posix(): f.read_bytes() for f in classes.rglob("*.class")}
+    jar = io.BytesIO()
+    with ZipFile(jar, "w", ZIP_DEFLATED) as out, ZipFile(io.BytesIO(original)) as old:
+        for name in old.namelist():
+            if name not in modified:
+                out.writestr(name, old.read(name))
+        for name, data in sorted(modified.items()):
+            out.writestr(name, data)
+    return jar.getvalue()
+
+
+def package(pory, godot, output, jar):
+    with ZipFile(output, "x", ZIP_DEFLATED) as out:
+        for name in godot.namelist():
+            path = name.removeprefix("Godot-CTR/")
+            if path.startswith(("ctr/", "notices/")) or path in ("Godot-CTR.exe", "Godot-CTR.console.exe"):
+                out.writestr("MTE-OR/" + path, godot.read(name))
+        for name in pory.namelist():
+            path = name.removeprefix("Porymap3D/")
+            data = pory.read(name)
+            if path == "app/Porymap3D.cfg":
+                data = data.replace(b"ctrmap.CtrmapMainframe", MAIN.encode()).replace(b"-Xmx1024m", b"-Xmx1536m")
+            elif path == "app/Porymap3D.jar":
+                data = jar
+            out.writestr("MTE-OR/MapWorkshop/" + path, data)
+        for base, prefix in [(ROOT, "MapWorkshop/source/mapwork"), (ROOT.parent / "fieldkit", "fieldkit")]:
+            for f in sorted(base.rglob("*")):
+                rel = f.relative_to(base)
+                if not f.is_file() or f.is_symlink() or any(x.startswith(".") for x in rel.parts):
+                    continue
+                if f.suffix.lower() not in (".gd", ".tscn", ".json", ".cfg", ".godot", ".webp",
+                                             ".md", ".cmd", ".py", ".java", ".txt"):
+                    continue
+                if "models" in rel.parts or "build" in rel.parts:
+                    continue
+                out.write(f, "MTE-OR/" + prefix + "/" + rel.as_posix())
+        out.writestr("MTE-OR/Open-MTE-OR.cmd", '@echo off\r\ncall "%~dp0fieldkit\\Open-MTE-OR.cmd"\r\n')
+        out.writestr("MTE-OR/START-HERE.md", (ROOT / "README.md").read_bytes())
+
+
+def main():
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("porymap", type=Path)
+    args.add_argument("--godot", type=Path)
+    args.add_argument("--windows", type=Path)
+    args.add_argument("--jar", type=Path)
+    a = args.parse_args()
+    if not (a.jar or a.windows) or bool(a.windows) != bool(a.godot):
+        args.error("Supply --jar PATH or both --godot ZIP --windows NEW_ZIP")
+    with checked(a.porymap, PORY) as pory, tempfile.TemporaryDirectory() as work:
+        jar = compile_jar(pory, Path(work))
+        if a.jar:
+            a.jar.parent.mkdir(parents=True, exist_ok=True)
+            a.jar.write_bytes(jar)
+        if a.windows:
+            with checked(a.godot, GODOT) as godot:
+                package(pory, godot, a.windows, jar)
+
+
+if __name__ == "__main__":
+    main()

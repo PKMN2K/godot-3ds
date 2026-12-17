@@ -8,7 +8,7 @@ For native 3DS development, the [Twin Tides example](../dual_runtime/README.md) 
 
 ## Rebuild a game card
 
-Select **New from 3DS** to create a [3DS source project](mte/README.md#build-a-3ds-source-project) for a local Omega Ruby Rev 2 image. Edit the English app label, base stats and catch rates, then build a full `.3ds` using the original executable. Checkpoints hold just the build settings and fingerprint.
+Select **New from 3DS** to create a [3DS source project](mte/README.md#build-a-3ds-source-project) for a local Omega Ruby Rev 2 image. Open **Maps & events** to browse zones, design terrain, place objects, add events and compile maps using the [Porymap3D companion](../mapwork/README.md). Build a full `.3ds` with these edits, the English app label and any base stats or catch rates you change. Save a checkpoint to carry your settings, map changes and layouts to another machine.
 
 ## Edit how a game starts
 

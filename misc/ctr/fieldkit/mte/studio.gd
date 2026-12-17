@@ -18,6 +18,7 @@ var dialog := FileDialog.new()
 var action := ""
 var restore_path := ""
 var card_path := ""
+var zip_path := ""
 var import_model: Button
 var active_page := ""
 var workspace_buttons: Array[Button] = []
@@ -134,9 +135,14 @@ func _choose(kind: String) -> void:
 	dialog.current_file = ""
 	match kind:
 		"source":
-			dialog.title = "Select your uncompressed Omega Ruby Rev 2 image"
+			dialog.title = "Select Omega Ruby Rev 2 or the first ZIP part"
 			dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-			dialog.add_filter("*.3ds", "Nintendo 3DS card")
+			dialog.add_filter("*.3ds,*.cci,*.zip,*.001", "3DS game or ZIP archive")
+		"unpack":
+			dialog.title = "Extract the original card to a new file outside the project"
+			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+			dialog.add_filter("*.3ds", "3DS game")
+			dialog.current_file = "Original.3ds"
 		"new", "destination", "card_folder":
 			dialog.title = "Choose a new project folder name (in an existing parent folder)"
 			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
@@ -165,13 +171,26 @@ func _selected(path: String) -> void:
 	var ok := false
 	match action:
 		"source":
+			zip_path = ""
+			if path.get_extension().to_lower() in ["zip", "001"]:
+				zip_path = path
+				_choose.call_deferred("unpack")
+				return
+			card_path = path
+			_choose.call_deferred("card_folder")
+			return
+		"unpack":
 			card_path = path
 			_choose.call_deferred("card_folder")
 			return
 		"card_folder":
 			var dest := path.get_base_dir().path_join(path.get_file().get_basename())
 			_show_page("card", true)
-			workspace.attach(card_path, dest)
+			if zip_path.is_empty():
+				workspace.attach(card_path, dest)
+			else:
+				workspace.unpack(zip_path, card_path, dest)
+				zip_path = ""
 			return
 		"new":
 			var dest := path.get_base_dir().path_join(path.get_file().get_basename())

@@ -5,6 +5,8 @@ signal import_failed(message: String)
 
 const Context = preload("context.gd")
 const Store = preload("project_store.gd")
+const Maps = preload("map_tools.gd")
+const MapPanel = preload("map_panel.gd")
 const Card = preload("ctr_image.gd")
 const LABELS := ["HP", "Attack", "Defense", "Speed", "Sp. Atk", "Sp. Def", "Catch rate"]
 var store := Store.new()
@@ -21,6 +23,7 @@ var dialog := FileDialog.new()
 var source_row := HBoxContainer.new()
 var info := Label.new()
 var options := VBoxContainer.new()
+var maps := MapPanel.new()
 var english := LineEdit.new()
 var species := SpinBox.new()
 var inputs: Array[SpinBox] = []
@@ -46,7 +49,7 @@ func _button(parent: Node, value: String, handler: Callable) -> Button:
 func _ready() -> void:
 	add_theme_constant_override("separation", 12)
 	_text(self, "3DS source project", 22)
-	_text(self, "Omega Ruby  •  CTR-P-ECRA  •  Rev 2     |     Builds use the original game executable. The source stays outside the project.")
+	_text(self, "Omega Ruby  •  CTR-P-ECRA  •  Rev 2     |     Adding zones expands the game executable in the build. The original image stays unchanged.")
 	add_child(source_row)
 	_button(source_row, "Select original .3ds", _select.bind(false))
 	source_row.add_child(info)
@@ -91,7 +94,12 @@ func _ready() -> void:
 	options.add_child(actions)
 	_button(actions, "Save settings", _save)
 	_button(actions, "Revert", _revert)
+	_button(actions, "Maps & events", _map_job.bind("prepare", []))
 	_button(actions, "Build .3ds", _select.bind(true))
+	add_child(maps)
+	maps.hide()
+	maps.action.connect(_map_job)
+	maps.back.connect(func(): maps.hide(); options.show(); source_row.show(); status.text = "")
 	_text(options, "This build keeps the original title ID. Use a separate emulator profile to protect existing saves.")
 	add_child(progress)
 	progress.hide()
@@ -160,7 +168,7 @@ func _select(build: bool) -> void:
 		status.text = "Save or revert the current edits before switching images."
 		return
 	dialog.clear_filters()
-	dialog.add_filter("*.3ds", "Nintendo 3DS card")
+	dialog.add_filter("*.3ds" if build else "*.3ds,*.cci", "Nintendo 3DS card")
 	dialog.title = "Build to a new .3ds file" if build else "Choose the original 2 GiB Rev 2 .3ds file"
 	dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE if build else FileDialog.FILE_MODE_OPEN_FILE
 	dialog.current_file = Context.EDITION + ".3ds" if build else ""
@@ -170,15 +178,38 @@ func _chosen(path: String) -> void:
 	if dialog.file_mode == FileDialog.FILE_MODE_SAVE_FILE:
 		destination = path
 		# A failed rebuild must leave the linked source and its rows usable.
-		_start("build", builder.build.bind(source_path, path, plan.duplicate(true), _post))
+		_start("build", builder.build.bind(source_path, path, plan.duplicate(true), _post, Context.root))
 	else:
 		attach(path)
+
+func unpack(archive: String, output: String, create_at: String) -> void:
+	pending = output
+	destination = create_at
+	_start("unpack", Maps.run.bind("unpack", [archive, output]))
+	if busy():
+		progress.hide()
+		status.text = "Extracting your 2 GiB source image…"
 
 func attach(path: String, create_at := "") -> void:
 	pending = path
 	destination = create_at
 	card = Card.new()
 	_start("create" if not create_at.is_empty() else "link", card.inspect.bind(path, _post))
+
+func _map_job(mode: String, extra: Array) -> void:
+	if busy() or (dirty() and not _save()):
+		return
+	var args := [Context.root, source_path, plan.source_sha256]
+	args.append_array(extra)
+	maps.hide()
+	_start("maps", Maps.run.bind(mode, args))
+	if busy():
+		progress.hide()
+		status.text = "Checking the original image and opening maps…"
+		if mode == "edit":
+			status.text = "Opening Porymap3D. Save and close its window to sync the project automatically."
+		elif mode == "sync":
+			status.text = "Packing changed map archives and verifying the project…"
 
 func _start(kind: String, job: Callable) -> void:
 	task = kind
@@ -202,10 +233,10 @@ func _progress(value: int, message: String) -> void:
 
 func _finish_error(message: String) -> void:
 	source_row.show()
-	options.visible = task == "build"
+	options.visible = task in ["maps", "build"]
 	progress.hide()
 	status.text = message
-	if task == "create":
+	if task in ["create", "unpack"]:
 		import_failed.emit(message)
 
 func _process(_delta: float) -> void:
@@ -215,6 +246,23 @@ func _process(_delta: float) -> void:
 	var result = thread.wait_to_finish()
 	progress.hide()
 	source_row.show()
+	if task == "unpack":
+		if result and result.ok:
+			attach(pending, destination)
+		else:
+			_finish_error(result.message if result else "Could not extract this archive.")
+		return
+	if task == "maps":
+		if not result or not result.ok:
+			_finish_error(result.message if result else "The map tool did not return a result.")
+			return
+		source_row.hide()
+		maps.show()
+		maps.refresh(Context.root.path_join(Maps.INDEX))
+		status.text = result.message
+		if FileAccess.file_exists(Context.root.path_join(Maps.PENDING)):
+			status.text = Maps.FINISH
+		return
 	var problem := builder.error if task == "build" else card.error
 	if not problem.is_empty() or result == null:
 		_finish_error(problem if not problem.is_empty() else "3DS operation failed.")
@@ -238,7 +286,7 @@ func _process(_delta: float) -> void:
 	english.placeholder_text = card.english_name + "  (original)"
 	options.show()
 	_revert()
-	status.text = "Edit base stats or leave them unchanged. Building needs 2 GiB of free space."
+	status.text = "Open Maps & events for terrain, NPCs and warps. Allow 2 GiB for each build."
 
 func _exit_tree() -> void:
 	if thread.is_started():

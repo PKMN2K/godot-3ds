@@ -1,5 +1,6 @@
 extends RefCounted
-## Source-backed game card target. Fixed layout, no key handling or signing.
+## Source-backed game card target. No key handling or signing.
+const Maps = preload("map_tools.gd")
 ## All offsets are derived again from the local source, never from a project.
 const TARGET := "ctr-source"
 const TABLE := "data/cartridge.json"
@@ -361,11 +362,18 @@ func _assemble(source: FileAccess, output: FileAccess, plan: Dictionary, callbac
 		return _fail("Could not finalize the output header.")
 	return true
 
-func build(path: String, destination: String, plan: Dictionary, callback := Callable()) -> bool:
+func build(path: String, destination: String, plan: Dictionary, callback := Callable(), project_root := "") -> bool:
 	error = validate(plan)
 	digest = ""
 	if not error.is_empty():
 		return false
+	var has_maps := not project_root.is_empty() and FileAccess.file_exists(project_root.path_join(Maps.DELTA))
+	if not project_root.is_empty() and FileAccess.file_exists(project_root.path_join(Maps.PENDING)):
+		return _fail(Maps.FINISH)
+	if has_maps:
+		error = Maps.validate(project_root, plan.source_sha256)
+		if not error.is_empty():
+			return false
 	if destination.get_extension().to_lower() != "3ds" or FileAccess.file_exists(destination) or DirAccess.dir_exists_absolute(destination):
 		return _fail("Choose a new .3ds file. Existing files are never replaced.")
 	var source := FileAccess.open(path, FileAccess.READ)
@@ -380,10 +388,22 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 	var ok := _assemble(source, output, plan, callback)
 	output.close()
 	source.close()
+	if ok and has_maps:
+		_progress(callback, 86, "Rebuilding native maps, events and integrity tables")
+		var report := Maps.run("build", [project_root, ProjectSettings.globalize_path(tmp), plan.source_sha256])
+		if not report.ok:
+			ok = _fail(report.message)
+		else:
+			var rebuilt := FileAccess.open(tmp, FileAccess.READ)
+			if not rebuilt:
+				ok = _fail("Cannot verify the rebuilt card.")
+			else:
+				ok = _scan(rebuilt)
+				rebuilt.close()
 	if ok:
 		_progress(callback, 88, "Checking the finished image")
 		digest = FileAccess.get_sha256(tmp)
-		if digest.is_empty() or (plan.species.is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
+		if digest.is_empty() or (not has_maps and plan.species.is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
 			ok = _fail("Output checksum failed. No build was kept.")
 	if ok and (FileAccess.file_exists(destination) or DirAccess.rename_absolute(tmp, destination) != OK):
 		ok = _fail("The destination already exists or could not be finalized.")

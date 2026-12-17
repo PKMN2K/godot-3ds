@@ -1,6 +1,6 @@
 # Monster Tamer Essentials OR (MTE-OR)
 
-MTE-OR is the Omega Ruby edition of Monster Tamer Essentials. This is creator milestone 0.3. Existing `.mteproj` projects and `.mtepack` checkpoints open without conversion. The editor keeps the original Bellshore Fieldkit data directory so existing saves and map drafts stay accessible.
+MTE-OR is the Omega Ruby edition of Monster Tamer Essentials. This edition integrates the Porymap3D 0.5 map window for source-backed projects. Existing `.mteproj` projects and `.mtepack` checkpoints open without conversion. The editor keeps the original Bellshore Fieldkit data directory so existing saves and map drafts stay accessible.
 
 Open the parent project in Godot 4.4+ with the Compatibility renderer. Import the resources and press F5. You can also launch MTE-OR from the repository root.
 
@@ -19,14 +19,15 @@ godot --path misc/ctr/fieldkit res://dual_screen/dual.tscn
 
 ## Build a 3DS source project
 
-Choose **New from 3DS** for a complete, unencrypted 2 GiB Omega Ruby image with product code `CTR-P-ECRA` and NCCH version 2. Extract split ZIPs before opening the image. Give the project a new folder name outside the repository. The importer indexes the main RomFS, reads the executable and icon metadata, checks both copies of the personal data and fingerprints the entire source.
+Choose **New from 3DS** for a complete, unencrypted 2 GiB Omega Ruby image with product code `CTR-P-ECRA` and NCCH version 2. With the companion installed, select a ZIP or the first `.zip.001` part and choose a new `.3ds` filename for the extracted source. Keep all parts together. Give the project a new folder name outside the repository. The importer indexes the main RomFS, reads the executable and icon metadata, checks both copies of the personal data and fingerprints the entire source.
 
 1. The English app label changes the short name in compatible launchers. Leave it blank to keep the source label. The in-game title artwork stays the same.
 2. Choose a national number from 1 through 721 to edit six base stats and the catch rate. **Reset species** removes the current override. **Revert** discards unsaved edits across the project.
-3. Choose **Save settings**, then **Build .3ds**. Select a new filename on a volume with at least 2 GiB free. Builds stream data in chunks, regenerate the RomFS integrity tree, update affected header hashes and preserve the executable, manual, other partitions and original file offsets. A clean build must equal the source byte for byte. The builder rejects mismatched sources, malformed archives, incorrect block hashes and existing output files.
-4. Use **Save checkpoint** to keep a small editable copy. Use **Open project** or **Restore checkpoint** to resume, then **Select original .3ds** to reattach the exact original by SHA-256. Keep the original image even after making a test build.
+3. For maps, open **Maps & events**, select a zone, then **Open map & events**. Use **New Map** for a new location or **Design map** to paint the selected one. Save the editable layout in the project’s `layouts` folder. **Compile to zone** replaces the chosen terrain. Save and close the map window, wait for sync, then use **Back to cartridge**. See the [map guide](../../mapwork/README.md).
+4. Choose **Save settings**, then **Build .3ds**. Select a new filename on a volume with at least 2 GiB free. Builds stream data in chunks, regenerate the RomFS integrity tree, update affected header hashes and preserve secondary partitions. Modified archives can move. When new zones exceed the original 536, MTE-OR generates the matching executable changes for the expanded zone table and local event scripts. A clean build must equal the source byte for byte. The builder rejects mismatched sources, malformed archives, incorrect block hashes and existing output files.
+5. Use **Save checkpoint** to keep a small editable copy. Use **Open project** or **Restore checkpoint** to resume, then **Select original .3ds** to reattach the exact original by SHA-256. Keep the original image even after making a test build.
 
-These projects contain a `project.mteproj` manifest with target `ctr-source` and a `data/cartridge.json` plan. The plan stores the source fingerprint, profile, optional English label and sparse overrides keyed by number. It contains no ROM, game code, save data or filesystem paths. Game files stay on your device. Keep these projects, backups and exported images out of source control.
+These projects contain a `project.mteproj` manifest with target `ctr-source` and a `data/cartridge.json` plan. The plan stores the source fingerprint, profile, optional English label and sparse overrides keyed by number. It contains no ROM, game code, save data or filesystem paths. Map editing extracts local game files into `MapWork/`. Checkpoints omit that folder and include `data/field.mted` if present, plus layouts and palettes saved directly under `layouts/`. Those changes can include game-derived data. Keep them private and use this version or later to restore them. Keep these projects, backups and exported images out of source control.
 
 **Scope.** This target rebuilds a game card around the supplied program. It preserves the original title ID and save identity. Use a separate emulator profile to protect existing saves. Modified images are unsigned and intended for emulator testing. This target does not sign cartridges, compile the original game's source, translate Fieldkit maps or opening scenes, or produce a homebrew `.3dsx`. Choose **New from demo** for independent Fieldkit games.
 
@@ -87,7 +88,7 @@ A .mtepack is a standard ZIP with the manifest, the six tables, referenced openi
 - Existing Fieldkit gameplay is independent of the commercial game engine, with procedural original demonstration content. It covers a limited singles battle system and short adventure.
 - This milestone connects project persistence, existing paint/event tools, data editing and the desktop dual-screen runtime. The UI is deliberately functional; the shell is separate from the project and runtime classes for later art/theming.
 - Full custom tileset/3D asset placement tools, typed database forms, editable adventure settings, richer events, custom mechanics and mobile layout are future work.
-- The existing native CTR exporter supports only a subset of Godot and the Twin Tides native dual-LCD example does not run Fieldkit GDScript. **The creator does not yet build arbitrary MTE-OR projects to .3ds or .3dsx.** A shared game-data compiler + native runtime adapter is the next major milestone. Neither an Android APK nor a Windows executable has been built or validated in this pass.
+- The native CTR exporter supports a subset of Godot. The cartridge builder above targets the Rev 2 game. Arbitrary Bellshore projects still need a native runtime adapter for `.3ds` or `.3dsx` export.
 - Keep original/authorized assets only in the public repository. User-imported files reside in external workspaces, not the application source tree.
 
 ## Regression test

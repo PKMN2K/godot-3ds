@@ -10,3 +10,9 @@ models/
 *.cci
 *.3ds.partial-*
 *.mtepack
+MapWork/
+.mte-map-lock
+.porymap-*/
+*.mted
+*.p3l
+*.p3t

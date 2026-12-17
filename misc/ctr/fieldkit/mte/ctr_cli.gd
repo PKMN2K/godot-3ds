@@ -1,5 +1,6 @@
 extends SceneTree
 ## Headless entry point for the same source-backed target as Studio.
+const Maps = preload("map_tools.gd")
 const Card = preload("ctr_image.gd")
 const Store = preload("project_store.gd")
 const Context = preload("context.gd")
@@ -23,6 +24,26 @@ func _run(args: PackedStringArray) -> String:
 			return store.error
 		print("Created ", Context.root, " with ", card.files.size(), " RomFS files in the source.")
 		return ""
+	if args.size() == 3 and args[0] == "restore":
+		return "" if store.restore(args[1], args[2]) else store.error
+	if args.size() == 3 and args[0] == "unpack":
+		var unpacked := Maps.run("unpack", [args[1], args[2]])
+		return "" if unpacked.ok else unpacked.message
+	if args.size() >= 4 and args[0] == "maps":
+		var mode := args[1]
+		if not ((mode in ["prepare", "sync"] and args.size() == 4) or (mode == "edit" and args.size() == 5) or (mode == "new" and args.size() in [8, 12]) or (mode == "compile" and args.size() == 6)):
+			return "Use maps prepare|sync|edit|new|compile PROJECT SOURCE with the arguments in the guide."
+		if not store.activate(args[2]):
+			return store.error
+		if not store.is_card():
+			return "Select a 3DS source project."
+		var params := [Context.root, args[3], Context.read_table("cartridge").source_sha256]
+		params.append_array(Array(args.slice(4)))
+		var report := Maps.run(mode, params)
+		if not report.ok:
+			return report.message
+		print(report.message)
+		return ""
 	if (args.size() == 4 and args[0] == "build") or (args.size() == 3 and args[0] == "checkpoint"):
 		if not store.activate(args[1]):
 			return store.error
@@ -30,11 +51,11 @@ func _run(args: PackedStringArray) -> String:
 			return "Select a 3DS source project."
 		if args[0] == "checkpoint":
 			return "" if store.pack(args[2]) else store.error
-		if not card.build(args[2], args[3], Context.read_table("cartridge"), _progress):
+		if not card.build(args[2], args[3], Context.read_table("cartridge"), _progress, Context.root):
 			return card.error
 		print("Built ", args[3], "  SHA-256 ", card.digest)
 		return ""
-	return "Use absolute paths after -- with import SOURCE.3ds NEW_DIRECTORY [ENGLISH_TITLE] or build project.mteproj SOURCE.3ds NEW_OUTPUT.3ds or checkpoint project.mteproj NEW_FILE.mtepack"
+	return "Use absolute paths after -- with import SOURCE.3ds NEW_DIRECTORY [ENGLISH_TITLE] or build project.mteproj SOURCE.3ds NEW_OUTPUT.3ds or checkpoint project.mteproj NEW_FILE.mtepack or restore CHECKPOINT NEW_DIRECTORY or maps MODE PROJECT SOURCE [OPTIONS] or unpack ZIP NEW_OUTPUT.3ds"
 
 func _initialize() -> void:
 	print(ProjectSettings.get_setting("application/config/name"), " (", Context.EDITION, ")")

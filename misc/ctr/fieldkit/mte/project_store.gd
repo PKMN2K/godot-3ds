@@ -2,6 +2,7 @@ extends RefCounted
 ## Versioned editable workspace plus a portable ZIP checkpoint. No engine code,
 ## ROM image, build artifacts or player saves are part of the format.
 const Sequence = preload("res://opening/sequence.gd")
+const Maps = preload("map_tools.gd")
 const Card = preload("ctr_image.gd")
 const Context = preload("context.gd")
 const Records = preload("res://addons/field_guide/records.gd")
@@ -82,7 +83,13 @@ func validate_active() -> bool:
 	if is_card():
 		if not FileAccess.file_exists(Context.table_path("cartridge")):
 			return _fail("The cartridge plan is missing.")
-		error = Card.validate(Context.read_table("cartridge"))
+		var plan := Context.read_table("cartridge")
+		error = Card.validate(plan)
+		if error.is_empty():
+			var directory := DirAccess.open(Context.root)
+			if not directory or directory.is_link("data") or directory.is_link("layouts") or directory.is_link(Maps.DELTA):
+				return _fail("Linked project data is unsupported.")
+			error = Maps.validate(Context.root, plan.source_sha256)
 		return error.is_empty()
 	for table in TABLES:
 		var source := FileAccess.get_file_as_string(Context.table_path(table))
@@ -201,8 +208,15 @@ func create(dest: String, title: String) -> bool:
 		return _fail("Unable to write the project manifest.")
 	return _finish(stage, dest)
 
+static func _layout(path: String) -> bool:
+	var file := path.get_file()
+	if path != "layouts/" + file or file.begins_with(".") or not file.is_valid_filename() or file.get_extension().to_lower() not in ["p3l", "p3t"]:
+		return false
+	var stem := file.get_slice(".", 0).strip_edges().to_upper()
+	return not (stem in ["CON", "PRN", "AUX", "NUL"] or (stem.length() == 4 and stem.left(3) in ["COM", "LPT"] and stem.right(1).is_valid_int()))
+
 static func allowed(path: String) -> bool:
-	if path in [MANIFEST, Card.TABLE] or Sequence.valid_path(path, true):
+	if path in [MANIFEST, Card.TABLE, Maps.DELTA] or _layout(path) or Sequence.valid_path(path, true):
 		return true
 	for table in TABLES:
 		if path == "data/%s.json" % table:
@@ -240,7 +254,21 @@ func pack(path: String) -> bool:
 		return _fail("Choose a new .mtepack filename.")
 	var files: Array[String] = [MANIFEST]
 	if is_card():
+		if FileAccess.file_exists(Context.root.path_join(Maps.PENDING)):
+			return _fail(Maps.FINISH)
 		files.append(Card.TABLE)
+		if FileAccess.file_exists(Context.root.path_join(Maps.DELTA)):
+			files.append(Maps.DELTA)
+		var layouts := DirAccess.open(Context.root.path_join("layouts"))
+		if layouts:
+			var names := {}
+			for name in layouts.get_files():
+				if name.get_extension().to_lower() not in ["p3l", "p3t"]:
+					continue
+				if layouts.is_link(name) or not _layout("layouts/" + name) or names.has(name.to_lower()) or files.size() >= MAX_FILES:
+					return _fail("Invalid, linked or duplicate layout file " + name)
+				names[name.to_lower()] = true
+				files.append("layouts/" + name)
 	else:
 		for table in TABLES:
 			files.append("data/%s.json" % table)
@@ -321,15 +349,20 @@ func restore(path: String, dest: String) -> bool:
 	var total := 0
 	for name in names:
 		var lower := name.to_lower()
-		if not (allowed(name) or (name.ends_with("/") and (name in ["data/", "opening/"] or allowed(name + "model.glb")))) or seen.has(lower):
+		if not (allowed(name) or (name.ends_with("/") and (name in ["data/", "opening/", "layouts/"] or allowed(name + "model.glb")))) or seen.has(lower):
 			zip.close()
 			return _fail("Unsafe, unexpected or duplicate checkpoint path: " + name)
 		seen[lower] = true
 	if seen.has(Card.TABLE):
-		if seen.size() != (3 if seen.has("data/") else 2):
-			zip.close()
-			return _fail("A cartridge checkpoint must contain only its manifest and build plan.")
+		for name in names:
+			if name not in [MANIFEST, Card.TABLE, Maps.DELTA, "data/", "layouts/"] and not _layout(name):
+				zip.close()
+				return _fail("Unexpected cartridge checkpoint entry " + name)
 	else:
+		for name in names:
+			if name == Maps.DELTA or name.begins_with("layouts/"):
+				zip.close()
+				return _fail("Cartridge data requires a cartridge checkpoint.")
 		for table in TABLES:
 			if not seen.has("data/%s.json" % table):
 				zip.close()
