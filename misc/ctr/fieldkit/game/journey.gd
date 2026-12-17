@@ -1,4 +1,5 @@
 extends RefCounted
+const Context = preload("res://mte/context.gd")
 ## Durable game state. No nodes or runtime objects go into a save.
 const Rules = preload("res://game/rules.gd")
 const VERSION := 1
@@ -9,11 +10,11 @@ var maps := _table("maps")
 var trainers := _table("trainers")
 var items := rules.items
 var state: Dictionary
-var path := "user://journey.dat"
+var path := "user://journey.dat" if Context.root.is_empty() else "user://journey-%s.dat" % Context.scope()
 
 
 func _table(id: String) -> Dictionary:
-	return JSON.parse_string(FileAccess.get_file_as_string("res://data/%s.json" % id))
+	return Context.read_table(id)
 
 
 func start(player: String, starter: String) -> void:

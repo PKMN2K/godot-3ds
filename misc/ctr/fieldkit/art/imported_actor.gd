@@ -1,4 +1,5 @@
 extends Node3D
+const Context = preload("res://mte/context.gd")
 ## Load an optional, locally supplied actor in place of a procedural model.
 ## The wrapper leaves its skeleton, skin and any transforms on the imported
 ## scene intact. The game can freely position or rotate the outer Node3D.
@@ -11,13 +12,10 @@ static func from_id(id: String) -> Node3D:
 	if not id.is_valid_filename():
 		return null
 	var path := "res://models/%s.glb" % id
-	if not ResourceLoader.exists(path, "PackedScene"):
-		return null
-	var scene := load(path) as PackedScene
-	if not scene:
+	var model := Context.model_instance(path)
+	if not model:
 		return null
 	var wrapper = new()
-	var model := scene.instantiate()
 	wrapper.add_child(model)
 	var players := model.find_children("*", "AnimationPlayer", true, false)
 	if players.size():

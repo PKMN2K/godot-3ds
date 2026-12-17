@@ -1,5 +1,6 @@
 @tool
 extends Node
+const Context = preload("res://mte/context.gd")
 ## Forms edit a temporary copy. The painter applies one undo step for the whole
 ## change, even when a two-way exit touches two maps.
 
@@ -174,7 +175,7 @@ func _field(key: String, caption: String, input: Control) -> void:
 
 
 func _table(name_id: String) -> Dictionary:
-	var data = JSON.parse_string(FileAccess.get_file_as_string("res://data/%s.json" % name_id))
+	var data = Context.read_table(name_id)
 	return data if data is Dictionary else {}
 
 

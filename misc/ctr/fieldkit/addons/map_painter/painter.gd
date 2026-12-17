@@ -1,5 +1,6 @@
 @tool
 extends Control
+const Context = preload("res://mte/context.gd")
 ## Visual map editor shared by the editor workspace and standalone scene.
 const Board = preload("board.gd")
 const Brush = preload("brush.gd")
@@ -26,7 +27,7 @@ const HINT := {"t":"Solid tree", "w":"Water blocks walking. Paint bridge tiles a
 signal saved
 signal test_requested(payload: Dictionary)
 var board := Board.new()
-var doc := Document.new()
+var doc := Document.new(Context.table_path("maps"))
 var forms := Placement.new()
 var picker := OptionButton.new()
 var status := Label.new()
@@ -436,7 +437,7 @@ func _reload() -> bool:
 		_refresh()
 		notify(err, true)
 		return false
-	file_hash = FileAccess.get_sha256("res://data/maps.json")
+	file_hash = FileAccess.get_sha256(Context.table_path("maps"))
 	_show_map(board.id if doc.maps.has(board.id) else doc.maps.keys()[0])
 	return true
 
@@ -445,7 +446,7 @@ func refresh_disk() -> void:
 	# The plugin can open before the initial import of the map images completes.
 	if board.backdrop == null and not board.map.is_empty():
 		board.display(board.id, false)
-	if FileAccess.get_sha256("res://data/maps.json") == file_hash:
+	if FileAccess.get_sha256(Context.table_path("maps")) == file_hash:
 		return
 	if doc.dirty():
 		notify("Maps changed on disk. Reload before saving, or copy the recovery draft first.", true)
@@ -459,7 +460,7 @@ func _save() -> void:
 	if not err.is_empty():
 		notify(err, true)
 		return
-	file_hash = FileAccess.get_sha256("res://data/maps.json")
+	file_hash = FileAccess.get_sha256(Context.table_path("maps"))
 	_refresh()
 	notify("Maps saved. The previous version is backed up in your user data folder.")
 	saved.emit()

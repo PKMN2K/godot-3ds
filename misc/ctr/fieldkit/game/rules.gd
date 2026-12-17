@@ -1,4 +1,5 @@
 extends RefCounted
+const Context = preload("res://mte/context.gd")
 ## Pure progression and combat data. No scene tree, input or UI dependence.
 ## Build live creatures via make_mon(). Species are templates, moves in a
 ## creature's four slots carry their own PP. All persistent values are JSON-safe.
@@ -34,9 +35,9 @@ var items: Dictionary
 
 
 func _init() -> void:
-	species = JSON.parse_string(FileAccess.get_file_as_string("res://data/species.json"))
-	moves = JSON.parse_string(FileAccess.get_file_as_string("res://data/moves.json"))
-	items = JSON.parse_string(FileAccess.get_file_as_string("res://data/items.json"))
+	species = Context.read_table("species")
+	moves = Context.read_table("moves")
+	items = Context.read_table("items")
 
 
 func effectiveness(attack_type: String, target_types: Array) -> float:

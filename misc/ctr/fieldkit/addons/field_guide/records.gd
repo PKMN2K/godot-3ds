@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const Context = preload("res://mte/context.gd")
 
 const TYPES = ["normal", "fire", "water", "electric", "grass", "ice", "fighting", "poison",
 	"ground", "flying", "psychic", "bug", "rock", "ghost", "dragon", "dark", "steel", "fairy"]
@@ -35,7 +36,7 @@ static func index(source: String) -> Dictionary:
 
 
 static func save(table: String, key: String, text: String, source: String, adding: bool) -> String:
-	var path := "res://data/%s.json" % table
+	var path := Context.table_path(table)
 	var parser := JSON.new()
 	if parser.parse(text) != OK:
 		return "Line %d • %s" % [parser.get_error_line() + 1, parser.get_error_message()]
@@ -60,9 +61,9 @@ static func save(table: String, key: String, text: String, source: String, addin
 	var check = JSON.parse_string(result)
 	if not check is Dictionary or not index(result).has(key) or check.get(key) != parser.data:
 		return "Invalid output or repeated JSON key. Check for duplicate fields."
-	if not _write_verified("user://field-guide-%s.bak" % table, source):
+	if not _write_verified("user://field-guide-%s-%s.bak" % [Context.scope(), table], source):
 		return "Unable to back up the original file. Nothing changed."
-	var temp := "res://data/.%s.tmp" % table
+	var temp := Context.data_dir().path_join(".%s.tmp" % table)
 	if not _write_verified(temp, result) or DirAccess.rename_absolute(temp, path) != OK:
 		return "Could not replace %s. Check write permissions." % path
 	return ""
@@ -90,7 +91,7 @@ static func _point(x, count := 2) -> bool:
 
 
 static func _has(table: String, key) -> bool:
-	var ref = JSON.parse_string(FileAccess.get_file_as_string("res://data/%s.json" % table))
+	var ref = JSON.parse_string(FileAccess.get_file_as_string(Context.table_path(table)))
 	return ref is Dictionary and ref.has(key)
 
 

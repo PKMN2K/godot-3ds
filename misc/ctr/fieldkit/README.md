@@ -1,6 +1,6 @@
-# Bellshore Fieldkit
+# Monster Tamer Essentials / Bellshore Fieldkit
 
-The default Godot scene is a dual-screen 3D RPG. The upper view shows travel, dialogue and battles. Use the lower view for choices, party management, menus and battle commands. Click it with a mouse or use a touchscreen. The two SubViewports share one game state. Their layouts preserve the 400 × 240 and 320 × 240 aspect ratios.
+The default Godot scene is now the standalone [Monster Tamer Essentials creator](mte/README.md). Run `dual_screen/dual.tscn` directly to open the original Bellshore dual-screen 3D RPG. The upper view shows travel, dialogue and battles. Use the lower view for choices, party management, menus and battle commands. Click it with a mouse or use a touchscreen. The two SubViewports share one game state. Their layouts preserve the 400 × 240 and 320 × 240 aspect ratios.
 
 Press **F6** in the running game or use the layout button to alternate between stacked and side-by-side views. Run `main.tscn` separately to use the previous single-screen layout. Both modes read the same game data and save.
 
@@ -8,7 +8,7 @@ For native 3DS development, the [Twin Tides example](../dual_runtime/README.md) 
 
 ## Play
 
-Import the `project.godot` in this folder into Godot, let imports finish and press **F5**. On Windows, you can also copy this folder beside `Godot-CTR.exe` and run `Open-Bellshore.cmd`. Choose a trainer and a partner. Walk up the center path to Sailwind Trail. Weaken and catch a wild partner in tall grass, pass the scout, then head north to the lookout. Talk to your rival after winning for a rematch.
+Import the `project.godot` in this folder into Godot, let imports finish and run `dual_screen/dual.tscn` (F6 with that scene selected). F5 opens Monster Tamer Essentials. On Windows, you can also copy this folder beside `Godot-CTR.exe` and run `Open-Bellshore.cmd`. Choose a trainer and a partner. Walk up the center path to Sailwind Trail. Weaken and catch a wild partner in tall grass, pass the scout, then head north to the lookout. Talk to your rival after winning for a rematch.
 
 Back in Bellshore, the nurse under the red roof heals your party. The terminal beside her handles storage. Buy supplies by the blue roof. Open Party to inspect moves and stats, take held items or put a healthy partner in front. Use Bag to give a berry before a battle. Save at any time in the field. The next launch offers Continue or New game. A new game leaves the previous save untouched until you save again.
 
@@ -75,6 +75,7 @@ godot --headless --script res://tests/battle_test.gd
 godot --headless --script res://tests/field_test.gd
 godot --headless --script res://tests/game_test.gd
 godot --headless --script res://tests/dual_screen_test.gd
+godot --headless --script res://tests/mte_project_test.gd
 ```
 
-Windows and Linux presets include the JSON data. For a standalone executable, install matching desktop export templates and create the build directory or choose an existing output folder. The editor can play the project without export templates.
+Windows and Linux presets include the JSON data. The MTE Windows / MTE Linux presets target the standalone creator; the original game presets specify a separate bellshore_demo feature override. Reverify these presets against the matching export templates before release. For a standalone executable, install matching desktop export templates and create the build directory or choose an existing output folder. The editor can play the project without export templates.

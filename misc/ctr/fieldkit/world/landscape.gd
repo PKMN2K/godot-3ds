@@ -1,4 +1,5 @@
 extends Node3D
+const Context = preload("res://mte/context.gd")
 ## Batches static geometry into one unlit, vertex-painted mesh per map. Small
 ## dynamic props stay separate. Dimensions use the same world units as maps.json.
 
@@ -115,13 +116,10 @@ static func shadow(body: Node3D) -> void:
 
 
 func _model(path: String, spec: Dictionary) -> Node3D:
-	if not ResourceLoader.exists(path):
+	var inst := Context.model_instance(path)
+	if not inst:
 		push_warning("Missing field model " + path)
 		return null
-	var scene := load(path) as PackedScene
-	if not scene:
-		return null
-	var inst := scene.instantiate()
 	if not inst is Node3D:
 		inst.free()
 		return null

@@ -1,4 +1,5 @@
 extends Node3D
+const Context = preload("res://mte/context.gd")
 ## The same clearing is used for the partner choice and every battle.
 ## The camera, sun and props live on this branch so the field can be hidden intact.
 
@@ -192,11 +193,11 @@ func hit(foe: bool) -> void:
 # it for rotation and suppress its baked shadow while it is airborne.
 func _make_projectile() -> Node3D:
 	var path := "res://models/terrain/pickup.glb"
-	if ResourceLoader.exists(path, "PackedScene"):
+	var model := Context.model_instance(path)
+	if model:
 		var pivot := Node3D.new()
 		pivot.name = "Capsule"
 		add_child(pivot)
-		var model: Node3D = load(path).instantiate()
 		pivot.add_child(model)
 		model.position.y = -0.226
 		for mesh in model.find_children("*", "MeshInstance3D", true, false):

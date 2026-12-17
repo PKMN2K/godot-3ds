@@ -1,0 +1,313 @@
+extends RefCounted
+## Versioned editable workspace plus a portable ZIP checkpoint. No engine code,
+## ROM image, build artifacts or player saves are part of the format.
+const Context = preload("context.gd")
+const Records = preload("res://addons/field_guide/records.gd")
+const Document = preload("res://addons/map_painter/document.gd")
+const TABLES := ["adventure", "maps", "species", "moves", "items", "trainers"]
+const MANIFEST := "project.mteproj"
+const VERSION := 1
+const MAX_FILE := 64 * 1024 * 1024
+const MAX_PACK := 256 * 1024 * 1024
+const MAX_FILES := 4096
+var error := ""
+
+func _fail(message: String) -> bool:
+	error = message
+	return false
+
+func _manifest(dir: String) -> Dictionary:
+	var value = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join(MANIFEST)))
+	if not value is Dictionary or value.get("format") != "mte-project" or value.get("version") != VERSION:
+		return {}
+	if not value.get("id") is String or not value.id.is_valid_ascii_identifier() or not Records._label(value.get("title")):
+		return {}
+	return value
+
+func activate(path: String) -> bool:
+	error = ""
+	if path.get_file() != MANIFEST:
+		return _fail("Select project.mteproj inside a project folder.")
+	var dir := ProjectSettings.globalize_path(path).get_base_dir()
+	var meta := _manifest(dir)
+	if meta.is_empty():
+		return _fail("Unrecognized or unsupported project manifest.")
+	var old_root := Context.root
+	var old_id := Context.project_id
+	Context.root = dir
+	Context.project_id = meta.id
+	if not validate_active():
+		Context.root = old_root
+		Context.project_id = old_id
+		return false
+	return true
+
+func validate_active() -> bool:
+	error = ""
+	for table in TABLES:
+		var source := FileAccess.get_file_as_string(Context.table_path(table))
+		var data = JSON.parse_string(source)
+		if not data is Dictionary or data.is_empty():
+			return _fail("Missing or invalid table: " + table)
+		if table in ["adventure", "maps"]:
+			continue
+		if Records.index(source).size() != data.size():
+			return _fail("Invalid or duplicate records: " + table)
+		for key in data:
+			if not key.is_valid_ascii_identifier() or not data[key] is Dictionary:
+				return _fail("Invalid record ID or shape: %s/%s" % [table, key])
+			var problem := Records.validate(table, data[key])
+			if not problem.is_empty():
+				return _fail("%s/%s: %s" % [table, key, problem])
+	var doc := Document.new(Context.table_path("maps"))
+	var issue := doc.load_maps()
+	if issue.is_empty():
+		issue = doc.validate()
+	if not issue.is_empty():
+		return _fail(issue)
+	var cfg := Context.read_table("adventure")
+	if not Records._label(cfg.get("title")) or not doc.maps.has(cfg.get("home")):
+		return _fail("Adventure needs a title and an existing home map.")
+	if not cfg.get("players") is Dictionary or cfg.players.size() < 2 or cfg.players.size() > 3 or not cfg.players.values().all(Records._label):
+		return _fail("Adventure needs two or three named players.")
+	if not cfg.get("starters") is Array or cfg.starters.size() < 2 or cfg.starters.size() > 3 or not cfg.get("counters") is Dictionary:
+		return _fail("Adventure needs two or three starter choices and counters.")
+	var species := Context.read_table("species")
+	for id in cfg.starters:
+		if not species.has(id) or not species.has(cfg.counters.get(id)):
+			return _fail("Unknown starter or counter.")
+	var items := Context.read_table("items")
+	if not cfg.get("inventory") is Dictionary or not Records._integer(cfg.get("funds"), 0, 999999999) or not cfg.get("intro") is String:
+		return _fail("Check starting inventory, funds and introduction.")
+	for id in cfg.inventory:
+		if not items.has(id) or not Records._integer(cfg.inventory[id], 0, 999999):
+			return _fail("Invalid starting inventory item.")
+	# These IDs are still required by Fieldkit's current gameplay implementation.
+	for id in ["tonic", "prism", "berry"]:
+		if not items.has(id) or not cfg.inventory.has(id):
+			return _fail("The current runtime requires " + id + " in items and starting inventory.")
+	return true
+
+func _write(path: String, bytes: PackedByteArray) -> bool:
+	if DirAccess.make_dir_recursive_absolute(path.get_base_dir()) != OK:
+		return false
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if not file:
+		return false
+	file.store_buffer(bytes)
+	file.close()
+	return FileAccess.get_file_as_bytes(path) == bytes
+
+func _json(path: String, data: Dictionary) -> bool:
+	return _write(path, (JSON.stringify(data, "  ", false, true) + "\n").to_utf8_buffer())
+
+func _stage(dest: String) -> String:
+	error = ""
+	if DirAccess.dir_exists_absolute(dest) or FileAccess.file_exists(dest):
+		error = "Choose an unused project folder; existing content will not be replaced."
+		return ""
+	var dir := dest + ".mte-tmp-" + str(OS.get_process_id()) + "-" + str(Time.get_ticks_usec())
+	if DirAccess.make_dir_absolute(dir) != OK:
+		error = "Cannot create project folder. Check its parent and permissions."
+		return ""
+	return dir
+
+func _clean(dir: String) -> void:
+	var handle := DirAccess.open(dir)
+	if not handle:
+		return
+	for name in handle.get_directories():
+		# Only remove the staging directory we created, never follow symlinks.
+		if not handle.is_link(name):
+			_clean(dir.path_join(name))
+	for name in handle.get_files():
+		DirAccess.remove_absolute(dir.path_join(name))
+	DirAccess.remove_absolute(dir)
+
+func _finish(stage: String, dest: String) -> bool:
+	var prior_root := Context.root
+	var prior_id := Context.project_id
+	if not activate(stage.path_join(MANIFEST)):
+		_clean(stage)
+		return false
+	Context.root = prior_root
+	Context.project_id = prior_id
+	if DirAccess.dir_exists_absolute(dest) or FileAccess.file_exists(dest) or DirAccess.rename_absolute(stage, dest) != OK:
+		_clean(stage)
+		return _fail("Could not finalize project; no existing project was replaced.")
+	return activate(dest.path_join(MANIFEST))
+
+func create(dest: String, title: String) -> bool:
+	dest = ProjectSettings.globalize_path(dest).simplify_path()
+	if title.strip_edges().is_empty():
+		return _fail("Enter a project name.")
+	var stage := _stage(dest)
+	if stage.is_empty():
+		return false
+	for table in TABLES:
+		var bytes := FileAccess.get_file_as_bytes("res://data/%s.json" % table)
+		if bytes.is_empty() or not _write(stage.path_join("data/%s.json" % table), bytes):
+			_clean(stage)
+			return _fail("Unable to copy starter data.")
+	var cfg: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(stage.path_join("data/adventure.json")))
+	cfg.title = title.strip_edges()
+	var meta := {"format":"mte-project", "version":VERSION, "id":"mte_" + Crypto.new().generate_random_bytes(16).hex_encode(), "title":cfg.title}
+	if not _json(stage.path_join(MANIFEST), meta) or not _json(stage.path_join("data/adventure.json"), cfg) or DirAccess.make_dir_absolute(stage.path_join("models")) != OK:
+		_clean(stage)
+		return _fail("Unable to write the project manifest.")
+	return _finish(stage, dest)
+
+static func allowed(path: String) -> bool:
+	if path == MANIFEST:
+		return true
+	for table in TABLES:
+		if path == "data/%s.json" % table:
+			return true
+	if not path.begins_with("models/") or not path.ends_with(".glb") or path.contains("\\") or path.contains(":"):
+		return false
+	for part in path.split("/"):
+		if part in ["", ".", ".."] or not part.is_valid_filename() or part.begins_with("."):
+			return false
+	return true
+
+func _collect_models(dir: String, relative: String, files: Array[String]) -> bool:
+	var handle := DirAccess.open(dir.path_join(relative))
+	if not handle:
+		return true
+	for name in handle.get_files():
+		var path := relative.path_join(name)
+		if allowed(path):
+			if handle.is_link(name) or files.size() >= MAX_FILES:
+				return _fail("Too many models or a linked file: " + path)
+			files.append(path)
+	for name in handle.get_directories():
+		if handle.is_link(name):
+			return _fail("Linked model folders are not supported.")
+		if not _collect_models(dir, relative.path_join(name), files):
+			return false
+	return true
+
+func pack(path: String) -> bool:
+	if Context.root.is_empty():
+		return _fail("Open a project first.")
+	if not validate_active():
+		return false
+	if not path.ends_with(".mtepack") or FileAccess.file_exists(path):
+		return _fail("Choose a new .mtepack filename.")
+	var files: Array[String] = [MANIFEST]
+	for table in TABLES:
+		files.append("data/%s.json" % table)
+	if not _collect_models(Context.root, "models", files):
+		return false
+	var temp := path + ".tmp-" + str(OS.get_process_id())
+	var zip := ZIPPacker.new()
+	if zip.open(temp) != OK:
+		return _fail("Cannot open checkpoint for writing.")
+	var count := 0
+	var ok := true
+	for relative in files:
+		var f := FileAccess.open(Context.root.path_join(relative), FileAccess.READ)
+		if not f or f.get_length() > MAX_FILE or count + f.get_length() > MAX_PACK:
+			ok = false
+			break
+		var bytes := f.get_buffer(f.get_length())
+		count += bytes.size()
+		if zip.start_file(relative) != OK or zip.write_file(bytes) != OK or zip.close_file() != OK:
+			ok = false
+			break
+	if zip.close() != OK:
+		ok = false
+	if not ok or not _zip_limits(temp) or FileAccess.file_exists(path) or DirAccess.rename_absolute(temp, path) != OK:
+		DirAccess.remove_absolute(temp)
+		return _fail("Checkpoint could not be written or exceeded project limits.")
+	return true
+
+# Read standard ZIP central directory size metadata before asking ZIPReader
+# to inflate any bytes. ZIP64, multipart, and oversized packages are rejected.
+func _zip_limits(path: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if not file or file.get_length() < 22 or file.get_length() > MAX_PACK:
+		return false
+	var end := file.get_length() - 22
+	file.seek(end)
+	if file.get_32() != 0x06054b50 or file.get_16() != 0 or file.get_16() != 0:
+		return false
+	var disk_count := file.get_16()
+	var count := file.get_16()
+	var directory_size := file.get_32()
+	var offset := file.get_32()
+	if file.get_16() != 0 or count != disk_count or count < 7 or count > MAX_FILES or offset + directory_size != end:
+		return false
+	file.seek(offset)
+	var total := 0
+	for i in count:
+		var start := file.get_position()
+		if start + 46 > end or file.get_32() != 0x02014b50:
+			return false
+		file.seek(start + 24)
+		var size := file.get_32()
+		var name_len := file.get_16()
+		var extra_len := file.get_16()
+		var comment_len := file.get_16()
+		total += size
+		var next := start + 46 + name_len + extra_len + comment_len
+		if size > MAX_FILE or total > MAX_PACK or next > end:
+			return false
+		file.seek(next)
+	return file.get_position() == end
+
+func restore(path: String, dest: String) -> bool:
+	error = ""
+	dest = ProjectSettings.globalize_path(dest).simplify_path()
+	if not _zip_limits(path):
+		return _fail("Invalid or oversized checkpoint package.")
+	var zip := ZIPReader.new()
+	if zip.open(path) != OK:
+		return _fail("Cannot read checkpoint.")
+	var names := zip.get_files()
+	var seen := {}
+	var total := 0
+	for name in names:
+		var lower := name.to_lower()
+		if not (allowed(name) or (name.ends_with("/") and (name == "data/" or allowed(name + "model.glb")))) or seen.has(lower):
+			zip.close()
+			return _fail("Unsafe, unexpected or duplicate checkpoint path: " + name)
+		seen[lower] = true
+	for table in TABLES:
+		if not seen.has("data/%s.json" % table):
+			zip.close()
+			return _fail("Missing data table: " + table)
+	if not seen.has(MANIFEST):
+		zip.close()
+		return _fail("Missing project manifest.")
+	var stage := _stage(dest)
+	if stage.is_empty():
+		zip.close()
+		return false
+	for name in names:
+		if name.ends_with("/"):
+			continue
+		var bytes := zip.read_file(name, true)
+		total += bytes.size()
+		if bytes.is_empty() or bytes.size() > MAX_FILE or total > MAX_PACK or not _write(stage.path_join(name), bytes):
+			zip.close()
+			_clean(stage)
+			return _fail("Checkpoint extraction failed: " + name)
+	zip.close()
+	if not DirAccess.dir_exists_absolute(stage.path_join("models")):
+		DirAccess.make_dir_absolute(stage.path_join("models"))
+	return _finish(stage, dest)
+
+func import_model(path: String) -> bool:
+	if Context.root.is_empty() or not allowed("models/" + path.get_file()):
+		return _fail("Select a self-contained .glb model.")
+	var dest := Context.root.path_join("models").path_join(path.get_file())
+	if FileAccess.file_exists(dest):
+		return _fail("Model already exists. Rename the source to import a separate copy.")
+	var f := FileAccess.open(path, FileAccess.READ)
+	if not f or f.get_length() < 12 or f.get_length() > MAX_FILE or f.get_32() != 0x46546c67:
+		return _fail("Invalid or oversized GLB file.")
+	f.seek(0)
+	if not _write(dest, f.get_buffer(f.get_length())):
+		return _fail("Unable to copy model.")
+	return true
