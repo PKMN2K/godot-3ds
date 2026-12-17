@@ -1,0 +1,363 @@
+extends VBoxContainer
+## Only Studio can designate a local Blender executable. Projects contain data.
+const Context = preload("context.gd")
+const Store = preload("project_store.gd")
+const Project = preload("independent.gd")
+const Art = preload("independent_art.gd")
+const NativeBuild = preload("independent_build.gd")
+var store := Store.new()
+var art := Art.new()
+var cfg := {}
+var original := {}
+var status := Label.new()
+var identity := Label.new()
+var slot: OptionButton
+var kit: OptionButton
+var brush: OptionButton
+var apply: Button
+var preview: TextureRect
+var assigned: Label
+var dialog := FileDialog.new()
+var action := ""
+var pending := ""
+var blender := OS.get_environment("MTE_BLENDER")
+var pending_slot := ""
+var pane := ScrollContainer.new()
+
+func _ready() -> void:
+	var top := HBoxContainer.new()
+	add_child(top)
+	_button(top,"Save settings",_save)
+	_button(top,"Reload",_load_form)
+	identity.size_flags_horizontal = SIZE_EXPAND_FILL
+	identity.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	identity.add_theme_color_override("font_color",Color("81e5c5"))
+	top.add_child(identity)
+	_button(top,"Build .cia…",_choose.bind("build"))
+	add_child(pane)
+	pane.size_flags_vertical = SIZE_EXPAND_FILL
+	add_child(status)
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(dialog)
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.file_selected.connect(_selected)
+	_load_form()
+
+func dirty() -> bool:
+	return cfg != original
+
+func _label(parent: Node, text: String, heading := false) -> Label:
+	var l := Label.new()
+	l.text = text
+	if heading:
+		l.add_theme_font_size_override("font_size",19)
+		l.add_theme_color_override("font_color",Color("81e5c5"))
+	parent.add_child(l)
+	return l
+
+func _button(parent: Node, text: String, fn: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size.y = 36
+	parent.add_child(b)
+	b.pressed.connect(fn)
+	return b
+
+func _field(parent: Node, text: String, field: Control) -> void:
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	var label := _label(row,text)
+	label.custom_minimum_size.x = 128
+	label.size_flags_vertical = SIZE_SHRINK_CENTER
+	field.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(field)
+
+func _text(parent: Node, caption: String, target: Dictionary, key: String, limit: int) -> void:
+	var input := LineEdit.new()
+	input.max_length = limit
+	input.text = target[key]
+	input.text_changed.connect(func(value): target[key] = value)
+	_field(parent,caption,input)
+
+func _amount(parent: Node, caption: String, dict: Dictionary, key: String, limit: int) -> void:
+	var amount := SpinBox.new()
+	amount.max_value = limit
+	amount.value = dict.get(key,0)
+	amount.update_on_text_changed = true
+	amount.value_changed.connect(func(value): dict[key] = int(value))
+	_field(parent,caption,amount)
+
+func _choice(parent: Node, caption: String, table: String, current: String, changed: Callable) -> void:
+	var records := Context.read_table(table)
+	var choices := OptionButton.new()
+	choices.fit_to_longest_item = false
+	for key in records:
+		choices.add_item(records[key].name+"  /  "+key)
+		choices.set_item_metadata(choices.item_count-1,key)
+		if key == current:
+			choices.select(choices.item_count-1)
+	choices.item_selected.connect(func(i): changed.call(choices.get_item_metadata(i)))
+	_field(parent,caption,choices)
+
+func _column(parent: Node) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = SIZE_EXPAND_FILL
+	parent.add_child(panel)
+	var margin := MarginContainer.new()
+	for side in ["left","right","top","bottom"]:
+		margin.add_theme_constant_override("margin_"+side,14)
+	panel.add_child(margin)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation",8)
+	column.custom_minimum_size.x = 350
+	margin.add_child(column)
+	return column
+
+func _identity() -> void:
+	var uid: String = cfg.standalone.uid
+	identity.text = Project.title_id(uid)+"   /   "+Project.product(uid)
+
+func _load_form() -> void:
+	cfg = Context.read_table("adventure")
+	original = cfg.duplicate(true)
+	art = Art.new()
+	status.text = ""
+	for child in pane.get_children():
+		child.free()
+	var columns := HBoxContainer.new()
+	columns.size_flags_horizontal = SIZE_EXPAND_FILL
+	pane.add_child(columns)
+	var left := _column(columns)
+	_label(left,"Game identity",true)
+	_text(left,"Game title",cfg,"title",63)
+	_text(left,"Publisher",cfg.standalone,"publisher",63)
+	_identity()
+	var regen := _button(left,"Change installation ID…",_change_id)
+	regen.tooltip_text = "Keep the same ID for updates. A new ID installs a separate copy with its own saves."
+	_label(left,"New game",true)
+	_text(left,"Player",cfg.players,"hero",24)
+	_choice(left,"Start map","maps",cfg.home,func(key): cfg.home = key)
+	_choice(left,"Partner","species",cfg.starters[0],func(key): cfg.starters[0] = key)
+	_text(left,"Introduction",cfg,"intro",500)
+	_amount(left,"Funds",cfg,"funds",9999999)
+	_label(left,"Starting bag",true)
+	var items := Context.read_table("items")
+	for key in items:
+		_amount(left,items[key].name,cfg.inventory,key,9999)
+	var right := _column(columns)
+	_label(right,"Game artwork",true)
+	slot = OptionButton.new()
+	slot.fit_to_longest_item = false
+	var slots := Project.slots(Context.read_table("species"))
+	for key in slots:
+		slot.add_item(slots[key])
+		slot.set_item_metadata(slot.item_count-1,key)
+	slot.item_selected.connect(func(_i): _preview())
+	_field(right,"Assign to",slot)
+	preview = TextureRect.new()
+	preview.custom_minimum_size.y = 108
+	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	right.add_child(preview)
+	assigned = _label(right,"")
+	assigned.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	assigned.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var row := HBoxContainer.new()
+	right.add_child(row)
+	_button(row,"Import artwork…",_choose.bind("asset"))
+	_button(row,"Use default",_reset_slot)
+	_label(right,"Tile libraries",true)
+	kit = OptionButton.new()
+	brush = OptionButton.new()
+	kit.fit_to_longest_item = false
+	brush.fit_to_longest_item = false
+	_field(right,"Library",kit)
+	_field(right,"Object",brush)
+	kit.item_selected.connect(func(_i): _brushes())
+	brush.item_selected.connect(func(_i): _brush_preview())
+	apply = _button(right,"Assign selected object",_apply)
+	var hint := _label(right,"Import a named Blender scene, OBJ or .mtetiles library once. Choose an object for each terrain or character slot. Images and embedded GLB models can also be assigned directly. Use images for the launcher and title.")
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var models := Context.root.path_join("models")
+	for path in DirAccess.get_files_at(models):
+		if path.ends_with(".mtetiles") and Project.media_path("models/"+path):
+			_register("models/"+path)
+	_preview()
+
+func _change_id() -> void:
+	var ask := ConfirmationDialog.new()
+	ask.title = "Create a separate installation?"
+	ask.dialog_text = "A new ID creates a separate game and save file.\nKeep the current ID for updates to this game."
+	ask.ok_button_text = "Generate new ID"
+	add_child(ask)
+	ask.confirmed.connect(func():
+		var uid := Project.new_id()
+		while uid == cfg.standalone.uid:
+			uid = Project.new_id()
+		cfg.standalone.uid = uid
+		_identity()
+		status.text = "New identity selected. Save settings to keep it."
+	)
+	ask.visibility_changed.connect(func():
+		if not ask.visible:
+			ask.queue_free()
+	)
+	ask.popup_centered()
+
+func _key() -> String:
+	return slot.get_selected_metadata()
+
+func _register(relative: String) -> void:
+	for i in kit.item_count:
+		if kit.get_item_metadata(i) == relative:
+			kit.select(i)
+			return
+	kit.add_item("Tiles  /  "+relative.get_file().left(12))
+	kit.set_item_metadata(kit.item_count-1,relative)
+	kit.select(kit.item_count-1)
+
+func _brushes() -> void:
+	brush.clear()
+	var enabled := _key() not in ["icon","cover"] and kit.item_count > 0
+	kit.disabled = not enabled
+	brush.disabled = not enabled
+	apply.disabled = true
+	if not enabled:
+		return
+	var relative: String = kit.get_selected_metadata()
+	var library := art.kit(relative)
+	if library.is_empty():
+		status.text = art.error
+		return
+	var selected := 0
+	for i in library.all.size():
+		var entry: Dictionary = library.all[i]
+		brush.add_item(entry.name)
+		if entry.role > 0 and "tile:"+".gphswbrc"[int(entry.role)] == _key():
+			selected = i
+	var current: Dictionary = cfg.standalone.assets.get(_key(),{})
+	if current.get("file") == relative:
+		selected = int(current.get("brush",0))
+	brush.select(selected if selected < brush.item_count else 0)
+	apply.disabled = false
+
+func _brush_preview() -> void:
+	if apply.disabled:
+		return
+	var entry := art.resolve({"file":kit.get_selected_metadata(),"brush":brush.selected})
+	if not entry.is_empty():
+		_show_image(entry)
+		assigned.text = "Preview only  /  "+brush.text
+
+func _apply() -> void:
+	if not apply.disabled:
+		_bind({"file":kit.get_selected_metadata(),"brush":brush.selected})
+
+func _show_image(entry: Dictionary) -> void:
+	var ground := _key().begins_with("tile:") and _key().right(1) in "gpscwb"
+	var img := Art.thumbnail(entry,ground,128) if entry.has("faces") else entry.tex as Image
+	preview.texture = ImageTexture.create_from_image(img)
+
+func _preview() -> void:
+	preview.texture = null
+	assigned.text = "Built-in artwork"
+	var current: Dictionary = cfg.standalone.assets.get(_key(),{})
+	if not current.is_empty():
+		var entry := art.resolve(current)
+		if not entry.is_empty():
+			_show_image(entry)
+			assigned.text = entry.get("name",current.file.get_file().left(12)+"."+current.file.get_extension())
+		else:
+			assigned.text = art.error
+		if current.file.ends_with(".mtetiles"):
+			_register(current.file)
+	_brushes()
+
+func _bind(binding: Dictionary) -> void:
+	if _key() in ["icon","cover"] and binding.file.get_extension() not in Project.Sequence.IMAGES:
+		status.text = "Use a PNG, JPG or WebP image here."
+		return
+	if art.resolve(binding).is_empty():
+		status.text = art.error
+		return
+	cfg.standalone.assets[_key()] = binding
+	_preview()
+	status.text = "Assigned to "+slot.text+". Save settings to keep this change."
+
+func _reset_slot() -> void:
+	cfg.standalone.assets.erase(_key())
+	_preview()
+	status.text = "Default restored. Save settings to keep this change."
+
+func _save() -> bool:
+	if not store.save_independent(cfg,original):
+		status.text = store.error
+		return false
+	original = Context.read_table("adventure")
+	cfg = _sync_numbers(cfg,original)
+	status.text = "Game settings saved."
+	return true
+
+func _sync_numbers(settings: Dictionary, saved: Dictionary) -> Dictionary:
+	# JSON numbers reload as floats. Keep form callbacks bound to the live dictionaries.
+	settings.funds = saved.funds
+	for key in settings.inventory:
+		settings.inventory[key] = saved.inventory[key]
+	for key in settings.standalone.assets:
+		if settings.standalone.assets[key].has("brush"):
+			settings.standalone.assets[key].brush = saved.standalone.assets[key].brush
+	return settings
+
+func _choose(kind: String) -> void:
+	if kind == "build" and dirty() and not _save():
+		return
+	action = kind
+	dialog.clear_filters()
+	dialog.current_file = ""
+	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	match kind:
+		"build":
+			dialog.title = "Build a new standalone Nintendo 3DS CIA"
+			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+			dialog.add_filter("*.cia","Nintendo 3DS installation")
+			dialog.current_file = cfg.title.validate_filename()+".cia"
+		"asset":
+			dialog.title = "Choose artwork for "+slot.text
+			dialog.add_filter("*.png,*.jpg,*.jpeg,*.webp","Images")
+			if _key() not in ["icon","cover"]:
+				dialog.add_filter("*.glb,*.mtetiles,*.blend,*.obj","Models and tile libraries")
+		"blender":
+			dialog.title = "Select your trusted Blender executable to convert this scene"
+			if OS.has_feature("windows"):
+				dialog.add_filter("blender.exe","Blender executable")
+	dialog.popup_centered_ratio(0.8)
+
+func _selected(path: String) -> void:
+	if action == "build":
+		var native := NativeBuild.new()
+		status.text = "Built "+path+"   /   "+identity.text if native.build(path) else native.error
+		return
+	if action == "blender":
+		if path.get_file().to_lower() not in ["blender","blender.exe"] or pending_slot != _key():
+			status.text = "Select the Blender executable for the same slot."
+			return
+		blender = path
+		path = pending
+	var scene := path.get_extension().to_lower() in ["obj","blend"]
+	if scene and (not blender.is_absolute_path() or not FileAccess.file_exists(blender)):
+		pending = path
+		pending_slot = _key()
+		_choose.call_deferred("blender")
+		return
+	var result := art.convert(path,blender) if scene else Project.add_asset(path)
+	if not result.has("path"):
+		status.text = result.get("error",art.error)
+		return
+	if result.path.ends_with(".mtetiles"):
+		_register(result.path)
+		_brushes()
+		if not apply.disabled:
+			_brush_preview()
+			status.text = "Choose an object, then assign it to "+slot.text+"."
+	else:
+		_bind({"file":result.path})

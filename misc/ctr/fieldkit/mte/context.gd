@@ -1,6 +1,6 @@
 @tool
 extends RefCounted
-## Session routing only. The legacy Fieldkit demo still works when no project is open.
+## Session routing only. Unopened editor tests use built-in record templates.
 const EDITION := "MTE-OR"
 
 static var root := ""

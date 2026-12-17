@@ -52,12 +52,12 @@ jobs:
         shell: bash
         run: |
           # No diff or a mixed change keeps the full platform matrix.
-          if grep -Eq '^misc/ctr/(fieldkit|mapwork)/' changed.txt; then
+          if grep -Eq '^misc/ctr/(fieldkit|mapwork|standalone)/' changed.txt; then
             echo "mte_changed=true" >> "$GITHUB_OUTPUT"
             other=false
             while IFS= read -r path; do
               case "$path" in
-                misc/ctr/fieldkit/*|misc/ctr/mapwork/*|README.md|misc/ctr/AGENTS.md) ;;
+                misc/ctr/fieldkit/*|misc/ctr/mapwork/*|misc/ctr/standalone/*|README.md|misc/ctr/AGENTS.md) ;;
                 .github/workflows/runner.yml|.github/workflows/static_checks.yml|misc/scripts/copyright_headers.py) ;;
                 *) other=true ;;
               esac

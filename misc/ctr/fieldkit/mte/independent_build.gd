@@ -1,0 +1,356 @@
+extends RefCounted
+## Build a fresh CIA from a native ARM application, this project's artwork and
+## its editable tables. No input game image, template game or title patching.
+const Context = preload("context.gd")
+const Project = preload("independent.gd")
+const Store = preload("project_store.gd")
+const Art = preload("independent_art.gd")
+const Tiles = preload("res://addons/map_painter/tiles.gd")
+const KINDS := ["talk","heal","pickup","warp","trainer","shop","storage"]
+const LIMIT := 12 * 1024 * 1024
+const RSF := """BasicInfo:
+  Title: MTE%s
+  ProductCode: %s
+TitleInfo:
+  Category: Application
+  UniqueId: 0x%s
+Option:
+  UseOnSD: true
+  FreeProductCode: true
+  MediaFootPadding: false
+  EnableCrypt: false
+  EnableCompress: true
+RomFs:
+  RootPath: '$(ASSETS)'
+SystemControlInfo:
+  StackSize: 0x40000
+  SaveDataSize: 128K
+  RemasterVersion: 0
+"""
+var error := ""
+var digest := ""
+var art := Art.new()
+var buffer := StreamPeerBuffer.new()
+var asset_ids := {}
+var icon: Image
+
+func _fail(message: String) -> bool:
+	error = message
+	return false
+
+func _word(n) -> void:
+	buffer.put_u32(int(n))
+
+func _text(s) -> void:
+	var value := str(s).replace("’","'").replace("“",'"').replace("”",'"').replace("…","...").replace("é","e")
+	var bytes := value.to_ascii_buffer()
+	if bytes.size() > 2047 or bytes.has(0):
+		error = "A text entry exceeds 2,047 bytes or contains a null character."
+		return
+	bytes.resize((bytes.size()+4)&~3)
+	buffer.put_data(bytes)
+
+static func rgb565(c: Color) -> int:
+	return ((c.r8>>3)<<11) | ((c.g8>>2)<<5) | (c.b8>>3)
+
+static func _morton(x: int,y: int) -> int:
+	var out := 0
+	for n in 3:
+		out |= ((x>>n)&1)<<(2*n)
+		out |= ((y>>n)&1)<<(2*n+1)
+	return out
+
+func _smdh(title: String, publisher: String) -> PackedByteArray:
+	var bytes := PackedByteArray()
+	bytes.resize(0x36c0)
+	bytes.encode_u32(0,0x48444d53)
+	var name := title.to_utf16_buffer()
+	var author := publisher.to_utf16_buffer()
+	for lang in 16:
+		var off := 8+512*lang
+		for j in name.size():
+			bytes[off+j] = name[j]
+			bytes[off+128+j] = name[j]
+		for j in author.size():
+			bytes[off+384+j] = author[j]
+	bytes.encode_u32(0x2018,0x7fffffff)
+	bytes.encode_u32(0x2028,1)
+	for edge in [24,48]:
+		var img := icon.duplicate() as Image
+		img.resize(edge,edge,Image.INTERPOLATE_LANCZOS)
+		var offset := 0x2040 if edge == 24 else 0x24c0
+		for y in edge:
+			for x in edge:
+				var pixel: int = ((y>>3)*(edge>>3)+(x>>3))*64+_morton(x,y)
+				bytes.encode_u16(offset+2*pixel,rgb565(Color("173940").blend(img.get_pixel(x,y))))
+	return bytes
+
+func _sprite(entry: Dictionary, ground: bool, cover: bool) -> bool:
+	var tex: Image = entry.tex
+	var mesh := entry.has("faces") and not ground
+	if ground:
+		tex = Art.thumbnail(entry,true,32)
+	elif not mesh:
+		tex = tex.duplicate() as Image
+		if cover:
+			tex.resize(400,240,Image.INTERPOLATE_LANCZOS)
+		else:
+			var scale := minf(1,96.0/maxi(tex.get_width(),tex.get_height()))
+			tex.resize(maxi(1,roundi(tex.get_width()*scale)),maxi(1,roundi(tex.get_height()*scale)),Image.INTERPOLATE_LANCZOS)
+	var width := tex.get_width()
+	var height := tex.get_height()
+	var total := width*height
+	var count: int = entry.faces.size()/16 if mesh else 0
+	if buffer.get_size()+total*2+count*32+16 > LIMIT:
+		return _fail("Native art budget exceeded. Reduce the number of distinct models or texture pages.")
+	_word(width)
+	_word(height)
+	_word(count)
+	var pixels := PackedByteArray()
+	pixels.resize((total*2+3)&~3)
+	for y in height:
+		for x in width:
+			var c := tex.get_pixel(x,y)
+			pixels.encode_u16((y*width+x)*2,0 if c.a < 0.45 and not ground else maxi(1,rgb565(c)))
+	buffer.put_data(pixels)
+	if mesh:
+		var size: Vector3 = entry.size
+		var scale := 1024.0 / maxf(0.00001,maxf(size.x,maxf(size.y,size.z)))
+		var p: PackedFloat32Array = entry.faces
+		for i in range(0,p.size(),16):
+			for j in [i,i+5,i+10]:
+				buffer.put_16(roundi((p[j]-size.x*0.5)*scale))
+				buffer.put_16(roundi(p[j+1]*scale))
+				buffer.put_16(roundi((p[j+2]-size.z*0.5)*scale))
+				buffer.put_u16(clampi(int(p[j+3]*width),0,width-1))
+				buffer.put_u16(clampi(int(p[j+4]*height),0,height-1))
+			buffer.put_u16(roundi(p[i+15]*256))
+	return true
+
+func _art(data: Dictionary,species: Dictionary) -> bool:
+	var entries := []
+	icon = Tiles._build("x",0).get_image()
+	for code in Project.TERRAIN:
+		var slot := "tile:"+code
+		asset_ids[slot] = entries.size()+1
+		entries.append(slot)
+	for slot in Project.slots(species):
+		if data.assets.has(slot) and not slot.begins_with("tile:") and slot != "icon":
+			asset_ids[slot] = entries.size()+1
+			entries.append(slot)
+	if data.assets.has("icon"):
+		var image := art.resolve(data.assets.icon)
+		if image.is_empty():
+			return _fail(art.error)
+		icon = image.tex
+	if entries.size() > 255:
+		return _fail("Use at most 255 distinct native graphics including the 11 brush slots.")
+	_word(entries.size())
+	for slot in entries:
+		var entry: Dictionary
+		if data.assets.has(slot):
+			entry = art.resolve(data.assets[slot])
+			if entry.is_empty():
+				return _fail(slot+": "+art.error)
+		else:
+			entry = {"tex":Tiles._build(slot.right(1),0).get_image()}
+		if not _sprite(entry,slot.begins_with("tile:") and slot.right(1) in "gpscwb",slot=="cover"):
+			return false
+	return true
+
+func _party(trainer: Dictionary, ids: Array, alternative: int) -> void:
+	_text(trainer.name)
+	_text(trainer.before)
+	_text(trainer.after)
+	_word(trainer.reward)
+	_word(trainer.party.size())
+	for member in trainer.party:
+		_word(alternative if member.id == "counter" else ids.find(member.id))
+		_word(member.level)
+
+func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: Array) -> bool:
+	var w := int(row.bounds[2]-row.bounds[0])
+	var h := int(row.bounds[3]-row.bounds[1])
+	if w < 1 or h < 1 or w > 256 or h > 256 or row.events.size() > 256 or row.get("encounters",[]).size() > 128:
+		return _fail(row.name + " exceeds 256 × 256 tiles, 256 events or 128 encounter entries.")
+	var origin := Vector2(row.bounds[0],row.bounds[1])
+	var spawn := Vector2i((Vector2(row.spawn[0],row.spawn[1])-origin).floor())
+	_text(row.name)
+	_word(w)
+	_word(h)
+	_word(spawn.x)
+	_word(spawn.y)
+	var paint: Dictionary = row.get("paint",{})
+	if spawn.x < 0 or spawn.y < 0 or spawn.x >= w or spawn.y >= h:
+		return _fail(row.name + " has a starting point outside its grid.")
+	var cells := PackedByteArray()
+	cells.resize(w*h*4)
+	for y in h:
+		for x in w:
+			var code: String = paint.ground[y][x] if paint.has("ground") else "."
+			var detail: String = paint.detail[y][x] if paint.has("detail") else "."
+			var idx := (y*w+x)*4
+			cells[idx] = maxi(1,Project.TERRAIN.find(code)+1)
+			cells[idx+1] = Project.TERRAIN.find(detail)+1
+			cells[idx+2] = int(code == "w" or detail in "trf" or (paint.has("block") and paint.block[y][x]=="#"))
+	for rect in row.get("barriers",[]):
+		for y in range(maxi(0,floori(rect[1]-origin.y)),mini(h,ceili(rect[3]-origin.y))):
+			for x in range(maxi(0,floori(rect[0]-origin.x)),mini(w,ceili(rect[2]-origin.x))):
+				cells[(y*w+x)*4+2] = 1
+	if cells[(spawn.y*w+spawn.x)*4+2]:
+		return _fail(row.name + " needs a walkable starting tile.")
+	buffer.put_data(cells)
+	_word(row.events.size())
+	for event in row.events:
+		var kind := KINDS.find(event.kind)
+		var pos := Vector2i((Vector2(event.at[0],event.at[1])-origin).floor())
+		if kind < 0 or pos.x < 0 or pos.y < 0 or pos.x >= w or pos.y >= h:
+			return _fail("Check the type and position of " + event.id)
+		var ref := 0
+		var dest := Vector2i.ZERO
+		if event.kind == "warp":
+			ref = maps.find(event.map)
+			var target: Array = Context.read_table("maps")[event.map].bounds
+			dest = Vector2i(floori(event.target[0]-target[0]),floori(event.target[1]-target[1]))
+		if event.kind == "trainer":
+			ref = trainers.find(event.id)
+		if event.kind == "pickup":
+			ref = items.find(event.item)
+			dest.x = int(event.count)
+		var sight: Array = event.get("sight",[0,0])
+		if not Project.is_integer(event.get("range",0),256) or not Project.is_integer(abs(sight[0]),1) or not Project.is_integer(abs(sight[1]),1) or abs(sight[0])+abs(sight[1])>1:
+			return _fail("Use a cardinal sight direction and a range of 0 to 256 for " + event.id)
+		for value in [kind,pos.x,pos.y,ref,dest.x,dest.y,asset_ids.get("actor:"+str(event.get("actor","")),0),sight[0],sight[1],event.get("range",0)]:
+			_word(value)
+		_text(event.get("name",event.kind.capitalize()))
+		_text(event.get("text",""))
+	var wild: Array = row.get("encounters",[])
+	_word(wild.size())
+	for entry in wild:
+		for value in [species.find(entry.id),entry.weight,entry.levels[0],entry.levels[1]]:
+			_word(value)
+	return true
+
+func compile_world() -> bool:
+	error = ""
+	asset_ids.clear()
+	buffer = StreamPeerBuffer.new()
+	art = Art.new()
+	var store := Store.new()
+	if not store.is_independent() or not store.validate_active():
+		return _fail(store.error if store.error else "Open a standalone project first.")
+	var cfg := Context.read_table("adventure")
+	var data: Dictionary = cfg.standalone
+	var maps := Context.read_table("maps")
+	var species := Context.read_table("species")
+	var moves := Context.read_table("moves")
+	var items := Context.read_table("items")
+	var trainers := Context.read_table("trainers")
+	if maps.size()>64 or species.size()>512 or moves.size()>1024 or items.size()>128 or trainers.size()>512:
+		return _fail("Native limits are 64 maps, 512 species, 1,024 moves, 128 items and 512 trainers.")
+	_word(0x3245544d)
+	_word(data.uid.hex_to_int())
+	_word(Context.project_id.sha256_text().left(8).hex_to_int())
+	_text(cfg.title)
+	_text(cfg.players.hero)
+	_text(cfg.intro)
+	if not _art(data,species):
+		return false
+	var starter := species.keys().find(cfg.starters[0])
+	for value in [asset_ids.get("hero",0),asset_ids.get("cover",0),cfg.funds,starter,maps.keys().find(cfg.home)]:
+		_word(value)
+	_word(moves.size())
+	for move in moves.values():
+		_text(move.name)
+		for value in [move.power,move.accuracy,move.pp,int(move.category=="special")]:
+			_word(value)
+	_word(species.size())
+	for id in species:
+		var s: Dictionary = species[id]
+		if s.learn.size() > 64:
+			return _fail("Limit each partner to 64 learned moves.")
+		_text(s.name)
+		_text(" / ".join(s.types))
+		_text(s.ability)
+		for value in [asset_ids.get("species:"+id,0),s.base.hp,s.base.atk,s.base.def,s.base.spa,s.base.spd,s.base.spe,s.catch_rate,s.learn.size()]:
+			_word(value)
+		for move in s.learn:
+			_word(move[0])
+			_word(moves.keys().find(move[1]))
+	_word(items.size())
+	for id in items:
+		var item: Dictionary = items[id]
+		_text(item.name)
+		_text(item.description)
+		_word(["heal","catch","hold"].find(item.effect))
+		_word(item.price)
+		_word(cfg.inventory.get(id,0))
+	_word(trainers.size())
+	for trainer in trainers.values():
+		_party(trainer,species.keys(),(starter+1)%species.size())
+	_word(maps.size())
+	for row in maps.values():
+		if not _map(row,maps.keys(),species.keys(),items.keys(),trainers.keys()):
+			return false
+	if buffer.get_size() > LIMIT:
+		return _fail("Reduce the project to fit the 12 MiB native data budget.")
+	return error.is_empty()
+
+func _package(folder: String, target: String) -> bool:
+	var tools_dir := ProjectSettings.globalize_path("res://../ctr").simplify_path()
+	if OS.has_environment("MTE_CTR_HOME"):
+		tools_dir = OS.get_environment("MTE_CTR_HOME")
+	var elf := tools_dir.path_join("mte.elf")
+	var maker := tools_dir.path_join("makerom.exe" if OS.has_feature("windows") else "makerom")
+	if not FileAccess.file_exists(elf) or not FileAccess.file_exists(maker):
+		return _fail("Install the complete editor with ctr/mte.elf and makerom.")
+	var cfg := Context.read_table("adventure")
+	var data: Dictionary = cfg.standalone
+	var store := Store.new()
+	var root := folder.path_join("content")
+	var rsf := RSF % [data.uid,Project.product(data.uid),data.uid]
+	if not store._write(root.path_join("world.bin"),buffer.data_array) or not store._write(folder.path_join("title.rsf"),rsf.to_utf8_buffer()) or not store._write(folder.path_join("icon.smdh"),_smdh(cfg.title,data.publisher)):
+		return _fail("Could not stage the native project.")
+	var result := folder.path_join("game.cia")
+	var log := []
+	var rc := OS.execute(maker,["-f","cia","-target","t","-elf",elf,"-rsf",folder.path_join("title.rsf"),"-DASSETS="+root,"-icon",folder.path_join("icon.smdh"),"-desc","app:4","-o",result],log,true)
+	if rc != 0 or not FileAccess.file_exists(result):
+		return _fail("makerom failed (%d). %s" % [rc,"\n".join(log).right(480)])
+	var file := FileAccess.open(result,FileAccess.READ)
+	if not file or file.get_length() < 0x4000 or file.get_32() != 0x2020:
+		return _fail("Invalid CIA container.")
+	file.seek(8)
+	var cert := file.get_32()
+	var ticket := file.get_32()
+	var tmd := file.get_32()
+	var content := 0x2040 + ((cert+63)&~63) + ((ticket+63)&~63) + ((tmd+63)&~63)
+	if content+512 > file.get_length():
+		return _fail("Incomplete CIA container.")
+	file.seek(content+0x100)
+	if file.get_buffer(4).get_string_from_ascii() != "NCCH":
+		return _fail("No native application in the CIA.")
+	file.seek(content+0x118)
+	if file.get_64() != Project.title_id(data.uid).hex_to_int():
+		return _fail("The packaged application ID differs from the project ID.")
+	file.seek(content+0x150)
+	if file.get_buffer(10).get_string_from_ascii() != Project.product(data.uid):
+		return _fail("The packaged product code differs from the project.")
+	file.close()
+	digest = FileAccess.get_sha256(result)
+	if digest.is_empty() or FileAccess.file_exists(target) or DirAccess.dir_exists_absolute(target) or DirAccess.rename_absolute(result,target) != OK:
+		return _fail("Could not finalize output. Choose a new, writable destination.")
+	return true
+
+func build(path: String) -> bool:
+	digest = ""
+	var target := ProjectSettings.globalize_path(path).simplify_path()
+	if not target.is_absolute_path() or target.get_extension().to_lower() != "cia" or FileAccess.file_exists(target) or DirAccess.dir_exists_absolute(target):
+		return _fail("Choose a new .cia file. Existing files are never replaced.")
+	if not compile_world():
+		return false
+	var folder := target + ".build-" + Crypto.new().generate_random_bytes(12).hex_encode()
+	if DirAccess.make_dir_absolute(folder) != OK:
+		return _fail("Cannot create the temporary build folder.")
+	var ok := _package(folder,target)
+	Store.new()._clean(folder)
+	return ok

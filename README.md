@@ -6,7 +6,7 @@ Build small 3D homebrew games for Nintendo 3DS in Godot 4.4.1. **Project → Exp
 
 ### Monster Tamer Essentials OR (MTE-OR)
 
-[Open the Omega Ruby editor](misc/ctr/fieldkit/mte/README.md) to create a project from a local Omega Ruby Rev 2 image, edit maps and events, and build a dual-screen Nintendo 3DS game. Start the Windows editor with `misc/ctr/fieldkit/Open-MTE-OR.cmd`. Use **Build .3ds** and run the resulting image in Azahar with both screens visible for gameplay checks.
+[Open Studio](misc/ctr/fieldkit/mte/README.md) with **New standalone** to create an independent game and build a dual-screen Nintendo 3DS `.cia` using your own assets. **New from 3DS** opens a local Omega Ruby Rev 2 image for edits to the original game. Launch the Windows editor with `misc/ctr/fieldkit/Open-MTE-OR.cmd`. Test compiled games in Azahar with both screens visible.
 
 [MapWorkshop](misc/ctr/mapwork/README.md) supports Blender and OBJ brush libraries. Bellshore projects remain editable. Sunstone Cay is a separate native 3DS export example.
 

@@ -183,6 +183,10 @@ EDITOR_FILES = {
     "README.md",
     "mte/studio.tscn",
     "mte/studio.gd",
+    "mte/independent.gd",
+    "mte/independent_art.gd",
+    "mte/independent_build.gd",
+    "mte/independent_editor.gd",
     "mte/context.gd",
     "mte/project_store.gd",
     "mte/ctr_editor.gd",
@@ -191,6 +195,7 @@ EDITOR_FILES = {
     "mte/map_tools.gd",
     "mte/map_panel.gd",
     "mte/database.gd",
+    "mte/record_fields.gd",
     "mte/opening_editor.gd",
     "mte/README.md",
     "opening/screen.gd",
@@ -228,9 +233,13 @@ def check_editor(folder):
                 raise ValueError(f"Desktop game reference in {name}")
 
 
-def package(pory, godot, output, jar):
+def package(pory, godot, output, jar, runtime):
+    header = runtime.read_bytes()[:20]
+    if header[:6] != b"\x7fELF\x01\x01" or header[18:] != b"\x28\x00":
+        raise ValueError("Expected the 32-bit ARM standalone runtime")
     check_editor(ROOT.parent / "fieldkit")
     with ZipFile(output, "x", ZIP_DEFLATED) as out:
+        out.write(runtime, "MTE-OR/ctr/mte.elf")
         for name in godot.namelist():
             path = name.removeprefix("Godot-CTR/")
             if path.startswith(("ctr/", "notices/")) or path in ("Godot-CTR.exe", "Godot-CTR.console.exe"):
@@ -277,6 +286,7 @@ def main():
     args.add_argument("--godot", type=Path)
     args.add_argument("--windows-editor", "--windows", dest="windows", type=Path, help="Windows authoring tools only")
     args.add_argument("--jar", type=Path)
+    args.add_argument("--runtime", type=Path, default=ROOT.parent / "standalone/build/mte.elf")
     a = args.parse_args()
     if not (a.jar or a.windows) or bool(a.windows) != bool(a.godot):
         args.error("Supply --jar PATH or both --godot ZIP --windows-editor NEW_ZIP")
@@ -287,7 +297,7 @@ def main():
             a.jar.write_bytes(jar)
         if a.windows:
             with checked(a.godot, GODOT) as godot:
-                package(pory, godot, a.windows, jar)
+                package(pory, godot, a.windows, jar, a.runtime)
 
 
 if __name__ == "__main__":

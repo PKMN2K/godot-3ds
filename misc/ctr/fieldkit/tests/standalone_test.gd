@@ -1,0 +1,98 @@
+extends SceneTree
+const Studio = preload("res://mte/studio.tscn")
+const Context = preload("res://mte/context.gd")
+const Store = preload("res://mte/project_store.gd")
+const Build = preload("res://mte/independent_build.gd")
+const Project = preload("res://mte/independent.gd")
+const Tiles = preload("res://addons/map_painter/tiles.gd")
+var failures := 0
+
+func check(condition: bool, reason: String) -> void:
+	if not condition:
+		failures += 1
+		printerr("FAIL ",reason)
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	var base := ProjectSettings.globalize_path("user://standalone "+Crypto.new().generate_random_bytes(10).hex_encode())
+	DirAccess.make_dir_recursive_absolute(base)
+	var studio = Studio.instantiate()
+	root.add_child(studio)
+	var store := Store.new()
+	studio.action = "standalone"
+	studio._selected(base.path_join("Quiet Bay.mteproj"))
+	check(store.is_independent() and studio.active_page == "standalone",studio.status.text)
+	check(studio.standalone.visible and not studio.import_model.visible,"Wrong toolbar")
+	var page = studio.workspace
+	check(not page.dirty(),"Dirty on open")
+	var uid: String = page.cfg.standalone.uid
+	check(Project.title_id(uid).begins_with("000400000E") and Project.product(uid).length()==10,"Identity")
+	var before := Context.read_table("adventure")
+	page.cfg.standalone.uid = "011C4"
+	check(not page._save(),"Accepted retail ID")
+	page.cfg.standalone.uid = uid
+	page.cfg.title = "Blue Bay"
+	page.cfg.players.hero = "Ari"
+	page.cfg.funds = 72
+	check(not studio._can_leave(),"Settings lost")
+	var image := Image.create(16,16,false,Image.FORMAT_RGBA8)
+	image.fill(Color("32bbac"))
+	var art := base.path_join("test.png")
+	check(image.save_png(art) == OK,"Fixture")
+	page.action = "asset"
+	page._selected(art)
+	check(page.cfg.standalone.assets.has("icon"),page.status.text)
+	page.slot.select(3)
+	page._selected(art)
+	check(page.cfg.standalone.assets.has("tile:g"),page.status.text)
+	check(page._save(),page.status.text)
+	check(not page.dirty(),"Save did not clear edited flag")
+	check(not store.save_independent(before,before),"Stale settings overwritten")
+	var bad := before.duplicate(true)
+	bad.standalone.assets["tile:p"] = {"file":"../makerom.exe"}
+	check(not store.save_independent(bad,Context.read_table("adventure")),"Accepted executable asset")
+	studio._show_page("maps")
+	check(studio.active_page == "maps" and Tiles.overrides.has("g"),"Painter failed to load terrain")
+	check(studio.workspace.doc.maps.has("start"),"Missing starting map")
+	studio._show_page("database")
+	check(studio.active_page == "database","Database unavailable")
+	var database = studio.workspace
+	var hp: SpinBox = database.fields.inputs["HP"]
+	hp.value = 63
+	check(database.dirty() and not studio._can_leave(),"Unsaved record")
+	database._switch_view()
+	check(database.code.visible and JSON.parse_string(database.code.text).base.hp == 63,"Advanced view lost edits")
+	database._switch_view()
+	database._save()
+	check(Context.read_table("species").dew.base.hp == 63,"Stat was not saved")
+	for i in [1,2,3]:
+		database.table.select(i)
+		database._load_table()
+		check(database.fields.inputs.has(["HP","Power","Reward","Price"][i]),"Missing fields")
+	database._duplicate()
+	database.copy_id.text = "stone"
+	var item: LineEdit = database.fields.inputs["Name"]
+	item.text = "Smooth Stone"
+	item.text_changed.emit(item.text)
+	database._save()
+	check(Context.read_table("items").has("stone"),"New item missing")
+	studio._show_page("standalone")
+	check(studio.workspace.cfg.title == "Blue Bay","Settings on reopen")
+	studio.free()
+	var native := Build.new()
+	check(native.compile_world(),native.error)
+	var bytes := native.buffer.data_array
+	check(bytes.size() > 100 and bytes.decode_u32(4)==uid.hex_to_int(),"World header")
+	var backup := base.path_join("test.mtepack")
+	check(store.pack(backup),store.error)
+	check(store.create_independent(base.path_join("second"),"New project"),store.error)
+	check(Context.read_table("adventure").standalone.assets.is_empty(),"Assets shared")
+	check(store.restore(backup,base.path_join("restored")),store.error)
+	check(Context.read_table("adventure").standalone.uid == uid,"Identity lost")
+	check(native.compile_world() and native.buffer.data_array == bytes,"World changed on restore")
+	check(not native.build(base.path_join("demo.exe")),"Non-CIA output accepted")
+	store._clean(base)
+	print("Standalone editor, identity, project assets and native data: ",failures," failures")
+	quit(int(failures!=0))

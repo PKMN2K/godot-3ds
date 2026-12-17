@@ -1,5 +1,7 @@
 extends SceneTree
-## Headless entry point for the same source-backed target as Studio.
+## Headless entry point for both 3DS targets in Studio.
+const NativeBuild = preload("independent_build.gd")
+const Project = preload("independent.gd")
 const Maps = preload("map_tools.gd")
 const Card = preload("ctr_image.gd")
 const Store = preload("project_store.gd")
@@ -14,6 +16,19 @@ func _progress(value: int, message: String) -> void:
 func _run(args: PackedStringArray) -> String:
 	var card := Card.new()
 	var store := Store.new()
+	if args.size() == 3 and args[0] == "new":
+		if not store.create_independent(args[1],args[2]):
+			return store.error
+		print("Created ",Context.root,"  ",Project.title_id(Context.read_table("adventure").standalone.uid))
+		return ""
+	if args.size() == 3 and args[0] == "cia":
+		if not store.activate(args[1]):
+			return store.error
+		var native := NativeBuild.new()
+		if not native.build(args[2]):
+			return native.error
+		print("Built ",args[2],"  ",Project.title_id(Context.read_table("adventure").standalone.uid),"  SHA-256 ",native.digest)
+		return ""
 	if args.size() in [3, 4] and args[0] == "import":
 		var plan := card.inspect(args[1], _progress)
 		if plan.is_empty():
@@ -47,15 +62,15 @@ func _run(args: PackedStringArray) -> String:
 	if (args.size() == 4 and args[0] == "build") or (args.size() == 3 and args[0] == "checkpoint"):
 		if not store.activate(args[1]):
 			return store.error
-		if not store.is_card():
-			return "Select a 3DS source project."
 		if args[0] == "checkpoint":
 			return "" if store.pack(args[2]) else store.error
+		if not store.is_card():
+			return "Select a 3DS source project."
 		if not card.build(args[2], args[3], Context.read_table("cartridge"), _progress, Context.root):
 			return card.error
 		print("Built ", args[3], "  SHA-256 ", card.digest)
 		return ""
-	return "Use absolute paths after -- with import SOURCE.3ds NEW_DIRECTORY [ENGLISH_TITLE] or build project.mteproj SOURCE.3ds NEW_OUTPUT.3ds or checkpoint project.mteproj NEW_FILE.mtepack or restore CHECKPOINT NEW_DIRECTORY or maps MODE PROJECT SOURCE [OPTIONS] or unpack ZIP NEW_OUTPUT.3ds"
+	return "Use absolute paths after -- with new NEW_DIRECTORY TITLE or cia project.mteproj NEW_FILE.cia or import SOURCE.3ds NEW_DIRECTORY [ENGLISH_TITLE] or build project.mteproj SOURCE.3ds NEW_OUTPUT.3ds or checkpoint project.mteproj NEW_FILE.mtepack or restore CHECKPOINT NEW_DIRECTORY or maps MODE PROJECT SOURCE [OPTIONS] or unpack ZIP NEW_OUTPUT.3ds"
 
 func _initialize() -> void:
 	print(ProjectSettings.get_setting("application/config/name"), " (", Context.EDITION, ")")

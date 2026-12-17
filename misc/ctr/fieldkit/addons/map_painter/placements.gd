@@ -252,7 +252,8 @@ func _trainer_fields() -> void:
 		directions["Custom"] = "Keep custom direction"
 		facing = "Custom"
 	_field("direction", "Faces", _picker(directions, facing))
-	_field("range", "Sight in tiles", _number(_event.get("range", 4), 0.1, 999, 0.1))
+	var standalone := not Context.root.is_empty() and Context.read_table("adventure").has("standalone")
+	_field("range", "Sight in tiles", _number(_event.get("range", 4), 1 if standalone else 0.1, 256 if standalone else 999, 1 if standalone else 0.1))
 	_fields.direction.item_selected.connect(_direction_changed)
 	_direction_changed(0)
 	_hint("Reusing a trainer on another map shares the same victory flag. Create independent trainers in Field Guide.")

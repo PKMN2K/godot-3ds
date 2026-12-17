@@ -2,6 +2,7 @@
 extends Control
 const Context = preload("res://mte/context.gd")
 ## Visual map editor shared by the editor workspace and standalone scene.
+const Art = preload("res://mte/independent_art.gd")
 const Board = preload("board.gd")
 const Brush = preload("brush.gd")
 const Document = preload("document.gd")
@@ -44,6 +45,7 @@ var tool_buttons := {}
 var size_picker := OptionButton.new()
 var events_button: Button
 var tiles := {}
+var custom_brushes := {}
 var info := Label.new()
 var draft := Timer.new()
 var creation: ConfirmationDialog
@@ -59,7 +61,24 @@ var dirty_mark := Label.new()
 var world_button: Button
 
 
+func _load_art() -> void:
+	Tiles.overrides.clear()
+	if Context.root.is_empty():
+		return
+	var assets: Dictionary = Context.read_table("adventure").get("standalone",{}).get("assets",{})
+	var art := Art.new()
+	for key in assets:
+		if key != "hero" and not key.begins_with("tile:"):
+			continue
+		var entry := art.resolve(assets[key])
+		if not entry.is_empty():
+			var code: String = "spawn" if key == "hero" else key.right(1)
+			if key != "hero" and entry.has("role"):
+				custom_brushes[code] = entry.name
+			Tiles.overrides[code] = ImageTexture.create_from_image(Art.thumbnail(entry,code in Tiles.GROUND))
+
 func _ready() -> void:
+	_load_art()
 	custom_minimum_size = Vector2(450, 260)
 	size_flags_vertical = SIZE_EXPAND_FILL
 	size_flags_horizontal = SIZE_EXPAND_FILL
@@ -245,7 +264,13 @@ func _sidebar(parent: Node) -> void:
 	scroll.add_child(tile_grid)
 	for key in TERRAIN.merged(EVENTS):
 		var label: String = TERRAIN.get(key, EVENTS.get(key, ""))
-		var b := _toggle(tile_grid, "", false, _pick.bind(key), HINT.get(key, label))
+		var hint: String = HINT.get(key, label)
+		if custom_brushes.has(key):
+			label = custom_brushes[key]
+			hint = label + "  /  " + hint
+			if label.length() > 10:
+				label = label.left(9) + "…"
+		var b := _toggle(tile_grid, "", false, _pick.bind(key), hint)
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(85, 62)
 		b.texture_filter = TEXTURE_FILTER_NEAREST
@@ -342,6 +367,8 @@ func _pick(key: String) -> void:
 		board.tool = "brush"
 	_tool(board.tool)
 	info.text = HINT.get(key, "Click a tile to place an event." if event_mode else "Right-click to erase this layer. Alt-click to sample.")
+	if custom_brushes.has(key):
+		info.text = custom_brushes[key] + "  /  " + info.text
 	board.queue_redraw()
 
 

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Versioned editable workspace plus a portable ZIP checkpoint. No engine code,
 ## ROM image, build artifacts or player saves are part of the format.
+const Independent = preload("independent.gd")
 const Sequence = preload("res://opening/sequence.gd")
 const Maps = preload("map_tools.gd")
 const Card = preload("ctr_image.gd")
@@ -25,12 +26,48 @@ func _manifest(dir: String) -> Dictionary:
 		return {}
 	if not value.get("id") is String or not value.id.is_valid_ascii_identifier() or not Records._label(value.get("title")):
 		return {}
-	if value.get("target", "fieldkit") not in ["fieldkit", Card.TARGET]:
+	if value.get("target", "fieldkit") not in ["fieldkit", Card.TARGET, Independent.TARGET]:
 		return {}
 	return value
 
 func is_card() -> bool:
 	return not Context.root.is_empty() and _manifest(Context.root).get("target") == Card.TARGET
+
+func is_independent() -> bool:
+	return not Context.root.is_empty() and _manifest(Context.root).get("target") == Independent.TARGET
+
+func create_independent(dest: String, title: String) -> bool:
+	dest = ProjectSettings.globalize_path(dest).simplify_path()
+	title = title.strip_edges()
+	if not Independent.label(title,63):
+		return _fail("Enter a project title of 1–63 characters.")
+	var stage := _stage(dest)
+	if stage.is_empty():
+		return false
+	var meta := {"format":"mte-project","version":VERSION,"target":Independent.TARGET,
+		"id":"mte_" + Crypto.new().generate_random_bytes(16).hex_encode(), "title":title}
+	var tables := Independent.template(title)
+	for table in TABLES:
+		if not _json(stage.path_join("data/%s.json" % table), tables[table]):
+			_clean(stage)
+			return _fail("Could not create " + table)
+	if not _json(stage.path_join(MANIFEST),meta) or DirAccess.make_dir_absolute(stage.path_join("models")) != OK:
+		_clean(stage)
+		return _fail("Could not create standalone project.")
+	return _finish(stage,dest)
+
+func save_independent(cfg: Dictionary, prior: Dictionary) -> bool:
+	if not is_independent() or Context.read_table("adventure") != prior:
+		return _fail("The project changed. Reload settings before saving.")
+	error = Independent.validate(cfg, Context.read_table("maps"), Context.read_table("species"), Context.read_table("items"))
+	if not error.is_empty():
+		return false
+	var dest := Context.table_path("adventure")
+	var temp := dest + ".tmp-" + Crypto.new().generate_random_bytes(12).hex_encode()
+	if not _json(temp,cfg) or DirAccess.rename_absolute(temp,dest) != OK:
+		DirAccess.remove_absolute(temp)
+		return _fail("Failed to save game settings.")
+	return true
 
 func create_card(dest: String, plan: Dictionary) -> bool:
 	dest = ProjectSettings.globalize_path(dest).simplify_path()
@@ -91,6 +128,13 @@ func validate_active() -> bool:
 				return _fail("Linked project data is unsupported.")
 			error = Maps.validate(Context.root, plan.source_sha256)
 		return error.is_empty()
+	if is_independent():
+		var root := DirAccess.open(Context.root)
+		if not root or root.is_link("data") or FileAccess.file_exists(Context.root.path_join(Card.TABLE)) or FileAccess.file_exists(Context.root.path_join(Maps.DELTA)):
+			return _fail("Standalone projects cannot contain cartridge data.")
+		for key in TABLES:
+			if root.is_link("data/%s.json" % key):
+				return _fail("Linked data tables are unsupported.")
 	for table in TABLES:
 		var source := FileAccess.get_file_as_string(Context.table_path(table))
 		var data = JSON.parse_string(source)
@@ -113,6 +157,9 @@ func validate_active() -> bool:
 	if not issue.is_empty():
 		return _fail(issue)
 	var cfg := Context.read_table("adventure")
+	if is_independent():
+		error = Independent.validate(cfg,doc.maps,Context.read_table("species"),Context.read_table("items"))
+		return error.is_empty()
 	if not Records._label(cfg.get("title")) or not doc.maps.has(cfg.get("home")):
 		return _fail("Adventure needs a title and an existing home map.")
 	if not cfg.get("players") is Dictionary or cfg.players.size() < 2 or cfg.players.size() > 3 or not cfg.players.values().all(Records._label):
@@ -229,10 +276,16 @@ static func _kit_valid(name: String, data: PackedByteArray) -> bool:
 	hash.start(HashingContext.HASH_SHA256)
 	hash.update(data.slice(0, data.size() - 32))
 	var digest := hash.finish()
-	return digest == data.slice(data.size() - 32) and name == "layouts/blender-" + digest.hex_encode() + ".mtetiles"
+	if digest != data.slice(data.size() - 32):
+		return false
+	if name.begins_with("models/"):
+		hash.start(HashingContext.HASH_SHA256)
+		hash.update(data)
+		return name == "models/" + hash.finish().hex_encode() + ".mtetiles"
+	return name == "layouts/blender-" + digest.hex_encode() + ".mtetiles"
 
 static func allowed(path: String) -> bool:
-	if path in [MANIFEST, Card.TABLE, Maps.DELTA] or _layout(path) or Sequence.valid_path(path, true):
+	if path in [MANIFEST, Card.TABLE, Maps.DELTA] or _layout(path) or Sequence.valid_path(path, true) or Independent.media_path(path):
 		return true
 	for table in TABLES:
 		if path == "data/%s.json" % table:
@@ -289,11 +342,15 @@ func pack(path: String) -> bool:
 		for table in TABLES:
 			files.append("data/%s.json" % table)
 		var cfg := Context.read_table("adventure")
-		if cfg.has("opening"):
+		if is_independent():
+			for ref in cfg.standalone.assets.values():
+				if not files.has(ref.file):
+					files.append(ref.file)
+		elif cfg.has("opening"):
 			files.append_array(Sequence.assets(cfg.opening))
 		if files.size() > MAX_FILES:
 			return _fail("Too many project assets.")
-		if not _collect_models(Context.root, "models", files):
+		if not is_independent() and not _collect_models(Context.root, "models", files):
 			return false
 	var temp := path + ".tmp-" + str(OS.get_process_id())
 	var zip := ZIPPacker.new()
@@ -400,6 +457,9 @@ func restore(path: String, dest: String) -> bool:
 			_clean(stage)
 			return _fail("Checkpoint extraction failed: " + name)
 	zip.close()
+	if seen.has(Card.TABLE) != (_manifest(stage).get("target") == Card.TARGET):
+		_clean(stage)
+		return _fail("Checkpoint project type does not match its data.")
 	if not seen.has(Card.TABLE) and not DirAccess.dir_exists_absolute(stage.path_join("models")):
 		DirAccess.make_dir_absolute(stage.path_join("models"))
 	return _finish(stage, dest)

@@ -2,7 +2,10 @@ extends VBoxContainer
 ## Runtime (not EditorPlugin) version of the data entry workflow.
 const Context = preload("context.gd")
 const Records = preload("res://addons/field_guide/records.gd")
+const Fields = preload("record_fields.gd")
 const TABLES := ["species", "moves", "trainers", "items"]
+var fields: Fields
+var switch_view: Button
 var table := OptionButton.new()
 var entry := OptionButton.new()
 var copy_id := LineEdit.new()
@@ -30,6 +33,19 @@ func _ready() -> void:
 	var revert := Button.new()
 	revert.text = "Revert"
 	bar.add_child(revert)
+	if not Context.root.is_empty() and Context.read_table("adventure").has("standalone"):
+		fields = Fields.new()
+		fields.size_flags_vertical = SIZE_EXPAND_FILL
+		add_child(fields)
+		fields.changed.connect(func(content):
+			code.text = content
+			_refresh()
+		)
+		switch_view = Button.new()
+		switch_view.text = "Advanced JSON"
+		switch_view.pressed.connect(_switch_view)
+		bar.add_child(switch_view)
+		code.hide()
 	code.size_flags_vertical = SIZE_EXPAND_FILL
 	code.gutters_draw_line_numbers = true
 	code.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
@@ -43,6 +59,27 @@ func _ready() -> void:
 	revert.pressed.connect(func(): _load_table(_id()))
 	code.text_changed.connect(_refresh)
 	_load_table()
+
+func _switch_view() -> void:
+	if fields.visible:
+		fields.hide()
+		code.show()
+		switch_view.text = "Form fields"
+		return
+	var parser := JSON.new()
+	if parser.parse(code.text) != OK or not parser.data is Dictionary or Records.index('{"row":'+code.text+'}').size() != 1:
+		message.text = "Correct the JSON and any repeated keys first."
+		return
+	var id: String = TABLES[table.selected]
+	var issue := Records.validate(id,parser.data)
+	if not issue.is_empty():
+		message.text = issue
+		return
+	fields.edit(id,parser.data)
+	fields.show()
+	code.hide()
+	switch_view.text = "Advanced JSON"
+	_refresh()
 
 func dirty() -> bool:
 	return adding or code.text != original
@@ -69,6 +106,8 @@ func _select() -> void:
 	updating = true
 	code.text = original
 	code.clear_undo_history()
+	if fields and fields.visible:
+		fields.edit(TABLES[table.selected],JSON.parse_string(original))
 	updating = false
 	_refresh()
 

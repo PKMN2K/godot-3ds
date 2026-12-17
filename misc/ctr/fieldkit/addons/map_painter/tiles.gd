@@ -429,6 +429,7 @@ const SYMBOLS := {
 }
 
 static var _cache := {}
+static var overrides := {}
 
 
 static func paint(canvas: CanvasItem, code: String, rect: Rect2, seed_value: int = 0) -> void:
@@ -437,6 +438,9 @@ static func paint(canvas: CanvasItem, code: String, rect: Rect2, seed_value: int
 		return
 	if canvas.texture_filter == CanvasItem.TEXTURE_FILTER_PARENT_NODE:
 		canvas.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	if overrides.has(code):
+		canvas.draw_texture_rect(overrides[code],rect,false)
+		return
 	var variant := 0
 	if code in GROUND:
 		variant = posmod(hash(seed_value), 8)

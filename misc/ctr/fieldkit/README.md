@@ -2,7 +2,11 @@
 
 MTE-OR produces a dual-screen Nintendo 3DS game. Windows hosts the editor. Start it with `Open-MTE-OR.cmd`, or press F5 in the Godot project. The desktop game export presets and embedded gameplay sessions have been retired.
 
-## Build and playtest
+## Build a standalone game
+
+Choose **New standalone** to work without a ROM. Open **Game, assets & CIA** for the launch identity, starting settings and artwork. Edit **Database** and **Maps & events**, then choose **Build .cia…**. Install the result in Azahar. See [the standalone guide](mte/README.md#build-a-standalone-game) for the native toolchain, game controls and limitations.
+
+## Build and playtest from a 3DS source
 
 1. Choose **New from 3DS** with an original unencrypted Omega Ruby Rev 2 image, or open a [3DS source project](mte/README.md#build-a-3ds-source-project).
 2. Choose **Maps & events** to edit maps and place events. [Design map](../mapwork/README.md) imports .blend and .obj brushes. Save the layout, compile it to the zone, save the map and close MapWorkshop to sync.

@@ -1,0 +1,163 @@
+extends ScrollContainer
+## Form changes update the database editor's pending record. Its existing
+## validator and conflict checks still handle saves.
+const Context = preload("context.gd")
+const Records = preload("res://addons/field_guide/records.gd")
+signal changed(content: String)
+var row := {}
+var table := ""
+var grid := GridContainer.new()
+var inputs := {}
+
+func _ready() -> void:
+	add_child(grid)
+	grid.columns = 2
+	grid.size_flags_horizontal = SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation",18)
+	grid.add_theme_constant_override("v_separation",8)
+
+func _changed() -> void:
+	changed.emit(JSON.stringify(row,"  ",false))
+
+func _add(caption: String, control: Control) -> void:
+	var label := Label.new()
+	label.text = caption
+	label.custom_minimum_size.x = 172
+	grid.add_child(label)
+	control.size_flags_horizontal = SIZE_EXPAND_FILL
+	grid.add_child(control)
+	inputs[caption] = control
+
+func _text(caption: String, key: String) -> void:
+	var input := LineEdit.new()
+	input.text = row[key]
+	input.text_changed.connect(func(value):
+		row[key] = value
+		_changed()
+	)
+	_add(caption,input)
+
+func _number(target, key, low: int, high: int) -> SpinBox:
+	var input := SpinBox.new()
+	input.min_value = low
+	input.max_value = high
+	input.value = target[key]
+	input.update_on_text_changed = true
+	input.value_changed.connect(func(value):
+		target[key] = int(value)
+		_changed()
+	)
+	return input
+
+func _pick(options: Dictionary, current: String, update: Callable) -> OptionButton:
+	var input := OptionButton.new()
+	input.fit_to_longest_item = false
+	input.size_flags_horizontal = SIZE_EXPAND_FILL
+	for key in options:
+		input.add_item(options[key])
+		input.set_item_metadata(input.item_count-1,key)
+		if key == current:
+			input.select(input.item_count-1)
+	input.item_selected.connect(func(i):
+		update.call(input.get_item_metadata(i))
+		_changed()
+	)
+	return input
+
+func _enum(caption: String, key: String, values: Array) -> void:
+	var choices := {}
+	for value in values:
+		choices[value] = value.capitalize()
+	_add(caption,_pick(choices,row[key],func(value): row[key] = value))
+
+func _types() -> void:
+	var single := {}
+	for type in Records.TYPES:
+		single[type] = type.capitalize()
+	_add("Primary type",_pick(single,row.types[0],func(value): row.types[0] = value))
+	var extra := {"":"None"}
+	extra.merge(single)
+	_add("Secondary type",_pick(extra,row.types[1] if row.types.size()>1 else "",func(value):
+		row.types.resize(1)
+		if value:
+			row.types.append(value)
+	))
+
+func _list(party: bool) -> void:
+	var choices := {}
+	var records := Context.read_table("species" if party else "moves")
+	for key in records:
+		choices[key] = records[key].name+"  /  "+key
+	if party:
+		choices["counter"] = "Next species after starter"
+	var rows: Array = row.party if party else row.learn
+	for i in rows.size():
+		var line := HBoxContainer.new()
+		var member = rows[i]
+		var key = "id" if party else 1
+		line.add_child(_pick(choices,member[key],func(value): member[key] = value))
+		var level := Label.new()
+		level.text = " Level "
+		line.add_child(level)
+		line.add_child(_number(member,"level" if party else 0,1,100))
+		var remove := Button.new()
+		remove.text = "Remove"
+		remove.disabled = rows.size() <= 1
+		line.add_child(remove)
+		remove.pressed.connect(_remove.bind(rows,i))
+		_add(("Party member " if party else "Move ")+str(i+1),line)
+	var add := Button.new()
+	add.text = "Add party member" if party else "Add learned move"
+	add.disabled = rows.size() >= (6 if party else 64)
+	add.pressed.connect(_append.bind(rows,party,records.keys()[0]))
+	_add("Team" if party else "Level-up moves",add)
+
+func _remove(rows: Array, i: int) -> void:
+	rows.remove_at(i)
+	_changed()
+	_draw_fields.call_deferred()
+
+func _append(rows: Array, party: bool, first: String) -> void:
+	if party:
+		rows.append({"id":first,"level":5})
+	else:
+		rows.append([rows.back()[0],first])
+	_changed()
+	_draw_fields.call_deferred()
+
+func edit(id: String, record: Dictionary) -> void:
+	table = id
+	row = record
+	scroll_vertical = 0
+	_draw_fields()
+
+func _draw_fields() -> void:
+	for child in grid.get_children():
+		child.free()
+	inputs.clear()
+	_text("Name","name")
+	match table:
+		"species":
+			_types()
+			_text("Ability","ability")
+			var names := {"hp":"HP","atk":"Attack","def":"Defense","spa":"Special attack","spd":"Special defense","spe":"Speed"}
+			for key in names:
+				_add(names[key],_number(row.base,key,1,255))
+			_add("Catch rate",_number(row,"catch_rate",1,255))
+			_add("Experience yield",_number(row,"yield",1,9999))
+			_list(false)
+		"moves":
+			_enum("Type","type",Records.TYPES)
+			_enum("Category","category",["physical","special","status"])
+			_add("Power",_number(row,"power",0,999))
+			_add("Accuracy",_number(row,"accuracy",1,100))
+			_add("PP",_number(row,"pp",1,100))
+		"trainers":
+			_add("Reward",_number(row,"reward",0,999999))
+			_text("Before battle","before")
+			_text("After battle","after")
+			_list(true)
+		"items":
+			_text("Description","description")
+			_enum("Effect","effect",["heal","catch","hold"])
+			_add("Price",_number(row,"price",0,999999))

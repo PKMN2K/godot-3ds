@@ -11,7 +11,35 @@ godot --path misc/ctr/fieldkit res://mte/studio.tscn
 
 On Windows, after putting the fork's executable next to the Fieldkit folder, run `Open-MTE-OR.cmd`. The previous launcher forwards existing shortcuts to the new one.
 
-Windows hosts Studio and MapWorkshop. The game target is a dual-screen Nintendo 3DS image. Use **Build .3ds** for a playtest. In Azahar select a layout that displays both screens and keep test saves in a separate profile. A map model preview is an authoring aid. Verify movement, events and touch input in the rebuilt game.
+Windows hosts Studio and MapWorkshop. The game target is a dual-screen Nintendo 3DS image. Use **Build .cia…** for a standalone project and **Build .3ds** for a cartridge project. In Azahar select a layout that displays both screens and keep test saves in a separate profile. A map model preview is an authoring aid. Verify movement, events and touch input in the rebuilt game.
+
+## Build a standalone game
+
+1. Start Studio, choose **New standalone**, then enter a name inside an existing parent folder. Studio creates a folder with project.mteproj, a blank map, a player and editable starter records. No cartridge data is required.
+2. In **Game, assets & CIA**, set the title, publisher, player, partner, starting map, money and inventory. Assign the launcher icon and an optional title background. **Save settings** before changing pages.
+3. In **Database**, select a species, move, trainer or item. Edit the form or use **Duplicate** to make a new record with a unique ID. **Advanced JSON** exposes the entire record. Save the record before switching. After creating a new species, return to the artwork page to assign its graphic.
+4. In **Maps & events**, use **+ New** for more maps. Set a wild encounter table before painting tall grass. Paint terrain, collision and detail, and place the spawn and events on the Events tab. Choose **Check map** and **Save maps**. Return to the game page to choose which map to start on.
+5. Choose **Build .cia…** and pick a new filename. Studio compiles the tables and artwork and packages the ARM game with your title, icon, publisher, product code and title ID. Install the CIA in an isolated Azahar profile. Open it in a dual-screen layout.
+6. **Save checkpoint** includes the six tables, identity, assigned images and models, and referenced converted libraries. Save your original Blender and OBJ sources separately. **Restore checkpoint** creates an editable copy with the same identity. Rebuilding a project preserves its identity. Use **Change installation ID…** before installing a separate fork alongside it.
+
+### Art and terrain
+
+Select the destination in **Assign to**, then choose **Import artwork…**. Launcher and title images accept PNG, JPEG and WebP. Use a square launcher icon and a 400 × 240 background. Player, NPC, species and terrain slots also accept embedded GLB 2.0 files and converted objects. Keep input files under 16 MiB and images at most 4096 pixels per side. GLB imports use the static pose with 1–16 triangle surfaces, base colors and embedded textures, UVs in the unit square, and up to 8,192 triangles.
+
+To use a scene, choose a named .blend or .obj with its materials, then select your trusted Blender executable when prompted. You can also open a .mtetiles file directly. **Tile libraries** lists the converted objects. Select the object and choose **Assign selected object**. Repeat for each brush or character using the same library. The painter uses a shared project palette of six ground and five detail slots. A slot retains its collision and encounter behavior when its appearance changes. Ground is baked to tiles and the other meshes render from triangles at a fixed camera angle. Objects occupy one grid cell. Add extra collision tiles for larger footprints.
+
+### Controls and limits
+
+- Use A to start, interact and advance dialog. Use the Circle Pad or D-pad to move. Step on an exit to travel between maps. L opens partner details and R opens the bag. X saves and Y loads. The lower screen has touch shortcuts.
+- In battle, select a move with left or right or tap the move. Use A to attack, X to attempt a wild capture, Y to use a healing item and B to leave a wild battle. A storage terminal selects an acquired partner.
+- The first runtime supports basic physical and special damage, accuracy, levels, rewards, healing, capture, shops, storage, NPCs, trainers and map exits. It has one active partner. Advanced effects, type matchups, held item effects, PP consumption, evolution, custom scripts, imported animation and audio are outside this version. The in-game font is designed for English.
+- Limits include 64 maps of up to 256 × 256 cells, 256 events and 128 encounter entries per map, 512 species, 1,024 moves, 128 items, 512 trainers, 255 native graphics and 12 MiB of compiled data.
+- Every new project generates a five-digit ID between E0000 and EFFFF. Check the displayed title ID before installing, since independently generated IDs can collide. Save files on the emulated SD card use the installation and project identifiers. Keep table and event order stable for compatible updates. The CIA uses a test signature. Hardware installation is unverified.
+
+For a source build compile misc/ctr/standalone with GNU Make. Put the resulting mte.elf and makerom together in a trusted directory and set MTE_CTR_HOME to its absolute path. The packaged editor already includes these tools. From the Fieldkit folder, the equivalent command-line operations are
+
+    godot --headless --script res://mte/ctr_cli.gd -- new /games/cove "Lantern Cove"
+    godot --headless --script res://mte/ctr_cli.gd -- cia /games/cove/project.mteproj /games/cove.cia
 
 ## Build a 3DS source project
 

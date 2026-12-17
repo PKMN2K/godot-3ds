@@ -1,0 +1,130 @@
+extends RefCounted
+## Identity and project data for native games with no cartridge dependency.
+const Context = preload("context.gd")
+const Sequence = preload("res://opening/sequence.gd")
+const TARGET := "standalone-3ds"
+const TERRAIN := "gpscwbtrfxh"
+const TILE_NAMES := ["Lawn", "Path", "Sand", "Stone", "Water", "Bridge", "Tree", "Rock", "Fence", "Flowers", "Tall grass"]
+const ACTORS := ["guide", "trainer", "rival", "nurse", "shop", "hero"]
+const MAX_ART := 16 * 1024 * 1024
+
+static func new_id() -> String:
+	return "E" + Crypto.new().generate_random_bytes(2).hex_encode().to_upper()
+
+static func product(uid: String) -> String:
+	var letters := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	var value := uid.right(4).hex_to_int()
+	var name := ""
+	for i in 3:
+		name = letters[value % 26] + name
+		value /= 26
+	return "CTR-P-" + "WXYZ"[value % 4] + name
+
+static func title_id(uid: String) -> String:
+	return "000400000" + uid + "00"
+
+static func template(title: String) -> Dictionary:
+	# A blank canvas, with enough editable records to boot and try every tool.
+	var first := {"name":"Dewling", "types":["water"], "ability":"Ripple",
+		"base":{"hp":48,"atk":52,"def":44,"spa":60,"spd":45,"spe":54},
+		"catch_rate":140,"yield":52,"learn":[[1,"nudge"],[3,"splash"]]}
+	var second := first.duplicate(true)
+	second.name = "Mosskit"
+	second.types = ["grass"]
+	second.ability = "Canopy"
+	second.base.def = 61
+	var adventure := {"title":title,"home":"start","players":{"hero":"Alex"},
+		"starters":["dew"],"counters":{"dew":"moss"},"inventory":{"tonic":3,"prism":4},
+		"funds":500,"intro":"","standalone":{"uid":new_id(),"publisher":"Independent","assets":{}}}
+	return {
+		"adventure":adventure,
+		"maps":{"start":{"name":"First clearing","bounds":[0,0,24,18],"spawn":[12.5,9.5],"events":[],"encounters":[]}},
+		"moves":{"nudge":{"name":"Nudge","type":"normal","category":"physical","power":40,"accuracy":100,"pp":30},
+			"splash":{"name":"Ripple","type":"water","category":"special","power":55,"accuracy":95,"pp":20}},
+		"species":{"dew":first,"moss":second},
+		"items":{"tonic":{"name":"Tonic","effect":"heal","description":"Restores 20 HP.","price":80},
+			"prism":{"name":"Prism","effect":"catch","description":"Catch a wild creature.","price":100}},
+		"trainers":{"scout":{"name":"Scout","reward":100,"before":"Ready to practice?","after":"Good match!",
+			"party":[{"id":"moss","level":3}]}}
+	}
+
+static func slots(species: Dictionary) -> Dictionary:
+	var result := {"icon":"Launcher icon","cover":"Title background","hero":"Player"}
+	for i in TERRAIN.length():
+		result["tile:" + TERRAIN[i]] = "Brush  /  " + TILE_NAMES[i]
+	for actor in ACTORS:
+		result["actor:" + actor] = "NPC  /  " + actor.capitalize()
+	for key in species:
+		result["species:" + key] = "Partner  /  " + species[key].name
+	return result
+
+static func media_path(path: String) -> bool:
+	if Sequence.valid_path(path):
+		return true
+	var key := path.get_file().get_basename()
+	return path == "models/" + path.get_file() and path.get_extension() in ["glb","mtetiles"] and key.length() == 64 and key == key.to_lower() and key.is_valid_hex_number(false)
+
+static func label(text, limit: int) -> bool:
+	return text is String and not text.strip_edges().is_empty() and text.to_utf16_buffer().size() <= 2 * limit and not text.contains("\n") and not text.contains("\r")
+
+static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, items: Dictionary) -> String:
+	var data = cfg.get("standalone")
+	if not data is Dictionary or not data.get("uid") is String or not data.get("assets") is Dictionary:
+		return "Missing standalone game settings."
+	var uid: String = data.uid
+	if uid.length() != 5 or not uid.begins_with("E") or uid != uid.to_upper() or not uid.is_valid_hex_number(false):
+		return "Use a five-digit hexadecimal ID between E0000 and EFFFF."
+	if not label(cfg.get("title"), 63) or not label(data.get("publisher"), 63) or not maps.has(cfg.get("home")):
+		return "Choose a starting map and give the game a title and publisher (1–63 characters)."
+	if not cfg.get("players") is Dictionary or not label(cfg.players.get("hero"), 24) or not cfg.get("intro") is String or cfg.intro.length() > 500:
+		return "Enter a player name and up to 500 characters for the introduction."
+	if not cfg.get("starters") is Array or cfg.starters.size() != 1 or not species.has(cfg.starters[0]):
+		return "Choose an existing starting partner."
+	if not cfg.get("inventory") is Dictionary or not is_integer(cfg.get("funds"), 9999999):
+		return "Check starting inventory and funds."
+	for key in cfg.inventory:
+		if not items.has(key) or not is_integer(cfg.inventory[key], 9999):
+			return "Check the starting count for " + key
+	var choices := slots(species)
+	var dir := DirAccess.open(Context.root)
+	if not dir or dir.is_link("models") or dir.is_link("opening") or dir.is_link("data"):
+		return "Keep the data and assets inside the project."
+	var verified := {}
+	for slot in data.assets:
+		var ref = data.assets[slot]
+		if not choices.has(slot) or not ref is Dictionary or not ref.get("file") is String or not media_path(ref.file) or not is_integer(ref.get("brush",0), 127):
+			return "Invalid artwork for " + str(slot)
+		var rel: String = ref.file
+		if slot in ["icon","cover"] and not Sequence.valid_path(rel):
+			return "Use a PNG, JPG or WebP for the title screen and launcher."
+		if verified.has(rel):
+			continue
+		var file := FileAccess.open(Context.root.path_join(rel), FileAccess.READ)
+		if dir.is_link(rel) or not file or file.get_length() > MAX_ART or FileAccess.get_sha256(Context.root.path_join(rel)) != rel.get_file().get_basename():
+			return "Missing, linked, changed or oversized asset for " + slot
+		verified[rel] = true
+	return ""
+
+static func is_integer(v, limit: int) -> bool:
+	return (v is int or v is float) and is_finite(v) and floor(v) == v and v >= 0 and v <= limit
+
+static func add_asset(path: String) -> Dictionary:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if not file or not file.get_length() or file.get_length() > MAX_ART:
+		return {"error":"Select a readable asset up to 16 MiB."}
+	var ext := path.get_extension().to_lower()
+	if ext in Sequence.IMAGES:
+		return Sequence.import_asset(path,false)
+	if ext not in ["glb","mtetiles"]:
+		return {"error":"Select a supported asset."}
+	var root := DirAccess.open(Context.root)
+	var digest := FileAccess.get_sha256(path)
+	var rel := "models/" + digest + "." + ext
+	var dest := Context.root.path_join(rel)
+	if not root or root.is_link("models") or root.is_link(rel) or not media_path(rel):
+		return {"error":"Invalid asset location."}
+	if not FileAccess.file_exists(dest) and DirAccess.copy_absolute(ProjectSettings.globalize_path(path),dest) != OK:
+		return {"error":"Could not copy asset."}
+	if FileAccess.get_sha256(dest) != digest:
+		return {"error":"The asset copy failed its checksum."}
+	return {"path":rel}

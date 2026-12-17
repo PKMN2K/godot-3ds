@@ -1,10 +1,11 @@
 extends Control
-## Desktop authoring only. The game is built from a 3DS source project.
+## Desktop authoring only. Games run on the Nintendo 3DS target.
 const Context = preload("context.gd")
 const Store = preload("project_store.gd")
 const Painter = preload("res://addons/map_painter/painter.gd")
 const OpeningEditor = preload("opening_editor.gd")
 const Database = preload("database.gd")
+const IndependentEditor = preload("independent_editor.gd")
 const CardEditor = preload("ctr_editor.gd")
 var store := Store.new()
 var status := Label.new()
@@ -17,6 +18,8 @@ var action := ""
 var restore_path := ""
 var card_path := ""
 var zip_path := ""
+var standalone: Button
+var openings: Array[Button] = []
 var import_model: Button
 var active_page := ""
 var workspace_buttons: Array[Button] = []
@@ -42,6 +45,7 @@ func _ready() -> void:
 	header.add_child(location)
 	var projects := HFlowContainer.new()
 	header.add_child(projects)
+	_button(projects, "New standalone", func(): _choose("standalone"))
 	_button(projects, "New from 3DS", func(): _choose("source"))
 	_button(projects, "Open project", func(): _choose("open"))
 	_button(projects, "Restore checkpoint", func(): _choose("restore"))
@@ -49,10 +53,12 @@ func _ready() -> void:
 	import_model = _button(projects, "Import GLB", func(): _choose("model"))
 	workspace_buttons.append(import_model)
 	header.add_child(nav)
+	standalone = _button(nav, "Game, assets & CIA", func(): _show_page("standalone"))
 	workspace_buttons.append(_button(nav, "Maps & events", func(): _show_page("maps")))
 	workspace_buttons.append(_button(nav, "Database", func(): _show_page("database")))
-	workspace_buttons.append(_button(nav, "Opening & title", func(): _opening(0)))
-	workspace_buttons.append(_button(nav, "Professor intro", func(): _opening(2)))
+	openings.append(_button(nav, "Opening & title", func(): _opening(0)))
+	openings.append(_button(nav, "Professor intro", func(): _opening(2)))
+	workspace_buttons.append_array(openings)
 	workspace_buttons.append(_button(nav, "Validate project", _validate))
 	body.size_flags_vertical = SIZE_EXPAND_FILL
 	shell.add_child(body)
@@ -81,7 +87,7 @@ func _home() -> void:
 	welcome.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(welcome)
 	var hint := Label.new()
-	hint.text = "Choose New from 3DS to start from your original Omega Ruby Rev 2 image, or open a project or checkpoint.\n\nUse Build .3ds, then open the new image in Azahar with both screens visible. Use a separate test profile to protect existing saves."
+	hint.text = "New standalone   •   Start with a blank map and editable records. Add your own artwork and build an independent .cia. No game file required.\n\nNew from 3DS   •   Import your Omega Ruby Rev 2 image to edit the original game. Use a separate test profile to protect existing saves.\n\nOpen project or restore a checkpoint to continue your work. Test both screens in Azahar."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(hint)
 
@@ -101,6 +107,9 @@ func _opening(section: int) -> void:
 		workspace._switch(section)
 
 func _can_leave() -> bool:
+	if active_page == "standalone" and workspace.dirty():
+		status.text = "Save or reload game settings first."
+		return false
 	if active_page == "card" and (workspace.busy() or workspace.dirty()):
 		status.text = "Wait for the 3DS operation to finish." if workspace.busy() else "Save or revert 3DS settings first."
 		return false
@@ -117,7 +126,10 @@ func _can_leave() -> bool:
 
 func _refresh() -> void:
 	nav.visible = not Context.root.is_empty() and not store.is_card()
-	import_model.visible = nav.visible
+	standalone.visible = nav.visible and store.is_independent()
+	import_model.visible = nav.visible and not standalone.visible
+	for button in openings:
+		button.visible = import_model.visible
 	for button in workspace_buttons:
 		button.disabled = Context.root.is_empty()
 	location.text = "No project open" if Context.root.is_empty() else Context.root.path_join(Store.MANIFEST)
@@ -139,7 +151,7 @@ func _choose(kind: String) -> void:
 			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 			dialog.add_filter("*.3ds", "3DS game")
 			dialog.current_file = "Original.3ds"
-		"destination", "card_folder":
+		"destination", "card_folder", "standalone":
 			dialog.title = "Choose a new project folder name (in an existing parent folder)"
 			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 			dialog.add_filter("*.mteproj", "Project name")
@@ -179,6 +191,9 @@ func _selected(path: String) -> void:
 			card_path = path
 			_choose.call_deferred("card_folder")
 			return
+		"standalone":
+			var dest := path.get_base_dir().path_join(path.get_file().get_basename())
+			ok = store.create_independent(dest,dest.get_file())
 		"card_folder":
 			var dest := path.get_base_dir().path_join(path.get_file().get_basename())
 			_show_page("card", true)
@@ -209,8 +224,8 @@ func _selected(path: String) -> void:
 		status.text = store.error
 		return
 	_refresh()
-	_show_page("card" if store.is_card() else "maps", true)
-	if not store.is_card():
+	_show_page("card" if store.is_card() else ("standalone" if store.is_independent() else "maps"), true)
+	if not store.is_card() and not store.is_independent():
 		status.text = "Legacy Fieldkit project open for editing. Game builds require a 3DS source project."
 
 func _import_failed(message: String) -> void:
@@ -219,7 +234,7 @@ func _import_failed(message: String) -> void:
 		active_page = ""
 		_home()
 	else:
-		_show_page("card" if store.is_card() else "maps", true)
+		_show_page("card" if store.is_card() else ("standalone" if store.is_independent() else "maps"), true)
 	status.text = message
 
 func _validate() -> void:
@@ -230,12 +245,14 @@ func _validate() -> void:
 func _show_page(page: String, force := false) -> void:
 	if not force and (page == active_page or not _can_leave()):
 		return
-	if page not in ["card", "opening", "maps", "database"]:
+	if page not in ["standalone", "card", "opening", "maps", "database"]:
 		return
 	_clear()
 	active_page = page
 	status.text = ""
 	match page:
+		"standalone":
+			workspace = IndependentEditor.new()
 		"card":
 			workspace = CardEditor.new()
 			workspace.project_created.connect(_refresh)
