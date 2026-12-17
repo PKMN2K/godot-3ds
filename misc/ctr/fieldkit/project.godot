@@ -2,7 +2,13 @@
 config_version=5
 
 [application]
-config/name="Bellshore Fieldkit"
+config/name="Monster Tamer Essentials OR"
+config/name.bellshore_demo="Bellshore Fieldkit"
+; Preserve the user:// directory used by existing playtests, saves and map drafts.
+config/use_custom_user_dir=true
+config/custom_user_dir_name="godot/app_userdata/Bellshore Fieldkit"
+config/custom_user_dir_name.windows="Godot/app_userdata/Bellshore Fieldkit"
+config/custom_user_dir_name.macos="Godot/app_userdata/Bellshore Fieldkit"
 run/main_scene="res://mte/studio.tscn"
 run/main_scene.bellshore_demo="res://dual_screen/dual.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")

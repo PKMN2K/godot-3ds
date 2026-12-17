@@ -4,9 +4,11 @@ Build small 3D homebrew games for Nintendo 3DS in Godot 4.4.1. **Project → Exp
 
 [Get started](misc/ctr/START-HERE.txt) · [Build and test](misc/ctr/README.md) · [Supported GDScript](misc/ctr/Native-Scripting.md) · [Animate a character](misc/ctr/Animation.md) · [Sample game](misc/ctr/sample)
 
-### Single-screen RPG starter
+### Monster Tamer Essentials OR (MTE-OR)
 
-[Open Bellshore Fieldkit](misc/ctr/fieldkit/README.md) for a desktop Godot project with a walkable 3D world, editable encounters, party management, turn-based battles and a Field Guide editor. It uses the regular Godot runtime. The experimental Nintendo 3DS exporter does not support this project. Sunstone Cay remains the handheld export example.
+[Open the Omega Ruby edition](misc/ctr/fieldkit/mte/README.md) to create an editable project from a local Omega Ruby Rev 2 image, change its English launcher label or species data, and rebuild a full `.3ds` with the original executable. Windows users can start the editor with `misc/ctr/fieldkit/Open-MTE-OR.cmd`.
+
+[The Bellshore Fieldkit demo](misc/ctr/fieldkit/README.md) includes a dual-screen playtest, map painter and database editor. Sunstone Cay remains the native 3DS export example.
 
 ---
 

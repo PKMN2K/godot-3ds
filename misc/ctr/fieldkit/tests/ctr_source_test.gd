@@ -56,7 +56,7 @@ func _run() -> void:
 	Context.root = ""
 	Context.project_id = ""
 	store._clean(base)
-	print("MTE 3DS source test ", "PASS" if failures == 0 else str(failures) + " errors")
+	print("MTE-OR 3DS source test ", "PASS" if failures == 0 else str(failures) + " errors")
 	quit(0 if failures == 0 else 1)
 
 func _real(path: String, dir: String) -> void:

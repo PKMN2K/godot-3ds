@@ -163,7 +163,7 @@ func _select(build: bool) -> void:
 	dialog.add_filter("*.3ds", "Nintendo 3DS card")
 	dialog.title = "Build to a new .3ds file" if build else "Choose the original 2 GiB Rev 2 .3ds file"
 	dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE if build else FileDialog.FILE_MODE_OPEN_FILE
-	dialog.current_file = "MTE-Test.3ds" if build else ""
+	dialog.current_file = Context.EDITION + ".3ds" if build else ""
 	dialog.popup_centered_ratio(0.8)
 
 func _chosen(path: String) -> void:

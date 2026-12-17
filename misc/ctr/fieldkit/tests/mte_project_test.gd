@@ -72,6 +72,9 @@ func _run() -> void:
 	# Exercise actual studio page creation including the existing painter.
 	var studio = Studio.instantiate()
 	root.add_child(studio)
+	check(ProjectSettings.get_setting("application/config/name") == "Monster Tamer Essentials OR", "Editor name")
+	check(Context.EDITION == "MTE-OR", "Omega Ruby edition")
+	check(OS.get_user_data_dir().get_file() == "Bellshore Fieldkit", "Legacy playtest data directory")
 	studio._show_page("maps")
 	await process_frame
 	check(studio.workspace.doc.maps.bellshore.name == "Harbor Test", "Standalone painter uses restored data")
@@ -102,5 +105,5 @@ func _finish() -> void:
 	Context.root = ""
 	Context.project_id = ""
 	store._clean(base)
-	print("MTE project test: ", "PASS" if failures == 0 else str(failures) + " errors")
+	print("MTE-OR project test: ", "PASS" if failures == 0 else str(failures) + " errors")
 	quit(0 if failures == 0 else 1)

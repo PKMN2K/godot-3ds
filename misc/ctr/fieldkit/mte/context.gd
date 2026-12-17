@@ -1,6 +1,8 @@
 @tool
 extends RefCounted
 ## Session routing only. The legacy Fieldkit demo still works when no project is open.
+const EDITION := "MTE-OR"
+
 static var root := ""
 static var project_id := ""
 

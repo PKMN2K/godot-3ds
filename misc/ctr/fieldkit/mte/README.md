@@ -1,14 +1,17 @@
-# Monster Tamer Essentials — creator milestone 0.3
+# Monster Tamer Essentials OR (MTE-OR)
 
-The Fieldkit prototype is now also a standalone Godot application. Open the parent project with Godot 4.4+ (Compatibility renderer), import resources and press F5, or run:
+MTE-OR is the Omega Ruby edition of Monster Tamer Essentials. This is creator milestone 0.3. Existing `.mteproj` projects and `.mtepack` checkpoints open without conversion. The editor keeps the original Bellshore Fieldkit data directory so existing saves and map drafts stay accessible.
+
+Open the parent project in Godot 4.4+ with the Compatibility renderer. Import the resources and press F5. You can also launch MTE-OR from the repository root.
 
 ```sh
 godot --path misc/ctr/fieldkit --editor --import
 godot --path misc/ctr/fieldkit res://mte/studio.tscn
 ```
 
-On Windows, after putting the fork's executable next to the Fieldkit folder, run `Open-Monster-Tamer-Essentials.cmd`.
-To play the unchanged reference adventure directly:
+On Windows, after putting the fork's executable next to the Fieldkit folder, run `Open-MTE-OR.cmd`. The previous launcher forwards existing shortcuts to the new one.
+
+Run this command to play the Bellshore reference adventure directly.
 
 ```sh
 godot --path misc/ctr/fieldkit res://dual_screen/dual.tscn
@@ -29,12 +32,12 @@ These projects contain a `project.mteproj` manifest with target `ctr-source` and
 
 ### Command line
 
-Run from the Fieldkit directory using absolute paths and fresh destinations. The optional fourth import argument sets the English application label.
+Run from the Fieldkit directory using absolute paths and fresh destinations. These examples set the English launcher label to `Pokémon Omega Ruby (MTE-OR)`. Omit the last import argument to preserve the source label.
 
 ```sh
-godot --headless --script res://mte/ctr_cli.gd -- import /games/source.3ds /games/Trial
-godot --headless --script res://mte/ctr_cli.gd -- build /games/Trial/project.mteproj /games/source.3ds /games/Trial.3ds
-godot --headless --script res://mte/ctr_cli.gd -- checkpoint /games/Trial/project.mteproj /games/Trial.mtepack
+godot --headless --script res://mte/ctr_cli.gd -- import /games/source.3ds /games/MTE-OR "Pokémon Omega Ruby (MTE-OR)"
+godot --headless --script res://mte/ctr_cli.gd -- build /games/MTE-OR/project.mteproj /games/source.3ds /games/MTE-OR.3ds
+godot --headless --script res://mte/ctr_cli.gd -- checkpoint /games/MTE-OR/project.mteproj /games/MTE-OR.mtepack
 ```
 
 ## Fieldkit workflow
@@ -84,7 +87,7 @@ A .mtepack is a standard ZIP with the manifest, the six tables, referenced openi
 - Existing Fieldkit gameplay is independent of the commercial game engine, with procedural original demonstration content. It covers a limited singles battle system and short adventure.
 - This milestone connects project persistence, existing paint/event tools, data editing and the desktop dual-screen runtime. The UI is deliberately functional; the shell is separate from the project and runtime classes for later art/theming.
 - Full custom tileset/3D asset placement tools, typed database forms, editable adventure settings, richer events, custom mechanics and mobile layout are future work.
-- The existing native CTR exporter supports only a subset of Godot and the Twin Tides native dual-LCD example does not run Fieldkit GDScript. **The creator does not yet build arbitrary MTE projects to .3ds or .3dsx.** A shared game-data compiler + native runtime adapter is the next major milestone. Neither an Android APK nor a Windows executable has been built or validated in this pass.
+- The existing native CTR exporter supports only a subset of Godot and the Twin Tides native dual-LCD example does not run Fieldkit GDScript. **The creator does not yet build arbitrary MTE-OR projects to .3ds or .3dsx.** A shared game-data compiler + native runtime adapter is the next major milestone. Neither an Android APK nor a Windows executable has been built or validated in this pass.
 - Keep original/authorized assets only in the public repository. User-imported files reside in external workspaces, not the application source tree.
 
 ## Regression test

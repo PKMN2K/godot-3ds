@@ -37,6 +37,7 @@ func _run(args: PackedStringArray) -> String:
 	return "Use absolute paths after -- with import SOURCE.3ds NEW_DIRECTORY [ENGLISH_TITLE] or build project.mteproj SOURCE.3ds NEW_OUTPUT.3ds or checkpoint project.mteproj NEW_FILE.mtepack"
 
 func _initialize() -> void:
+	print(ProjectSettings.get_setting("application/config/name"), " (", Context.EDITION, ")")
 	var error := _run(OS.get_cmdline_user_args())
 	if not error.is_empty():
 		printerr(error)

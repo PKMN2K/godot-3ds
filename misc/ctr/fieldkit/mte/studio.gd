@@ -35,7 +35,7 @@ func _ready() -> void:
 	var header := VBoxContainer.new()
 	margin.add_child(header)
 	var title := Label.new()
-	title.text = "Monster Tamer Essentials"
+	title.text = ProjectSettings.get_setting("application/config/name")
 	title.add_theme_font_size_override("font_size", 24)
 	header.add_child(title)
 	location.text = "No project open"
@@ -83,7 +83,7 @@ func _home() -> void:
 	welcome.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(welcome)
 	var hint := Label.new()
-	hint.text = "New from 3DS opens an uncompressed Omega Ruby Rev 2 image. It preserves the original game and saves your changes in a separate project."
+	hint.text = "%s opens an uncompressed Omega Ruby Rev 2 image with New from 3DS. Your edits stay in a separate project." % Context.EDITION
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(hint)
 
@@ -141,19 +141,19 @@ func _choose(kind: String) -> void:
 			dialog.title = "Choose a new project folder name (in an existing parent folder)"
 			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 			dialog.add_filter("*.mteproj", "Project name")
-			dialog.current_file = "My 3DS Project.mteproj" if kind == "card_folder" else "My Adventure.mteproj"
+			dialog.current_file = Context.EDITION + ".mteproj" if kind == "card_folder" else "My Adventure.mteproj"
 		"open":
 			dialog.title = "Open editable project"
 			dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-			dialog.add_filter("*.mteproj", "MTE project")
+			dialog.add_filter("*.mteproj", Context.EDITION + " project")
 		"restore":
 			dialog.title = "Open checkpoint"
 			dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-			dialog.add_filter("*.mtepack", "MTE checkpoint")
+			dialog.add_filter("*.mtepack", Context.EDITION + " checkpoint")
 		"pack":
 			dialog.title = "Save portable checkpoint (new filename)"
 			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
-			dialog.add_filter("*.mtepack", "MTE checkpoint")
+			dialog.add_filter("*.mtepack", Context.EDITION + " checkpoint")
 			dialog.current_file = Context.root.get_file() + ".mtepack"
 		"model":
 			dialog.title = "Import a self-contained GLB model"
