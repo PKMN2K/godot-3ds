@@ -6,6 +6,10 @@ Press **F6** in the running game or use the layout button to alternate between s
 
 For native 3DS development, the [Twin Tides example](../dual_runtime/README.md) builds an independent application with two LCD framebuffers and stylus input. Its C runtime does not interpret the desktop project's GDScript. The existing Sunstone Cay exporter is also available.
 
+## Edit how a game starts
+
+In Monster Tamer Essentials, open **Opening & title** and choose **Try example** on a fresh project. Use the [opening editor guide](mte/README.md#opening-title-and-professor-tools) to import movies and stills, design a title screen and write the professor's new-game dialogue.
+
 ## Play
 
 Import the `project.godot` in this folder into Godot, let imports finish and run `dual_screen/dual.tscn` (F6 with that scene selected). F5 opens Monster Tamer Essentials. On Windows, you can also copy this folder beside `Godot-CTR.exe` and run `Open-Bellshore.cmd`. Choose a trainer and a partner. Walk up the center path to Sailwind Trail. Weaken and catch a wild partner in tall grass, pass the scout, then head north to the lookout. Talk to your rival after winning for a rematch.
@@ -76,6 +80,7 @@ godot --headless --script res://tests/field_test.gd
 godot --headless --script res://tests/game_test.gd
 godot --headless --script res://tests/dual_screen_test.gd
 godot --headless --script res://tests/mte_project_test.gd
+godot --headless --script res://tests/opening_test.gd
 ```
 
 Windows and Linux presets include the JSON data. The MTE Windows / MTE Linux presets target the standalone creator; the original game presets specify a separate bellshore_demo feature override. Reverify these presets against the matching export templates before release. For a standalone executable, install matching desktop export templates and create the build directory or choose an existing output folder. The editor can play the project without export templates.

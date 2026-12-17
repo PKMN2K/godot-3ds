@@ -1,6 +1,7 @@
 extends RefCounted
 ## Versioned editable workspace plus a portable ZIP checkpoint. No engine code,
 ## ROM image, build artifacts or player saves are part of the format.
+const Sequence = preload("res://opening/sequence.gd")
 const Context = preload("context.gd")
 const Records = preload("res://addons/field_guide/records.gd")
 const Document = preload("res://addons/map_painter/document.gd")
@@ -73,6 +74,10 @@ func validate_active() -> bool:
 	if not cfg.get("starters") is Array or cfg.starters.size() < 2 or cfg.starters.size() > 3 or not cfg.get("counters") is Dictionary:
 		return _fail("Adventure needs two or three starter choices and counters.")
 	var species := Context.read_table("species")
+	if cfg.has("opening"):
+		var issue_opening := Sequence.validate(cfg.opening, species)
+		if issue_opening != "":
+			return _fail(issue_opening)
 	for id in cfg.starters:
 		if not species.has(id) or not species.has(cfg.counters.get(id)):
 			return _fail("Unknown starter or counter.")
@@ -158,7 +163,7 @@ func create(dest: String, title: String) -> bool:
 	return _finish(stage, dest)
 
 static func allowed(path: String) -> bool:
-	if path == MANIFEST:
+	if path == MANIFEST or Sequence.valid_path(path, true):
 		return true
 	for table in TABLES:
 		if path == "data/%s.json" % table:
@@ -197,6 +202,11 @@ func pack(path: String) -> bool:
 	var files: Array[String] = [MANIFEST]
 	for table in TABLES:
 		files.append("data/%s.json" % table)
+	var cfg := Context.read_table("adventure")
+	if cfg.has("opening"):
+		files.append_array(Sequence.assets(cfg.opening))
+	if files.size() > MAX_FILES:
+		return _fail("Too many project assets.")
 	if not _collect_models(Context.root, "models", files):
 		return false
 	var temp := path + ".tmp-" + str(OS.get_process_id())
@@ -269,7 +279,7 @@ func restore(path: String, dest: String) -> bool:
 	var total := 0
 	for name in names:
 		var lower := name.to_lower()
-		if not (allowed(name) or (name.ends_with("/") and (name == "data/" or allowed(name + "model.glb")))) or seen.has(lower):
+		if not (allowed(name) or (name.ends_with("/") and (name in ["data/", "opening/"] or allowed(name + "model.glb")))) or seen.has(lower):
 			zip.close()
 			return _fail("Unsafe, unexpected or duplicate checkpoint path: " + name)
 		seen[lower] = true

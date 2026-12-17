@@ -4,6 +4,7 @@ extends Control
 const Context = preload("context.gd")
 const Store = preload("project_store.gd")
 const Painter = preload("res://addons/map_painter/painter.gd")
+const OpeningEditor = preload("opening_editor.gd")
 const Database = preload("database.gd")
 const Dual = preload("res://dual_screen/dual.tscn")
 var store := Store.new()
@@ -47,6 +48,8 @@ func _ready() -> void:
 	header.add_child(nav)
 	workspace_buttons.append(_button(nav, "Maps & events", func(): _show_page("maps")))
 	workspace_buttons.append(_button(nav, "Database", func(): _show_page("database")))
+	workspace_buttons.append(_button(nav, "Opening & title", func(): _opening(0)))
+	workspace_buttons.append(_button(nav, "Professor intro", func(): _opening(2)))
 	workspace_buttons.append(_button(nav, "Dual-screen playtest", func(): _show_page("play")))
 	workspace_buttons.append(_button(nav, "Validate project", _validate))
 	body.size_flags_vertical = SIZE_EXPAND_FILL
@@ -87,7 +90,18 @@ func _clear() -> void:
 		child.free()
 	active_page = ""
 
+func _opening(section: int) -> void:
+	if active_page == "opening":
+		if not is_instance_valid(workspace.preview):
+			workspace._switch(section)
+	elif _can_leave():
+		_show_page("opening")
+		workspace._switch(section)
+
 func _can_leave() -> bool:
+	if active_page == "opening" and workspace.dirty():
+		status.text = "Stop the preview, then save or revert your opening changes first."
+		return false
 	if active_page == "maps" and (workspace.doc.dirty() or is_instance_valid(workspace.preview)):
 		status.text = "Save or reload maps and finish the map preview first."
 		return false
@@ -176,7 +190,10 @@ func _show_page(page: String, force := false) -> void:
 		return
 	_clear()
 	active_page = page
+	status.text = ""
 	match page:
+		"opening":
+			workspace = OpeningEditor.new()
 		"maps":
 			workspace = Painter.new()
 		"database":

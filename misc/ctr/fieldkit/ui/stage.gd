@@ -97,6 +97,24 @@ func set_enabled(on: bool) -> void:
 		_reset([], "", [])
 
 
+func introduction(creature: String, portrait: bool) -> void:
+	# Raise the subject above the dialogue panel and clear any previous selection.
+	set_enabled(true)
+	var ids := []
+	var layout := "trainers"
+	var location := Vector3(0, PAD, 0.1)
+	if creature != "":
+		ids.append(creature)
+		layout = "starters"
+		if portrait:
+			location.x = 1.3
+	elif not portrait:
+		ids.append("guide_battle")
+	_reset(ids, layout, [location])
+	if not ids.is_empty():
+		_place(0, -0.15, 1.18)
+
+
 func starters(ids: Array, selected: int) -> void:
 	_show_choices(ids, selected, "starters")
 

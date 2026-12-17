@@ -32,6 +32,7 @@ func _ready() -> void:
 		OS.get_process_id(), Time.get_ticks_usec(), get_instance_id()]
 	_previous_hero = Game.Cast.hero_id
 	game = Game.new()
+	game.skip_startup = true
 	game.journey.path = _preview_path
 	game.journey.maps = draft.maps
 	if not draft.maps.has(game.config.home):

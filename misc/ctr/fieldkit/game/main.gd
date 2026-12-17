@@ -12,6 +12,8 @@ const MENU := ["Party", "Bag", "Field guide", "Save", "Sound", "Return"]
 const COMMANDS := ["Fight", "Bag", "Party", "Run"]
 const BATTLE_ITEMS := ["tonic", "prism"]
 
+var director := preload("res://opening/director.gd").new()
+var skip_startup := false
 var journey := Journey.new()
 var rules := journey.rules
 var config := journey.config
@@ -55,13 +57,8 @@ func _ready() -> void:
 	add_child(hud)
 	sound.theme("field")
 	saved = journey.read_save()
-	if not saved.is_empty():
-		player_id = saved.player
-		Cast.hero_id = player_id
-		stage.duel(player_id + "_battle", "rival_battle")
-		show_mode("resume")
-	else:
-		show_mode("hero")
+	add_child(director)
+	director.begin(self, skip_startup)
 
 
 func _process(delta: float) -> void:
@@ -166,6 +163,8 @@ func point(index: int) -> void:
 
 
 func command(action: String) -> void:
+	if director.handle(action):
+		return
 	if capture_delay > 0.0:
 		return
 	if mode == "field":
@@ -233,14 +232,13 @@ func _confirm() -> void:
 				player_id = state.player
 				_open_field()
 			else:
-				show_mode("hero")
+				director.new_game()
 		"hero":
 			player_id = value
-			show_mode("starter")
+			director.section("trainer")
 		"starter":
-			journey.start(player_id, value)
-			_open_field()
-			say(config.title, config.intro)
+			director.partner = value
+			director.section("partner")
 		"menu":
 			match value:
 				"Sound":

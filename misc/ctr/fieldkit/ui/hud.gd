@@ -47,7 +47,7 @@ func choose(pos: Vector2) -> void:
 			else:
 				game.command(item[1])
 			return
-	if game.mode in ["duel", "say", "log"]:
+	if game.mode in ["duel", "say", "log", "opening", "title", "professor"]:
 		game.command("accept")
 
 

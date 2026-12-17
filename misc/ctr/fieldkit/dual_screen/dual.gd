@@ -82,7 +82,7 @@ func toggle_layout() -> void:
 
 
 func _process(_delta: float) -> void:
-	var current := [game.mode, game.cursor, game.gamepad, game.sound_on, game.message, game.field.map_id]
+	var current := [game.mode, game.cursor, game.gamepad, game.sound_on, game.message, game.field.map_id, game.director.phase, game.director.index]
 	if _previous != current:
 		_previous = current
 		if game.mode != "field":

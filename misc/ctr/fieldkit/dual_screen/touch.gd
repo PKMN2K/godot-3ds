@@ -106,6 +106,21 @@ func _draw() -> void:
 	if game.mode == "field":
 		_explore()
 		return
+	if game.mode in ["opening", "title", "professor"]:
+		var director = game.director
+		if game.mode == "opening":
+			_header("Opening", false)
+			if director.data.skip:
+				_key(Rect2(135, 265, 690, 180), "accept", "Skip intro")
+		elif game.mode == "title":
+			_header(game.config.title, false)
+			_key(Rect2(100, 265, 760, 180), "accept", director.data.title.prompt, TINT)
+		else:
+			_header("Introduction", false)
+			_key(Rect2(135, 240, 690, 180), "accept", "Next", TINT)
+			if director.index > 0:
+				_key(Rect2(270, 486, 420, 110), "back", "Previous")
+		return
 	if game.mode in ["duel", "say", "log"]:
 		_continue()
 		return
