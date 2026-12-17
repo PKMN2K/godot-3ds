@@ -2,7 +2,7 @@ extends SceneTree
 ## godot --headless --path . --script res://tests/dual_screen_test.gd
 ## Dispatch presses at the actual rendered button positions in both layouts.
 const Shell = preload("res://dual_screen/dual.gd")
-var shell: Shell = preload("res://dual_screen/dual.tscn").instantiate()
+var shell := Shell.new()
 var game := shell.game
 var failures := 0
 
@@ -53,6 +53,7 @@ func _run() -> void:
 	game.sound.enabled = false
 	game.journey.path = "user://dual-test-%d-%d.dat" % [OS.get_process_id(), Time.get_ticks_usec()]
 	root.add_child(shell)
+	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
 	_check(shell.upper.size == Vector2i(1200, 720) and shell.lower.size == Vector2i(960, 720), "Screen sizes")
 	_check(not shell.top_rect.intersects(shell.touch_rect), "Overlapping displays")

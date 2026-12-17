@@ -2,7 +2,7 @@
 extends RefCounted
 ## One 16 px sprite per palette entry, shared by the toolbar and the map.
 ## Dots are transparent on overlays. Ground sprites use their first swatch as
-## the base colour. Keep details inside the tile so neighbours can be repainted
+## the base colour. Keep details inside the tile so neighbors can be repainted
 ## independently, including at fractional zoom.
 
 const GROUND := ["g", "p", "s", "c", "w", "b"]

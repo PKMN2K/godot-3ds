@@ -22,10 +22,9 @@ const TOOLS := {"brush":"Brush", "rect":"Rectangle", "fill":"Fill", "erase":"Era
 const HINT := {"t":"Solid tree", "w":"Water blocks walking. Paint bridge tiles across it.",
 	"h":"Tall grass uses this map's wild encounters.", "r":"Solid rock", "f":"Solid fence",
 	"#":"An invisible wall in the game.", "select":"Click an event to edit or delete. Drag it to move.",
-	"spawn":"Click a walkable tile to move the test spawn.", "warp":"Choose a destination and optionally add a return warp."}
+	"spawn":"Click a walkable tile to move the spawn.", "warp":"Choose a destination and optionally add a return warp."}
 
 signal saved
-signal test_requested(payload: Dictionary)
 var board := Board.new()
 var doc := Document.new(Context.table_path("maps"))
 var forms := Placement.new()
@@ -37,7 +36,7 @@ var zoom_label := Label.new()
 var save_button: Button
 var undo_button: Button
 var redo_button: Button
-var test_button: Button
+var check_button: Button
 var terrain_tab: Button
 var event_tab: Button
 var tile_grid := GridContainer.new()
@@ -46,7 +45,6 @@ var size_picker := OptionButton.new()
 var events_button: Button
 var tiles := {}
 var info := Label.new()
-var preview: SubViewportContainer
 var draft := Timer.new()
 var creation: ConfirmationDialog
 var ask := ConfirmationDialog.new()
@@ -219,7 +217,7 @@ func _header(shell: Node) -> void:
 	undo_button = _button(bar, "Undo", _history.bind(false), "Undo a stroke  (Ctrl+Z)")
 	redo_button = _button(bar, "Redo", _history.bind(true), "Redo  (Ctrl+Shift+Z)")
 	save_button = _button(bar, "Save maps", _save, "Save all maps and keep one backup  (Ctrl+S)")
-	test_button = _button(bar, "Test map", _test, "Play this map without saving changes", true)
+	check_button = _button(bar, "Check map", _check_map, "Check terrain, spawn points and event links without saving", true)
 
 
 func _sidebar(parent: Node) -> void:
@@ -381,7 +379,7 @@ func _refresh() -> void:
 	save_button.disabled = not doc.dirty()
 	undo_button.disabled = not doc.can_undo()
 	redo_button.disabled = not doc.can_redo()
-	test_button.disabled = doc.maps.is_empty()
+	check_button.disabled = doc.maps.is_empty()
 	world_button.disabled = doc.maps.is_empty()
 	dirty_mark.text = "Unsaved    " if doc.dirty() else ""
 	board.queue_redraw()
@@ -390,7 +388,7 @@ func _refresh() -> void:
 func _edited() -> void:
 	_refresh()
 	draft.start()
-	notify("Edited %s. Test map previews changes before you save." % board.map.name)
+	notify("Edited %s. Use Check map before saving." % board.map.name)
 
 
 func _apply(id: String, changes: Dictionary) -> void:
@@ -541,45 +539,14 @@ func _create() -> void:
 	notify("New map ready. Add a warp from another map to reach it in the game.")
 
 
-func _test() -> void:
+func _check_map() -> void:
 	board.end_stroke()
-	var err := doc.validate()
-	if not err.is_empty():
-		notify(err, true)
-		return
-	var payload := {"maps": doc.maps, "id": board.id}
-	if Engine.is_editor_hint():
-		test_requested.emit(payload)
-		return
-	var scene := load("res://addons/map_painter/preview.tscn") as PackedScene
-	if not scene:
-		notify("Unable to open the test scene.", true)
-		return
-	preview = SubViewportContainer.new()
-	preview.stretch = false
-	add_child(preview)
-	preview.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	var viewport := SubViewport.new()
-	viewport.size = Vector2i(1280, 720)
-	viewport.own_world_3d = true
-	viewport.handle_input_locally = false
-	preview.add_child(viewport)
-	var session = scene.instantiate()
-	session.payload = payload
-	session.embedded = true
-	session.closed.connect(_close_test)
-	viewport.add_child(session)
-	notify("Map test running")
-
-
-func _close_test() -> void:
-	preview.queue_free()
-	preview = null
-	notify("Test finished. Your regular game save is unchanged.")
+	var problem := doc.validate()
+	notify("Map data checked. No changes saved." if problem.is_empty() else problem, not problem.is_empty())
 
 
 func _input(event: InputEvent) -> void:
-	if preview or not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:
+	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit:
 		return

@@ -1,13 +1,11 @@
 extends Control
-## Standalone editor shell. Presentation is isolated from the project format
-## and game runtime so an authored Grease Pencil theme can replace it later.
+## Desktop authoring only. The game is built from a 3DS source project.
 const Context = preload("context.gd")
 const Store = preload("project_store.gd")
 const Painter = preload("res://addons/map_painter/painter.gd")
 const OpeningEditor = preload("opening_editor.gd")
 const Database = preload("database.gd")
 const CardEditor = preload("ctr_editor.gd")
-const Dual = preload("res://dual_screen/dual.tscn")
 var store := Store.new()
 var status := Label.new()
 var location := Label.new()
@@ -44,7 +42,6 @@ func _ready() -> void:
 	header.add_child(location)
 	var projects := HFlowContainer.new()
 	header.add_child(projects)
-	_button(projects, "New from demo", func(): _choose("new"))
 	_button(projects, "New from 3DS", func(): _choose("source"))
 	_button(projects, "Open project", func(): _choose("open"))
 	_button(projects, "Restore checkpoint", func(): _choose("restore"))
@@ -56,7 +53,6 @@ func _ready() -> void:
 	workspace_buttons.append(_button(nav, "Database", func(): _show_page("database")))
 	workspace_buttons.append(_button(nav, "Opening & title", func(): _opening(0)))
 	workspace_buttons.append(_button(nav, "Professor intro", func(): _opening(2)))
-	workspace_buttons.append(_button(nav, "Dual-screen playtest", func(): _show_page("play")))
 	workspace_buttons.append(_button(nav, "Validate project", _validate))
 	body.size_flags_vertical = SIZE_EXPAND_FILL
 	shell.add_child(body)
@@ -80,11 +76,12 @@ func _button(parent: Node, text: String, callback: Callable) -> Button:
 func _home() -> void:
 	_clear()
 	var welcome := Label.new()
-	welcome.text = "Create a new adventure from the original Bellshore starter content, open an editable project, or restore a portable checkpoint."
+	welcome.text = "Build a Nintendo 3DS game • Upper and lower screens"
+	welcome.add_theme_font_size_override("font_size", 19)
 	welcome.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(welcome)
 	var hint := Label.new()
-	hint.text = "%s opens an uncompressed Omega Ruby Rev 2 image with New from 3DS. Your edits stay in a separate project." % Context.EDITION
+	hint.text = "Choose New from 3DS to start from your original Omega Ruby Rev 2 image, or open a project or checkpoint.\n\nUse Build .3ds, then open the new image in Azahar with both screens visible. Use a separate test profile to protect existing saves."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(hint)
 
@@ -98,8 +95,7 @@ func _clear() -> void:
 
 func _opening(section: int) -> void:
 	if active_page == "opening":
-		if not is_instance_valid(workspace.preview):
-			workspace._switch(section)
+		workspace._switch(section)
 	elif _can_leave():
 		_show_page("opening")
 		workspace._switch(section)
@@ -109,10 +105,10 @@ func _can_leave() -> bool:
 		status.text = "Wait for the 3DS operation to finish." if workspace.busy() else "Save or revert 3DS settings first."
 		return false
 	if active_page == "opening" and workspace.dirty():
-		status.text = "Stop the preview, then save or revert your opening changes first."
+		status.text = "Save or revert your opening changes first."
 		return false
-	if active_page == "maps" and (workspace.doc.dirty() or is_instance_valid(workspace.preview)):
-		status.text = "Save or reload maps and finish the map preview first."
+	if active_page == "maps" and workspace.doc.dirty():
+		status.text = "Save or reload maps first."
 		return false
 	if active_page == "database" and workspace.dirty():
 		status.text = "Save or revert the current record first."
@@ -120,7 +116,7 @@ func _can_leave() -> bool:
 	return true
 
 func _refresh() -> void:
-	nav.visible = not store.is_card()
+	nav.visible = not Context.root.is_empty() and not store.is_card()
 	import_model.visible = nav.visible
 	for button in workspace_buttons:
 		button.disabled = Context.root.is_empty()
@@ -143,7 +139,7 @@ func _choose(kind: String) -> void:
 			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 			dialog.add_filter("*.3ds", "3DS game")
 			dialog.current_file = "Original.3ds"
-		"new", "destination", "card_folder":
+		"destination", "card_folder":
 			dialog.title = "Choose a new project folder name (in an existing parent folder)"
 			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 			dialog.add_filter("*.mteproj", "Project name")
@@ -192,9 +188,6 @@ func _selected(path: String) -> void:
 				workspace.unpack(zip_path, card_path, dest)
 				zip_path = ""
 			return
-		"new":
-			var dest := path.get_base_dir().path_join(path.get_file().get_basename())
-			ok = store.create(dest, dest.get_file())
 		"open":
 			ok = store.activate(path)
 		"restore":
@@ -218,7 +211,7 @@ func _selected(path: String) -> void:
 	_refresh()
 	_show_page("card" if store.is_card() else "maps", true)
 	if not store.is_card():
-		status.text = "Project ready. Save changes inside each editor before making a checkpoint."
+		status.text = "Legacy Fieldkit project open for editing. Game builds require a 3DS source project."
 
 func _import_failed(message: String) -> void:
 	_refresh()
@@ -237,8 +230,7 @@ func _validate() -> void:
 func _show_page(page: String, force := false) -> void:
 	if not force and (page == active_page or not _can_leave()):
 		return
-	if page == "play" and not store.validate_active():
-		status.text = store.error
+	if page not in ["card", "opening", "maps", "database"]:
 		return
 	_clear()
 	active_page = page
@@ -254,18 +246,6 @@ func _show_page(page: String, force := false) -> void:
 			workspace = Painter.new()
 		"database":
 			workspace = Database.new()
-		"play":
-			var view := SubViewportContainer.new()
-			view.stretch = true
-			var sub := SubViewport.new()
-			sub.size = Vector2i(1200, 650)
-			sub.own_world_3d = true
-			view.add_child(sub)
-			var dual = Dual.instantiate()
-			# Isolate editor playtest saves from a distributed game's player saves.
-			dual.game.journey.path = "user://mte-playtest-%s.dat" % Context.scope()
-			sub.add_child(dual)
-			workspace = view
 	workspace.size_flags_vertical = SIZE_EXPAND_FILL
 	workspace.size_flags_horizontal = SIZE_EXPAND_FILL
 	body.add_child(workspace)

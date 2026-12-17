@@ -131,12 +131,12 @@ static func validate(data, species: Dictionary) -> String:
 			return "Use up to 64 pages per professor section."
 		for row in p[phase]:
 			if not row is Dictionary or not _art(row.get("portrait")) or not _text(row.get("speaker"), 40) or not _text(row.get("text"), 160) or row.text.strip_edges() == "":
-				return "Check the speaker, portrait and dialogue in " + phase + "."
+				return "Check the speaker, portrait and dialog in " + phase + "."
 			if row.get("creature") != "" and not species.has(row.get("creature")):
 				return "Choose an existing creature for the professor's demonstration."
 			var all_text: String = row.speaker + row.text
 			if all_text.count("\n") > 3 or "\n" in row.speaker:
-				return "Use a single-line speaker and up to four dialogue lines per page."
+				return "Use a single-line speaker and up to four dialog lines per page."
 			if "{creature}" in all_text and row.creature == "":
 				return "Select a demonstration creature for {creature}."
 			if (phase == "welcome" and "{player}" in all_text) or (phase != "partner" and "{partner}" in all_text):

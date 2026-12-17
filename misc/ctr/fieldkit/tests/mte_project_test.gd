@@ -4,7 +4,6 @@ const Store = preload("res://mte/project_store.gd")
 const Context = preload("res://mte/context.gd")
 const Records = preload("res://addons/field_guide/records.gd")
 const Doc = preload("res://addons/map_painter/document.gd")
-const Game = preload("res://game/main.gd")
 const Studio = preload("res://mte/studio.tscn")
 var store := Store.new()
 var failures := 0
@@ -63,12 +62,8 @@ func _run() -> void:
 	check(is_instance_valid(loaded), "Restored model loads through runtime adapter")
 	if loaded:
 		loaded.free()
-	var game := Game.new()
-	check(game.config.title == "MTE Test" and game.journey.maps.bellshore.name == "Harbor Test", "Game uses restored project data")
-	check(game.rules.species.sprig.name == "Testling", "Rules use restored records")
-	root.add_child(game)
-	await process_frame
-	game.free()
+	check(Context.read_table("adventure").title == "MTE Test", "Restored title")
+	check(Context.read_table("species").sprig.name == "Testling", "Restored species")
 	# Exercise actual studio page creation including the existing painter.
 	var studio = Studio.instantiate()
 	root.add_child(studio)
@@ -83,7 +78,7 @@ func _run() -> void:
 	check(studio.workspace.entry.item_count > 0, "Standalone database loaded")
 	studio._show_page("play")
 	await process_frame
-	check(studio.active_page == "play", "Dual-screen playtest opened")
+	check(studio.active_page == "database", "Retired play route leaves the editor in place")
 	studio.free()
 	await process_frame
 	check(not Store.allowed("../outside.glb") and not Store.allowed("models/../outside.glb") and not Store.allowed("game.3ds"), "Reject traversal and ROM files")

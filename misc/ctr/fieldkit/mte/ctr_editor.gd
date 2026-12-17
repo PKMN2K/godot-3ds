@@ -48,7 +48,7 @@ func _button(parent: Node, value: String, handler: Callable) -> Button:
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 12)
-	_text(self, "3DS source project", 22)
+	_text(self, "Nintendo 3DS  •  Dual screen", 22)
 	_text(self, "Omega Ruby  •  CTR-P-ECRA  •  Rev 2     |     Adding zones expands the game executable in the build. The original image stays unchanged.")
 	add_child(source_row)
 	_button(source_row, "Select original .3ds", _select.bind(false))
@@ -100,7 +100,7 @@ func _ready() -> void:
 	maps.hide()
 	maps.action.connect(_map_job)
 	maps.back.connect(func(): maps.hide(); options.show(); source_row.show(); status.text = "")
-	_text(options, "This build keeps the original title ID. Use a separate emulator profile to protect existing saves.")
+	_text(options, "Playtest the built .3ds in Azahar with both screens visible. Use a separate profile because the title ID stays the same.")
 	add_child(progress)
 	progress.hide()
 	add_child(status)
@@ -269,7 +269,7 @@ func _process(_delta: float) -> void:
 		return
 	if task == "build":
 		options.show()
-		status.text = "Built %s\nSHA-256  %s" % [destination, builder.digest]
+		status.text = "Built %s\nOpen this .3ds in Azahar with both screens visible.\nSHA-256  %s" % [destination, builder.digest]
 		return
 	if task == "create":
 		if not store.create_card(destination, result):

@@ -2,6 +2,12 @@
 
 MTE-OR uses Porymap3D 0.5 for native map and event editing. The companion runs in its own desktop window. Studio selects the project and zone, syncs saved edits, creates portable checkpoints and builds a dual-screen game card.
 
+## Nintendo 3DS game target
+
+The Windows package contains the editor and map authoring tools. Its only game output is a Nintendo 3DS image. Extract the new editor to a fresh folder to keep older desktop game files out of it. Open the previous source project or restore its checkpoint and reattach the original image. The game and your existing save data do not need conversion.
+
+After building, open the resulting .3ds in Azahar in a separate profile. Show both the upper game screen and lower touch screen together. Use that session to check gameplay and capture screenshots or recordings. F3 checks the geometry in the editor. It does not run game logic.
+
 ## Start on Windows
 
 1. Extract the entire MTE-OR folder to a writable location. Launch **Open-MTE-OR.cmd**. The first launch imports the Godot project. Keep the Windows x64 Java runtime, app and launcher together under MapWorkshop.
@@ -10,10 +16,10 @@ MTE-OR uses Porymap3D 0.5 for native map and event editing. The companion runs i
 4. Open **Maps & events**. Search for a location or an exact zone such as **#6**. Double-click the row or choose **Open map & events**. The first visit extracts a working copy from the verified source.
 5. Start from a template with **New Map**. Choose blank or copied regions, set the name and dimensions and optionally connect both ends of a doorway. A 2 × 2 grid gives you 80 × 80 tiles. The first new zone is #536. The game needs a multiple of four zones, so #537–539 are editable spare slots. Use **Added maps** to find them.
 6. Use **Terrain** for a local adjustment. Use **Design map** for a complete region or a rectangular map. Save the editable .p3l directly in the suggested layouts folder. **Preview game model** (F3) requires OpenGL 2. **Compile to zone** replaces geometry, movement, collision and props for the target. Check entrances, heights, event positions and material warnings. Choose **Skip** for door wiring if you want to keep existing connections.
-7. Open **Events** to place a person, object, trigger or warp independently. For dialogue, select the NPC, choose **Commands**, add **Show text**, then **Compile & assign**. Check map properties and encounter tables separately. Use **Save**, close the Porymap3D window and wait for the sync result in Studio.
+7. Open **Events** to place a person, object, trigger or warp independently. For dialog, select the NPC, choose **Commands**, add **Show text**, then **Compile & assign**. Check map properties and encounter tables separately. Use **Save**, close the Porymap3D window and wait for the sync result in Studio.
 8. Choose **Save checkpoint** to preserve an editable copy. Use **Back to cartridge → Build .3ds** with a new filename. Start the resulting image in an isolated emulator profile with no conflicting mods or patches. The game retains its title ID and can see an existing save in the same profile.
 
-To practice independently, open MapWorkshop/Porymap3D.exe. Launch through MTE-OR for automatic project sync. The standalone game setup wizard and the Bellshore demo use separate workflows. See MapWorkshop/QUICKSTART.md for the detailed Porymap3D controls.
+To practice independently, open MapWorkshop/Porymap3D.exe. Launch through MTE-OR for automatic project sync. See MapWorkshop/QUICKSTART.md for the detailed Porymap3D controls.
 
 ## Make a tileset from a Blender scene or OBJ
 
@@ -22,7 +28,7 @@ Open a source-backed project and choose **Maps & events → Open map & events �
 1. Make a library of separate static assets. Place one tile, tree or building in each named object. The importer normalizes the positions. An entire town joined into one mesh becomes one asset. In Blender, parent components to a mesh or to an Empty with mte_name or mte_role to combine them into one brush. Set mte_ignore on helpers. The importer skips cameras, lights and objects hidden from render.
 2. For OBJ, use one named object per brush or separate named groups in a single object. Use the standard Blender OBJ axis settings (Y up, −Z forward). Keep the .mtl and images with the .obj. Export UVs and materials. Example names are Daisy_Meadow, Honeybrick_Path, Azure_Water, Cedar_Boardwalk, Citrus_Pine_Tree and Pink_Flower. Prefix ambiguous names with Tile_ or Prop_. OBJ loses Blender custom properties and collections.
 3. Use a flat opaque base colour or a single opaque image connected to Base Color with UVs inside the 0–1 square. Pack the images or keep them accessible. Bake procedural materials first. Light, transparency, animation and shader graphs are outside the static brush format. Each material uses a 60 × 60 image with two pixels of padding per side. A set supports 64 materials, 128 brushes, up to 4,096 triangles per brush and 32,768 per set.
-4. Review the names, thumbnails, movement and footprints in the import result. Use **Terrain** for ground and **Objects** for scenery. Right-click samples a tile. Use **Tileset…** to hide brushes or copy another palette in the same project. Save the layout inside layouts, use F3 to preview the native geometry, then **Compile to zone**. Place NPCs, triggers, warps and dialogue separately in **Events**.
+4. Review the names, thumbnails, movement and footprints in the import result. Use **Terrain** for ground and **Objects** for scenery. Right-click samples a tile. Use **Tileset…** to hide brushes or copy another palette in the same project. Save the layout inside layouts, use F3 to preview the native geometry, then **Compile to zone**. Place NPCs, triggers, warps and dialog separately in **Events**.
 
 ### How the importer decides
 
@@ -47,7 +53,7 @@ In the separate sample ZIP, import any one of Millbrook.obj, Millbrook.blend or 
 
 If you have the separate MTE-OR-Cedar-Run.mtepack, restore it as above and search for **#536**. The editable design is layouts/Cedar.p3l. The example includes a river crossing, elevated ground, stairs, a house, scenery and a local greeting. It is a test area with a single return warp. The house and sign serve as landmarks.
 
-In Littleroot Town (#6), approach tile (98, 173) from (98, 174) by walking north. The test entrance is an unmarked tile on the grass between the two houses, just above the lab. In Cedar Run, walk north from the arrival tile (41, 41) to return. Walk left a step and speak to the person beside the path to test the local dialogue. Use a separate save. A save inside a new zone needs a build containing that zone.
+In Littleroot Town (#6), approach tile (98, 173) from (98, 174) by walking north. The test entrance is an unmarked tile on the grass between the two houses, just above the lab. In Cedar Run, walk north from the arrival tile (41, 41) to return. Walk left a step and speak to the person beside the path to test the local dialog. Use a separate save. A save inside a new zone needs a build containing that zone.
 
 ## What changed
 
@@ -77,12 +83,14 @@ Designs can span up to 8 × 8 regions. An object must fit inside one region. Who
 From misc/ctr, use Python 3.10+ and a full JDK 17 or 21 with java on PATH. Supply the original Porymap3D-0.5-Windows-x64.zip and Godot-CTR-0.3-Windows-x64.zip packages. The script checks the SHA-256 values pinned in build.py. It patches the bundled Java sources, compiles the companion for Java 17 and retains the original sources, licenses and notices. No game files are required for packaging.
 
 ```sh
-python3 mapwork/build.py Porymap3D-0.5-Windows-x64.zip --godot Godot-CTR-0.3-Windows-x64.zip --windows MTE-OR-Blender-OBJ-Windows-x64.zip
+python3 mapwork/build.py Porymap3D-0.5-Windows-x64.zip --godot Godot-CTR-0.3-Windows-x64.zip --windows-editor MTE-OR-3DS-Editor-Windows-x64.zip
 ```
 
 For a development install, use --jar MapWorkshop/app/Porymap3D.jar with the same Porymap3D ZIP. On Linux supply Java 17+, the original app/lib jars and the matching JOGL and GlueGen natives from the bundled source archive. Set MTE_MAP_HOME to the absolute companion directory if it is outside misc/ctr. On Windows use the packaged launcher configuration. The Java companion and build script are GPL-3.0-only. The Godot editor invokes the companion as a separate program.
 
 ## Headless checks
+
+From misc/ctr, run `bash mapwork/check_editor.sh` for checks requiring no ROM. They verify the editor distribution, source project, authoring tools and checkpoints. The desktop game and virtual LCD scenes are excluded from the distribution. Use a local compiled 3DS image for gameplay checks.
 
 Run the following from fieldkit. Use absolute paths, a disposable project and a clean original. The optional four coordinates create a two-way entrance. The headless compile command targets an entire matching zone and leaves existing warp wiring in place. The desktop window offers the additional interactive door and sign choices.
 

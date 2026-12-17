@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Package the MTE-OR project editor and a separate, project-aware Porymap3D process."""
+
 import argparse
 import hashlib
 import io
 import os
-from pathlib import Path
 import subprocess
 import tempfile
-from zipfile import ZipFile, ZIP_DEFLATED
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parent
 PORY = "34a6f21ee6da5e8237ce6f5d597c23bc3c7f2394019dadd0662f9b6400e45fba"
@@ -32,55 +33,84 @@ def integrate(path, s):
     if path == "Workspace.java":
         return change(s, '"Porymap3D/Workspace"', '"MTE-OR/MapWorkshop"')
     if path == "CtrmapMainframe.java":
-        s = change(s, 'Workspace.loadWorkspace();', '''Workspace.loadWorkspace();
+        s = change(
+            s,
+            "Workspace.loadWorkspace();",
+            """Workspace.loadWorkspace();
         String root = System.getProperty("mte.mapRoot");
         if (root != null) {
             Workspace.WORKSPACE_PATH = new java.io.File(root, "Workspace").getAbsolutePath();
             Workspace.GAMEDIR_PATH = new java.io.File(root, "RomFS").getAbsolutePath();
             Workspace.TILESET_DEFAULT = true;
-        }''')
+        }""",
+        )
         s = change(s, 'new JFrame("Porymap3D")', 'new JFrame("MTE-OR  ·  Maps & events  |  Porymap3D")')
-        s = change(s, 'mZonePnl.loadEverything();\n\t\t\tmTextEditor.loadGarc();', '''String selected = System.clearProperty("mte.zone");
+        s = change(
+            s,
+            "mZonePnl.loadEverything();\n\t\t\tmTextEditor.loadGarc();",
+            """String selected = System.clearProperty("mte.zone");
             if (selected == null) mZonePnl.loadEverything();
             else mZonePnl.loadEverything(() -> {
                 int zone = Integer.parseInt(selected);
                 desk.reveal(zone);
                 mZonePnl.selectZone(zone);
             });
-            mTextEditor.loadGarc();''')
+            mTextEditor.loadGarc();""",
+        )
         # The MTE session must never silently switch to an unrelated workspace.
         for method in ("setupGame", "workspaceSettingsAction"):
             entry = "private void " + method + "() {"
-            s = change(s, entry, entry + '''
+            s = change(
+                s,
+                entry,
+                entry
+                + """
         if (System.getProperty("mte.mapRoot") != null) {
             JOptionPane.showMessageDialog(frame, "Save and close Maps & events, then switch projects in MTE-OR.");
             return;
-        }''')
+        }""",
+            )
         return s
     if path != "humaninterface/LayoutDesigner.java":
         return s
     default = 'Paths.get(System.getProperty("user.home"),"Porymap3D","Layouts")'
-    s = change(s, default, 'Paths.get(System.getProperty("mte.layouts",' + default + '.toString()))')
-    s = change(s, 'private final LayoutCanvas canvas;', '''private final LayoutCanvas canvas;
-    private final MapTilesets sets = new MapTilesets();''')
-    s = change(s, 'toggles.add(guides);', '''if (!patch && System.getProperty("mte.layouts") != null)
+    s = change(s, default, 'Paths.get(System.getProperty("mte.layouts",' + default + ".toString()))")
+    s = change(
+        s,
+        "private final LayoutCanvas canvas;",
+        """private final LayoutCanvas canvas;
+    private final MapTilesets sets = new MapTilesets();""",
+    )
+    s = change(
+        s,
+        "toggles.add(guides);",
+        """if (!patch && System.getProperty("mte.layouts") != null)
             toggles.add(button("Tileset…", () -> { if (sets.manage(this)) applySet(); }));
-        toggles.add(guides);''')
-    s = change(s, 'target=live;\n        offline=problem;', '''target=live;
+        toggles.add(guides);""",
+    )
+    s = change(
+        s,
+        "target=live;\n        offline=problem;",
+        """target=live;
         offline=problem;
         if (!patch && live != null && System.getProperty("mte.layouts") != null) {
             sets.attach(this, live.zone);
             applySet();
-        }''')
-    s = change(s, 'private void filter() {', '''private void applySet() {
+        }""",
+    )
+    s = change(
+        s,
+        "private void filter() {",
+        """private void applySet() {
         tiles.setListData(sets.terrain());
         tiles.setSelectedIndex(0);
         search.setText("");
         filter();
     }
 
-    private void filter() {''')
-    return change(s, 'if (!e.auto && (e.name+', 'if (!e.auto && sets.includes(e) && (e.name+')
+    private void filter() {""",
+    )
+    return change(s, "if (!e.auto && (e.name+", "if (!e.auto && sets.includes(e) && (e.name+")
 
 
 def compile_jar(pory, tmp):
@@ -96,16 +126,42 @@ def compile_jar(pory, tmp):
     classes.mkdir()
     with ZipFile(io.BytesIO(pory.read("Porymap3D/source/Porymap3D-0.5-source.zip"))) as source:
         from tiles_patch import patch
-        for name in ("Workspace.java", "CtrmapMainframe.java", "MapLayout.java", "MapPainter.java",
-                     "humaninterface/LayoutCanvas.java", "humaninterface/LayoutDesigner.java",
-                     "humaninterface/LayoutTarget.java", "humaninterface/PaintForm.java", "humaninterface/LayoutPreview.java"):
+
+        for name in (
+            "Workspace.java",
+            "CtrmapMainframe.java",
+            "MapLayout.java",
+            "MapPainter.java",
+            "humaninterface/LayoutCanvas.java",
+            "humaninterface/LayoutDesigner.java",
+            "humaninterface/LayoutTarget.java",
+            "humaninterface/PaintForm.java",
+            "humaninterface/LayoutPreview.java",
+        ):
             text = source.read("Porymap3D/src/ctrmap/" + name).decode("utf-8").replace("\r\n", "\n")
             dest = tmp / Path(name).name
             dest.write_text(patch(name, integrate(name, text)), encoding="utf-8")
             sources.append(dest)
-    subprocess.run(["java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-source", "17",
-                    "-target", "17", "-encoding", "UTF-8", "-proc:none", "-d", str(classes),
-                    "-cp", str(tmp / "app.jar") + os.pathsep + str(libs / "*"), *map(str, sources)], check=True)
+    subprocess.run(
+        [
+            "java",
+            "-m",
+            "jdk.compiler/com.sun.tools.javac.Main",
+            "-source",
+            "17",
+            "-target",
+            "17",
+            "-encoding",
+            "UTF-8",
+            "-proc:none",
+            "-d",
+            str(classes),
+            "-cp",
+            str(tmp / "app.jar") + os.pathsep + str(libs / "*"),
+            *map(str, sources),
+        ],
+        check=True,
+    )
     modified = {f.relative_to(classes).as_posix(): f.read_bytes() for f in classes.rglob("*.class")}
     modified["ctrmap/resources/mte_tiles.py"] = (ROOT / "blender/mte_tiles.py").read_bytes()
     jar = io.BytesIO()
@@ -118,7 +174,62 @@ def compile_jar(pory, tmp):
     return jar.getvalue()
 
 
+# The Windows distribution hosts Studio and its editing tools. Keep game
+# runtimes, scene shortcuts and development tests outside the release.
+EDITOR_FILES = {
+    "project.godot",
+    "Open-MTE-OR.cmd",
+    "Open-Monster-Tamer-Essentials.cmd",
+    "README.md",
+    "mte/studio.tscn",
+    "mte/studio.gd",
+    "mte/context.gd",
+    "mte/project_store.gd",
+    "mte/ctr_editor.gd",
+    "mte/ctr_cli.gd",
+    "mte/ctr_image.gd",
+    "mte/map_tools.gd",
+    "mte/map_panel.gd",
+    "mte/database.gd",
+    "mte/opening_editor.gd",
+    "mte/README.md",
+    "opening/screen.gd",
+    "opening/sequence.gd",
+    "addons/map_painter/painter.tscn",
+}
+EDITOR_FILES.update("data/" + name + ".json" for name in ("adventure", "items", "maps", "moves", "species", "trainers"))
+for addon, files in {
+    "field_guide": ("plugin.cfg", "plugin.gd", "records.gd", "README.md"),
+    "map_painter": (
+        "plugin.cfg",
+        "plugin.gd",
+        "board.gd",
+        "brush.gd",
+        "document.gd",
+        "painter.gd",
+        "placements.gd",
+        "tiles.gd",
+        "underlays/bellshore.webp",
+        "underlays/trail.webp",
+        "README.md",
+    ),
+}.items():
+    EDITOR_FILES.update(f"addons/{addon}/{name}" for name in files)
+
+
+def check_editor(folder):
+    for name in sorted(EDITOR_FILES):
+        path = folder / name
+        if not path.is_file() or path.is_symlink():
+            raise ValueError(f"Missing required editor file {name}")
+        if path.suffix in (".tscn", ".gd", ".godot"):
+            text = path.read_text(encoding="utf-8")
+            if any(token in text for token in ("res://game/", "res://dual_screen/", "preview.tscn", "bellshore_demo")):
+                raise ValueError(f"Desktop game reference in {name}")
+
+
 def package(pory, godot, output, jar):
+    check_editor(ROOT.parent / "fieldkit")
     with ZipFile(output, "x", ZIP_DEFLATED) as out:
         for name in godot.namelist():
             path = name.removeprefix("Godot-CTR/")
@@ -135,10 +246,23 @@ def package(pory, godot, output, jar):
         for base, prefix in [(ROOT, "MapWorkshop/source/mapwork"), (ROOT.parent / "fieldkit", "fieldkit")]:
             for f in sorted(base.rglob("*")):
                 rel = f.relative_to(base)
+                if prefix == "fieldkit" and rel.as_posix() not in EDITOR_FILES:
+                    continue
                 if not f.is_file() or f.is_symlink() or any(x.startswith(".") for x in rel.parts):
                     continue
-                if f.suffix.lower() not in (".gd", ".tscn", ".json", ".cfg", ".godot", ".webp",
-                                             ".md", ".cmd", ".py", ".java", ".txt"):
+                if f.suffix.lower() not in (
+                    ".gd",
+                    ".tscn",
+                    ".json",
+                    ".cfg",
+                    ".godot",
+                    ".webp",
+                    ".md",
+                    ".cmd",
+                    ".py",
+                    ".java",
+                    ".txt",
+                ):
                     continue
                 if "models" in rel.parts or "build" in rel.parts:
                     continue
@@ -151,11 +275,11 @@ def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("porymap", type=Path)
     args.add_argument("--godot", type=Path)
-    args.add_argument("--windows", type=Path)
+    args.add_argument("--windows-editor", "--windows", dest="windows", type=Path, help="Windows authoring tools only")
     args.add_argument("--jar", type=Path)
     a = args.parse_args()
     if not (a.jar or a.windows) or bool(a.windows) != bool(a.godot):
-        args.error("Supply --jar PATH or both --godot ZIP --windows NEW_ZIP")
+        args.error("Supply --jar PATH or both --godot ZIP --windows-editor NEW_ZIP")
     with checked(a.porymap, PORY) as pory, tempfile.TemporaryDirectory() as work:
         jar = compile_jar(pory, Path(work))
         if a.jar:

@@ -59,12 +59,12 @@ func place(maps: Dictionary, id: String, at: Vector2i, kind: String, existing_in
 			_field("name", "Display name", speaker)
 			if not edit:
 				_fields.actor.item_selected.connect(_suggest_name)
-			var dialogue := TextEdit.new()
-			dialogue.custom_minimum_size.y = 112 * _scale
-			dialogue.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-			dialogue.placeholder_text = "What should the player read?"
-			dialogue.text = _event.get("text", "" if kind == "talk" else "Your party is fully rested!")
-			_field("text", "Dialogue", dialogue)
+			var dialog := TextEdit.new()
+			dialog.custom_minimum_size.y = 112 * _scale
+			dialog.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+			dialog.placeholder_text = "What should the player read?"
+			dialog.text = _event.get("text", "" if kind == "talk" else "Your party is fully rested!")
+			_field("text", "Dialog", dialog)
 			if kind == "heal":
 				_hint("Restores the whole party before showing the message.")
 		"pickup":
@@ -365,7 +365,7 @@ func _save_event() -> void:
 			event.name = _fields.name.text.strip_edges()
 			event.text = _fields.text.text
 			if event.name.is_empty() or event.text.strip_edges().is_empty():
-				_notice.text = "Enter a display name and dialogue."
+				_notice.text = "Enter a display name and dialog."
 				return
 		"pickup":
 			event.item = _value(_fields.item)

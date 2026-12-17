@@ -44,6 +44,10 @@ func _run() -> void:
 	draft.source_sha256 = "b".repeat(64)
 	check(not store.save_card(draft), "reject different source binding")
 	check(not Card.new().build(snapshot, snapshot, draft), "reject invalid destination")
+	for suffix in ["exe", "x86_64", "pck", "3ds.exe"]:
+		var desktop := base.path_join("game." + suffix)
+		var builder := Card.new()
+		check(not builder.build(snapshot, desktop, draft) and ".3ds" in builder.error and not FileAccess.file_exists(desktop), "Only a 3DS game image can be built")
 	var output := base.path_join("truncated.3ds")
 	check(not Card.new().build(snapshot, output, draft) and not FileAccess.file_exists(output), "short input leaves no output")
 	check(store.create(base.path_join("standard"), "Standard") and not store.is_card(), "reopen standard project")

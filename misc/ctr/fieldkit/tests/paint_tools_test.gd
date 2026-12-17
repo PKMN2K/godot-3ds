@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . --script res://tests/paint_tools_test.gd
-## Exercise the standalone painter's buttons, pointer handling and playtest scene.
+## Exercise the standalone painter's buttons, pointer handling and map checks.
 ## Inject a temporary document before the painter reads or writes anything.
 
 const Painter = preload("res://addons/map_painter/painter.gd")
@@ -77,24 +77,12 @@ func run() -> void:
 	check(board.map.paint.detail.slice(5) == ["......xx", "......xx"], "Wide brush clips to map bounds")
 	painter.size_picker.item_selected.emit(0)
 	stroke("r", "brush", Vector2i(2, 2), Vector2i(2, 2))
-	painter.test_button.pressed.emit()
-	check(not painter.preview and "spawn" in painter.status.text, "Reject a blocked test spawn")
+	painter.check_button.pressed.emit()
+	check("spawn" in painter.status.text, "Reject a blocked spawn")
 	painter.undo_button.pressed.emit()
-	painter.test_button.pressed.emit()
-	check(is_instance_valid(painter.preview), "Open test map with unsaved paint")
-	if is_instance_valid(painter.preview):
-		var session = painter.preview.get_child(0).get_child(0)
-		var game = session.game
-		check(game.mode == "field" and game.field.map_id == "workshop", "Enter the unsaved map")
-		check(not game.field._free(Vector2(-3.5, -1.5)) and game.field._free(Vector2(-1.5, -1.5)),
-			"Preview uses painted water and walkable bridge")
-		var slot: String = game.journey.path
-		check(slot.begins_with("user://map-test-") and game.journey.save("workshop", Vector2(2.5, 2.5)),
-			"Test game uses a disposable save")
-		session.get_node("Overlay/Close").pressed.emit()
-		await process_frame
-		check(not painter.preview and not FileAccess.file_exists(slot), "Close test and delete disposable save")
-	check(painter.doc.dirty() and FileAccess.get_file_as_string(path) == original, "Preview leaves unsaved work intact")
+	painter.check_button.pressed.emit()
+	check("Map data checked" in painter.status.text, "Validate the corrected draft")
+	check(painter.doc.dirty() and FileAccess.get_file_as_string(path) == original, "Checking leaves unsaved work intact")
 	painter.save_button.pressed.emit()
 	check(not painter.doc.dirty() and JSON.parse_string(FileAccess.get_file_as_string(path)).workshop.has("paint"),
 		"Save button writes the temporary document")

@@ -13,34 +13,61 @@ jobs:
     name: 📊 Static checks
     uses: ./.github/workflows/static_checks.yml
 
-  # Second stage: Run all the builds and some of the tests.
+  mte-editor:
+    name: MTE-OR editor and 3DS build interface
+    needs: static-checks
+    if: needs.static-checks.outputs.mte_changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install headless test engine
+        run: |
+          archive=Godot_v4.8-stable_linux.x86_64.zip
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/$archive"
+          echo "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  $RUNNER_TEMP/$archive" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/$archive" -d "$RUNNER_TEMP"
+          echo "GODOT=$RUNNER_TEMP/${archive%.zip}" >> "$GITHUB_ENV"
+      - name: Check editor files, checkpoints and 3DS output rules
+        run: bash misc/ctr/mapwork/check_editor.sh
+
+  # Platform builds cover engine changes, including mixed engine and MTE changes.
 
   android-build:
     name: 🤖 Android
     needs: static-checks
+    if: needs.static-checks.outputs.mte_only != 'true'
     uses: ./.github/workflows/android_builds.yml
 
   ios-build:
     name: 🍏 iOS
     needs: static-checks
+    if: needs.static-checks.outputs.mte_only != 'true'
     uses: ./.github/workflows/ios_builds.yml
 
   linux-build:
     name: 🐧 Linux
     needs: static-checks
+    if: needs.static-checks.outputs.mte_only != 'true'
     uses: ./.github/workflows/linux_builds.yml
 
   macos-build:
     name: 🍎 macOS
     needs: static-checks
+    if: needs.static-checks.outputs.mte_only != 'true'
     uses: ./.github/workflows/macos_builds.yml
 
   windows-build:
     name: 🏁 Windows
     needs: static-checks
+    if: needs.static-checks.outputs.mte_only != 'true'
     uses: ./.github/workflows/windows_builds.yml
 
   web-build:
     name: 🌐 Web
     needs: static-checks
+    if: needs.static-checks.outputs.mte_only != 'true'
     uses: ./.github/workflows/web_builds.yml

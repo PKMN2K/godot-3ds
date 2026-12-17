@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Tests authoring and the 3DS build interface. No game or save files are required.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+export XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache" XDG_CONFIG_HOME="$work/config"
+
+# Copy exactly what the Windows editor ships. Keep the host runtime and
+# test fixtures out of the files being evaluated.
+python3 -B - "$work" <<'PY'
+import shutil
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "mapwork")
+from build import EDITOR_FILES, check_editor
+
+source = Path("fieldkit")
+dest = Path(sys.argv[1]) / "fieldkit"
+check_editor(source)
+for name in sorted(EDITOR_FILES):
+    path = Path(name)
+    assert path.parts[0] not in {"game", "dual_screen", "world", "art", "ui", "tests"}, name
+    assert path.name not in {"main.tscn", "preview.gd", "preview.tscn", "export_presets.cfg"}, name
+    assert path.suffix not in {".pck", ".exe", ".3ds", ".cci", ".mted", ".mtepack"}, name
+    (dest / path).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source / path, dest / path)
+assert "[preset." not in (source / "export_presets.cfg").read_text(encoding="utf-8")
+for alias in ("main.tscn", "dual_screen/dual.tscn", "addons/map_painter/preview.tscn"):
+    assert "res://mte/studio.tscn" in (source / alias).read_text(encoding="utf-8"), alias
+check_editor(dest)
+PY
+
+function editor_check() {
+    timeout 120s "${GODOT:-godot}" --headless --path "$work/fieldkit" "$@" 2>&1 | tee "$work/output"
+    if grep -Eq '(^|[[:space:]])(SCRIPT ERROR:|ERROR:|FAIL )' "$work/output"; then
+        return 1
+    fi
+}
+editor_check --import
+editor_check --quit-after 3
+mkdir -p "$work/fieldkit/tests"
+for name in ctr_source ctr_maps mte_project paint_tools paint_document opening; do
+    file="tests/${name}_test.gd"
+    cp "fieldkit/$file" "$work/fieldkit/$file"
+    editor_check --script "res://$file"
+done
+echo "MTE-OR editor and 3DS build interface passed."

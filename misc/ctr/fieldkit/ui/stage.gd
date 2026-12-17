@@ -98,7 +98,7 @@ func set_enabled(on: bool) -> void:
 
 
 func introduction(creature: String, portrait: bool) -> void:
-	# Raise the subject above the dialogue panel and clear any previous selection.
+	# Raise the subject above the dialog panel and clear any previous selection.
 	set_enabled(true)
 	var ids := []
 	var layout := "trainers"

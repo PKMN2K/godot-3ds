@@ -3,7 +3,6 @@ const Store = preload("res://mte/project_store.gd")
 const Context = preload("res://mte/context.gd")
 const Sequence = preload("res://opening/sequence.gd")
 const Studio = preload("res://mte/studio.tscn")
-const Dual = preload("res://dual_screen/dual.tscn")
 var store := Store.new()
 var base := "user://opening-test-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 var failures := 0
@@ -101,25 +100,8 @@ func _run() -> void:
 	check(edit.monitor.values.partner == edit.species.sprig.name, "Partner substitution")
 	check(studio.size.x >= edit.work.get_combined_minimum_size().x, "Editor width")
 	print("Studio ", studio.size, " workspace ", edit.size, " content minimum ", edit.work.get_combined_minimum_size())
-	edit.start_preview()
-	await process_frame
-	check(is_instance_valid(edit.preview) and edit.preview.get_child(0).get_child(0).game.mode == "opening", "Draft preview")
-	var draft_game = edit.preview.get_child(0).get_child(0).game
-	draft_game.command("accept")
-	await process_frame
-	await process_frame
-	var draft_dual = edit.preview.get_child(0).get_child(0)
-	var tap: Vector2 = edit.preview.global_position + draft_dual.touch_rect.get_center()
-	for pressed in [true, false]:
-		var click := InputEventMouseButton.new()
-		click.button_index = MOUSE_BUTTON_LEFT
-		click.pressed = pressed
-		click.position = tap
-		root.push_input(click, true)
-	await process_frame
-	check(draft_game.mode == "professor", "Click through the embedded preview")
-	edit.stop_preview()
-	check(edit.dirty() and not Context.read_table("adventure").has("opening"), "Preview does not save")
+	check(not edit.has_method("start_preview"), "Authoring page has no desktop game launcher")
+	check(edit.dirty() and not Context.read_table("adventure").has("opening"), "Draft does not save itself")
 	edit.save()
 	check(not edit.dirty() and studio._can_leave(), "Save opening")
 	edit._remove()
@@ -149,62 +131,7 @@ func _run() -> void:
 		_finish()
 		return
 	check(FileAccess.get_sha256(Context.root.path_join(art)) == art.get_file().get_basename(), "Restore exact image")
-	var shell = Dual.instantiate()
-	var game = shell.game
-	var slot := base.path_join("sample.dat")
-	game.journey.path = slot
-	root.add_child(shell)
-	await process_frame
-	await process_frame
-	check(game.mode == "opening" and game.director.screen.textures.has(art), "New game sees artwork")
-	game.director.screen._process(0.6)
-	if not args.is_empty():
-		check(game.mode == "opening" and game.director.screen.movie and is_instance_valid(game.director.screen.video) and game.director.screen.video.is_playing(), "Start actual video")
-		for i in 40:
-			if game.mode != "opening":
-				break
-			await create_timer(0.05).timeout
-	check(game.mode == "title", "Opening finishes at title")
-	await process_frame
-	await process_frame
-	check(shell.touch.targets.size() == 1, "Start prompt")
-	shell.touch.press(shell.touch.targets[0][0].get_center() / 3, 0)
-	check(game.mode == "professor" and game.director.screen.row.speaker == "Dr. Moss", "Tap title to enter professor intro")
-	game.command("accept")
-	check(game.stage._ids == ["sprig"], "Demonstrate selected creature")
-	game.command("back")
-	check(game.director.index == 0, "Previous dialogue")
-	game.command("accept")
-	game.command("accept")
-	check(game.mode == "hero", "Trainer choice")
-	game.point(1)
-	game.command("accept")
-	check(game.mode == "professor" and game.director.screen.values.player == game.config.players.values()[1], "Selected player name")
-	game.command("accept")
-	game.point(1)
-	game.command("accept")
-	check(game.mode == "professor" and game.director.screen.values.partner == game.rules.species[game.config.starters[1]].name, "Selected partner name")
-	game.command("accept")
-	check(game.mode == "field" and game.state.starter == game.config.starters[1], "Handoff to field")
-	check(game.journey.save(game.state.map, Vector2(game.state.at[0], game.state.at[1])), "Save game")
-	shell.free()
-	for choice in [0, 1]:
-		shell = Dual.instantiate()
-		game = shell.game
-		game.journey.path = slot
-		root.add_child(shell)
-		game.director.data.skip = false
-		game.command("accept")
-		check(game.mode == "opening", "Respect disabled skip")
-		game.director.data.skip = true
-		game.command("menu")
-		check(game.mode == "title", "Skip goes to title")
-		game.command("accept")
-		check(game.mode == "resume", "Saved adventure menu")
-		game.point(choice)
-		game.command("accept")
-		check(game.mode == ("field" if choice == 0 else "professor"), "Only new game replays professor")
-		shell.free()
+	check(Sequence.validate(Context.read_table("adventure").opening, Context.read_table("species")).is_empty(), "Restored opening")
 	DirAccess.remove_absolute(Context.root.path_join(art))
 	check(not store.validate_active(), "Missing image caught")
 	_finish()

@@ -365,7 +365,7 @@ func on_event(event: Dictionary) -> void:
 
 
 func _step() -> void:
-	# A script can branch on a badge, give an item once and chain dialogue.
+	# A script can branch on a badge, give an item once and chain dialog.
 	while not script_steps.is_empty():
 		var step: Dictionary = script_steps.pop_front()
 		if step.has("if_flag") and not state.flags.has(step.if_flag):

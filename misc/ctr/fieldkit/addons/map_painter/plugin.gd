@@ -11,7 +11,6 @@ func _enter_tree() -> void:
 	screen = Painter.new()
 	EditorInterface.get_editor_main_screen().add_child(screen)
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	screen.test_requested.connect(_test)
 	screen.saved.connect(func(): EditorInterface.get_resource_filesystem().update_file("res://data/maps.json"))
 	_make_visible(false)
 
@@ -38,16 +37,3 @@ func _make_visible(on: bool) -> void:
 		screen.visible = on
 		if on:
 			screen.refresh_disk()
-
-
-func _test(payload: Dictionary) -> void:
-	if EditorInterface.is_playing_scene():
-		screen.notify("Stop the running game with F8 before starting a map test.", true)
-		return
-	var file := FileAccess.open("user://map-painter-preview.json", FileAccess.WRITE)
-	if not file:
-		screen.notify("Could not write a temporary map for testing.", true)
-		return
-	file.store_string(JSON.stringify(payload))
-	file.close()
-	EditorInterface.play_custom_scene("res://addons/map_painter/preview.tscn")

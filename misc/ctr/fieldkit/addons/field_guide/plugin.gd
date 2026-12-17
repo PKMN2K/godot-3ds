@@ -187,4 +187,4 @@ func _save() -> void:
 	if table.selected == TABLES.find("items") and key not in ["tonic", "prism", "berry"]:
 		_message("Saved %s. Add gameplay support for this new item ID before using it." % key)
 	else:
-		_message("Saved %s. Restart the running game to use the new data." % key)
+		_message("Saved %s in the project database." % key)

@@ -171,7 +171,7 @@ static func validate(table: String, row: Dictionary) -> String:
 					return "Unknown trainer ID."
 		"trainers":
 			if not _integer(row.get("reward"), 0, 999999) or not row.get("before") is String or not row.get("after") is String:
-				return "Provide a reward and dialogue before and after the battle."
+				return "Provide a reward and dialog before and after the battle."
 			if not row.get("party") is Array or not _integer(row.party.size(), 1, 6):
 				return "Trainer parties need one to six members."
 			for member in row.party:

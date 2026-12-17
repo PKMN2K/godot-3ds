@@ -43,6 +43,15 @@ if len(sys.argv) < 2:
 for f in sys.argv[1:]:
     fname = f
 
+    # The Java companion is a separate GPL program. Enforce its own license
+    # marker instead of adding the engine's MIT grant to those sources.
+    relative = os.path.normpath(fname).replace(os.sep, "/")
+    if relative.startswith(("misc/ctr/mapwork/src/", "misc/ctr/mapwork/tests/")) and relative.endswith(".java"):
+        with open(fname, encoding="utf-8") as source:
+            if source.readline().rstrip() != "// SPDX-License-Identifier: GPL-3.0-only":
+                sys.exit(f"{fname} is missing the MapWorkshop GPL-3.0-only header.")
+        continue
+
     # Handle replacing $filename with actual filename and keep alignment
     fsingle = os.path.basename(fname.strip())
     rep_fl = "$filename"

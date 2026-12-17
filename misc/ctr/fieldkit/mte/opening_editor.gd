@@ -3,7 +3,6 @@ extends VBoxContainer
 const Context = preload("context.gd")
 const Sequence = preload("res://opening/sequence.gd")
 const Screen = preload("res://opening/screen.gd")
-const Dual = preload("res://dual_screen/dual.tscn")
 const SECTIONS := ["Opening", "Title screen", "Professor intro"]
 const PHASE_LABELS := ["Before trainer choice", "After trainer choice", "After partner choice"]
 const MINT := Color("78e3c7")
@@ -33,12 +32,8 @@ var list: ItemList
 var slot := ""
 var page := {}
 var work := HBoxContainer.new()
-var preview: SubViewportContainer
 var bar := HBoxContainer.new()
-var end_button: Button
 var example_button: Button
-var preview_slot := ""
-var old_hero := ""
 var scroll := ScrollContainer.new()
 
 func _style(color: Color, padding: int, radius := 6) -> StyleBoxFlat:
@@ -105,9 +100,6 @@ func _ready() -> void:
 		tabs.append(button)
 	_gap(bar)
 	example_button = _button(bar, "Try example", _example)
-	end_button = _button(bar, "Stop preview", stop_preview, true)
-	end_button.hide()
-	_button(bar, "Preview sequence", start_preview)
 	revert_button = _button(bar, "Revert", reload_data)
 	save_button = _button(bar, "Save opening", save, true)
 	add_child(work)
@@ -143,7 +135,7 @@ func _ready() -> void:
 	reload_data()
 
 func dirty() -> bool:
-	return data != original or is_instance_valid(preview)
+	return data != original
 
 func reload_data() -> void:
 	var current := FileAccess.get_file_as_string(Context.table_path("adventure"))
@@ -162,7 +154,7 @@ func reload_data() -> void:
 	data = candidate.duplicate(true)
 	original = data.duplicate(true)
 	_switch(tab)
-	_message("Edit the opening here. Preview uses your current draft.")
+	_message("This design view shows your current draft.")
 
 func save() -> void:
 	var issue := Sequence.save(data, source)
@@ -172,7 +164,7 @@ func save() -> void:
 	source = FileAccess.get_file_as_string(Context.table_path("adventure"))
 	original = data.duplicate(true)
 	_refresh()
-	_message("Saved. Dual-screen playtest will use this opening.")
+	_message("Saved this opening in the legacy project.")
 
 func _message(text: String, warning := false) -> void:
 	status.text = text
@@ -294,7 +286,7 @@ func _example() -> void:
 	farewell.text = "You and {partner} are ready, {player}. I'll see you on the trail!"
 	data.professor.partner = [farewell]
 	_switch(0)
-	_message("Example loaded into your draft. Preview the sequence, edit it, or revert.")
+	_message("Example loaded into your draft. Edit it or revert.")
 
 func _phase(i: int) -> void:
 	phase = i
@@ -426,7 +418,7 @@ func _form() -> void:
 			_number("Logo width (%)", "logo_width", 10, 100)
 			_number("Logo position Y (%)", "logo_y", 0, 100)
 	elif _rows().is_empty():
-		_label(fields, "Add a clip to begin." if tab == 0 else "Add a dialogue page to this section.", MINT, 17)
+		_label(fields, "Add a clip to begin." if tab == 0 else "Add a dialog page to this section.", MINT, 17)
 		_label(fields, "Empty sections are skipped when the game starts.")
 	elif tab == 0:
 		page = _rows()[selected]
@@ -444,7 +436,7 @@ func _form() -> void:
 	else:
 		page = _rows()[selected]
 		_text("Speaker", "speaker", 40)
-		_label(fields, "Dialogue")
+		_label(fields, "Dialog")
 		var text := TextEdit.new()
 		text.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 		text.custom_minimum_size.y = 104
@@ -483,55 +475,4 @@ func _refresh() -> void:
 	elif tab == 1:
 		notes.text = "The start prompt appears on both screens. {title} uses your project's name."
 	else:
-		notes.text = "Use {title}" + (", {player}" if phase >= 1 else "") + (", {partner}" if phase == 2 else "") + (", {creature}" if page.creature != "" else "") + ". Preview sequence shows the 3D scene and actual choices."
-
-func start_preview() -> void:
-	if is_instance_valid(preview):
-		return
-	var error := Sequence.validate(data, species)
-	if error != "":
-		_message(error, true)
-		return
-	work.hide()
-	for button in bar.get_children():
-		button.visible = button == end_button
-	preview = SubViewportContainer.new()
-	preview.stretch = true
-	preview.size_flags_vertical = SIZE_EXPAND_FILL
-	var viewport := SubViewport.new()
-	viewport.own_world_3d = true
-	viewport.size = Vector2i(1200, 650)
-	preview.add_child(viewport)
-	var dual = Dual.instantiate()
-	old_hero = dual.game.Cast.hero_id
-	preview_slot = "user://opening-preview-%d-%d.dat" % [OS.get_process_id(), Time.get_ticks_usec()]
-	dual.game.journey.path = preview_slot
-	dual.game.config.opening = data.duplicate(true)
-	viewport.add_child(dual)
-	add_child(preview)
-	move_child(preview, status.get_index())
-	_message("Previewing a new game with a temporary save. Stop preview to return to your draft.")
-
-func stop_preview() -> void:
-	if not is_instance_valid(preview):
-		return
-	preview.free()
-	preview = null
-	_cleanup()
-	for button in bar.get_children():
-		button.visible = button != end_button
-	work.show()
-	_refresh()
-	_message("Preview closed. Your project and game saves are unchanged.")
-
-func _cleanup() -> void:
-	if preview_slot == "":
-		return
-	preload("res://art/cast.gd").hero_id = old_hero
-	for suffix in ["", ".tmp", ".bak"]:
-		if FileAccess.file_exists(preview_slot + suffix):
-			DirAccess.remove_absolute(preview_slot + suffix)
-	preview_slot = ""
-
-func _exit_tree() -> void:
-	_cleanup()
+		notes.text = "Use {title}" + (", {player}" if phase >= 1 else "") + (", {partner}" if phase == 2 else "") + (", {creature}" if page.creature != "" else "") + "."
