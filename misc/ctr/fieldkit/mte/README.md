@@ -1,4 +1,4 @@
-# Monster Tamer Essentials — creator milestone 0.2
+# Monster Tamer Essentials — creator milestone 0.3
 
 The Fieldkit prototype is now also a standalone Godot application. Open the parent project with Godot 4.4+ (Compatibility renderer), import resources and press F5, or run:
 
@@ -14,7 +14,30 @@ To play the unchanged reference adventure directly:
 godot --path misc/ctr/fieldkit res://dual_screen/dual.tscn
 ```
 
-## Workflow
+## Build a 3DS source project
+
+Choose **New from 3DS** for a complete, unencrypted 2 GiB Omega Ruby image with product code `CTR-P-ECRA` and NCCH version 2. Extract split ZIPs before opening the image. Give the project a new folder name outside the repository. The importer indexes the main RomFS, reads the executable and icon metadata, checks both copies of the personal data and fingerprints the entire source.
+
+1. The English app label changes the short name in compatible launchers. Leave it blank to keep the source label. The in-game title artwork stays the same.
+2. Choose a national number from 1 through 721 to edit six base stats and the catch rate. **Reset species** removes the current override. **Revert** discards unsaved edits across the project.
+3. Choose **Save settings**, then **Build .3ds**. Select a new filename on a volume with at least 2 GiB free. Builds stream data in chunks, regenerate the RomFS integrity tree, update affected header hashes and preserve the executable, manual, other partitions and original file offsets. A clean build must equal the source byte for byte. The builder rejects mismatched sources, malformed archives, incorrect block hashes and existing output files.
+4. Use **Save checkpoint** to keep a small editable copy. Use **Open project** or **Restore checkpoint** to resume, then **Select original .3ds** to reattach the exact original by SHA-256. Keep the original image even after making a test build.
+
+These projects contain a `project.mteproj` manifest with target `ctr-source` and a `data/cartridge.json` plan. The plan stores the source fingerprint, profile, optional English label and sparse overrides keyed by number. It contains no ROM, game code, save data or filesystem paths. Game files stay on your device. Keep these projects, backups and exported images out of source control.
+
+**Scope.** This target rebuilds a game card around the supplied program. It preserves the original title ID and save identity. Use a separate emulator profile to protect existing saves. Modified images are unsigned and intended for emulator testing. This target does not sign cartridges, compile the original game's source, translate Fieldkit maps or opening scenes, or produce a homebrew `.3dsx`. Choose **New from demo** for independent Fieldkit games.
+
+### Command line
+
+Run from the Fieldkit directory using absolute paths and fresh destinations. The optional fourth import argument sets the English application label.
+
+```sh
+godot --headless --script res://mte/ctr_cli.gd -- import /games/source.3ds /games/Trial
+godot --headless --script res://mte/ctr_cli.gd -- build /games/Trial/project.mteproj /games/source.3ds /games/Trial.3ds
+godot --headless --script res://mte/ctr_cli.gd -- checkpoint /games/Trial/project.mteproj /games/Trial.mtepack
+```
+
+## Fieldkit workflow
 
 1. **New from demo**: choose a *new* project name in an existing writable parent directory. The creator creates a directory named after that name and a `project.mteproj` inside it. The starter content is the original procedural Bellshore demonstration.
 2. **Maps & events**: paint terrain, place events, set encounters or add linked maps. Save maps explicitly.
@@ -34,7 +57,7 @@ Open **Opening & title** or **Professor intro**. Three tabs share one draft. On 
 
 Use PNG, JPG, JPEG or WebP images up to 4096 pixels per side. Selected files are copied immediately under `opening/` with content-based names, so removing a clip or reverting edits may leave unused local files. Checkpoints include only referenced opening media. Keep the originals separately. The optional `opening` block in `data/adventure.json` has its own version number. Existing projects with no block retain the previous startup behavior. Use this revision or later to restore checkpoints with media. These tools target Godot playtesting. Native 3DS playback and export remain separate work.
 
-## Project format (v1)
+## Fieldkit project format (v1)
 
 ```
 My Adventure/
@@ -71,6 +94,9 @@ From Fieldkit:
 ```sh
 godot --headless --import
 godot --headless --script res://tests/mte_project_test.gd
+godot --headless --script res://tests/ctr_source_test.gd
+# Optional local integration check. Reserve 4 GiB for two outputs.
+godot --headless --script res://tests/ctr_source_test.gd -- /games/source.3ds /games/new-test-folder
 godot --headless --script res://tests/opening_test.gd
 # Optional Theora test with a one-second fixture
 ffmpeg -f lavfi -i testsrc2=size=160x96:rate=15 -t 1 -c:v libtheora -y /tmp/mte-film.ogv

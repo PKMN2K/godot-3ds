@@ -4,3 +4,9 @@
 *.uid
 build/
 models/
+
+# Local source images and cartridge builds
+*.3ds
+*.cci
+*.3ds.partial-*
+*.mtepack

@@ -6,6 +6,10 @@ Press **F6** in the running game or use the layout button to alternate between s
 
 For native 3DS development, the [Twin Tides example](../dual_runtime/README.md) builds an independent application with two LCD framebuffers and stylus input. Its C runtime does not interpret the desktop project's GDScript. The existing Sunstone Cay exporter is also available.
 
+## Rebuild a game card
+
+Select **New from 3DS** to create a [3DS source project](mte/README.md#build-a-3ds-source-project) for a local Omega Ruby Rev 2 image. Edit the English app label, base stats and catch rates, then build a full `.3ds` using the original executable. Checkpoints hold just the build settings and fingerprint.
+
 ## Edit how a game starts
 
 In Monster Tamer Essentials, open **Opening & title** and choose **Try example** on a fresh project. Use the [opening editor guide](mte/README.md#opening-title-and-professor-tools) to import movies and stills, design a title screen and write the professor's new-game dialogue.

@@ -2,6 +2,7 @@ extends RefCounted
 ## Versioned editable workspace plus a portable ZIP checkpoint. No engine code,
 ## ROM image, build artifacts or player saves are part of the format.
 const Sequence = preload("res://opening/sequence.gd")
+const Card = preload("ctr_image.gd")
 const Context = preload("context.gd")
 const Records = preload("res://addons/field_guide/records.gd")
 const Document = preload("res://addons/map_painter/document.gd")
@@ -23,7 +24,40 @@ func _manifest(dir: String) -> Dictionary:
 		return {}
 	if not value.get("id") is String or not value.id.is_valid_ascii_identifier() or not Records._label(value.get("title")):
 		return {}
+	if value.get("target", "fieldkit") not in ["fieldkit", Card.TARGET]:
+		return {}
 	return value
+
+func is_card() -> bool:
+	return not Context.root.is_empty() and _manifest(Context.root).get("target") == Card.TARGET
+
+func create_card(dest: String, plan: Dictionary) -> bool:
+	dest = ProjectSettings.globalize_path(dest).simplify_path()
+	var problem := Card.validate(plan)
+	if not problem.is_empty():
+		return _fail(problem)
+	var stage := _stage(dest)
+	if stage.is_empty():
+		return false
+	var meta := {"format":"mte-project", "version":VERSION, "target":Card.TARGET,
+		"id":"mte_" + Crypto.new().generate_random_bytes(16).hex_encode(), "title":dest.get_file()}
+	if not _json(stage.path_join(MANIFEST), meta) or not _json(stage.path_join(Card.TABLE), plan):
+		_clean(stage)
+		return _fail("Unable to save the cartridge project.")
+	return _finish(stage, dest)
+
+func save_card(plan: Dictionary) -> bool:
+	error = Card.validate(plan)
+	if not error.is_empty():
+		return false
+	if not is_card() or Context.read_table("cartridge").get("source_sha256") != plan.source_sha256:
+		return _fail("The active project and source do not match.")
+	var path := Context.table_path("cartridge")
+	var tmp := path + ".tmp-" + Crypto.new().generate_random_bytes(12).hex_encode()
+	if not _json(tmp, plan) or DirAccess.rename_absolute(tmp, path) != OK:
+		DirAccess.remove_absolute(tmp)
+		return _fail("Could not save cartridge settings.")
+	return true
 
 func activate(path: String) -> bool:
 	error = ""
@@ -45,6 +79,11 @@ func activate(path: String) -> bool:
 
 func validate_active() -> bool:
 	error = ""
+	if is_card():
+		if not FileAccess.file_exists(Context.table_path("cartridge")):
+			return _fail("The cartridge plan is missing.")
+		error = Card.validate(Context.read_table("cartridge"))
+		return error.is_empty()
 	for table in TABLES:
 		var source := FileAccess.get_file_as_string(Context.table_path(table))
 		var data = JSON.parse_string(source)
@@ -163,7 +202,7 @@ func create(dest: String, title: String) -> bool:
 	return _finish(stage, dest)
 
 static func allowed(path: String) -> bool:
-	if path == MANIFEST or Sequence.valid_path(path, true):
+	if path in [MANIFEST, Card.TABLE] or Sequence.valid_path(path, true):
 		return true
 	for table in TABLES:
 		if path == "data/%s.json" % table:
@@ -200,15 +239,18 @@ func pack(path: String) -> bool:
 	if not path.ends_with(".mtepack") or FileAccess.file_exists(path):
 		return _fail("Choose a new .mtepack filename.")
 	var files: Array[String] = [MANIFEST]
-	for table in TABLES:
-		files.append("data/%s.json" % table)
-	var cfg := Context.read_table("adventure")
-	if cfg.has("opening"):
-		files.append_array(Sequence.assets(cfg.opening))
-	if files.size() > MAX_FILES:
-		return _fail("Too many project assets.")
-	if not _collect_models(Context.root, "models", files):
-		return false
+	if is_card():
+		files.append(Card.TABLE)
+	else:
+		for table in TABLES:
+			files.append("data/%s.json" % table)
+		var cfg := Context.read_table("adventure")
+		if cfg.has("opening"):
+			files.append_array(Sequence.assets(cfg.opening))
+		if files.size() > MAX_FILES:
+			return _fail("Too many project assets.")
+		if not _collect_models(Context.root, "models", files):
+			return false
 	var temp := path + ".tmp-" + str(OS.get_process_id())
 	var zip := ZIPPacker.new()
 	if zip.open(temp) != OK:
@@ -246,7 +288,7 @@ func _zip_limits(path: String) -> bool:
 	var count := file.get_16()
 	var directory_size := file.get_32()
 	var offset := file.get_32()
-	if file.get_16() != 0 or count != disk_count or count < 7 or count > MAX_FILES or offset + directory_size != end:
+	if file.get_16() != 0 or count != disk_count or count < 2 or count > MAX_FILES or offset + directory_size != end:
 		return false
 	file.seek(offset)
 	var total := 0
@@ -283,10 +325,15 @@ func restore(path: String, dest: String) -> bool:
 			zip.close()
 			return _fail("Unsafe, unexpected or duplicate checkpoint path: " + name)
 		seen[lower] = true
-	for table in TABLES:
-		if not seen.has("data/%s.json" % table):
+	if seen.has(Card.TABLE):
+		if seen.size() != (3 if seen.has("data/") else 2):
 			zip.close()
-			return _fail("Missing data table: " + table)
+			return _fail("A cartridge checkpoint must contain only its manifest and build plan.")
+	else:
+		for table in TABLES:
+			if not seen.has("data/%s.json" % table):
+				zip.close()
+				return _fail("Missing data table: " + table)
 	if not seen.has(MANIFEST):
 		zip.close()
 		return _fail("Missing project manifest.")
@@ -304,7 +351,7 @@ func restore(path: String, dest: String) -> bool:
 			_clean(stage)
 			return _fail("Checkpoint extraction failed: " + name)
 	zip.close()
-	if not DirAccess.dir_exists_absolute(stage.path_join("models")):
+	if not seen.has(Card.TABLE) and not DirAccess.dir_exists_absolute(stage.path_join("models")):
 		DirAccess.make_dir_absolute(stage.path_join("models"))
 	return _finish(stage, dest)
 

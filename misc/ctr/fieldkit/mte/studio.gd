@@ -6,6 +6,7 @@ const Store = preload("project_store.gd")
 const Painter = preload("res://addons/map_painter/painter.gd")
 const OpeningEditor = preload("opening_editor.gd")
 const Database = preload("database.gd")
+const CardEditor = preload("ctr_editor.gd")
 const Dual = preload("res://dual_screen/dual.tscn")
 var store := Store.new()
 var status := Label.new()
@@ -16,6 +17,8 @@ var workspace: Control
 var dialog := FileDialog.new()
 var action := ""
 var restore_path := ""
+var card_path := ""
+var import_model: Button
 var active_page := ""
 var workspace_buttons: Array[Button] = []
 
@@ -41,10 +44,12 @@ func _ready() -> void:
 	var projects := HFlowContainer.new()
 	header.add_child(projects)
 	_button(projects, "New from demo", func(): _choose("new"))
+	_button(projects, "New from 3DS", func(): _choose("source"))
 	_button(projects, "Open project", func(): _choose("open"))
 	_button(projects, "Restore checkpoint", func(): _choose("restore"))
 	workspace_buttons.append(_button(projects, "Save checkpoint", func(): _choose("pack")))
-	workspace_buttons.append(_button(projects, "Import GLB", func(): _choose("model")))
+	import_model = _button(projects, "Import GLB", func(): _choose("model"))
+	workspace_buttons.append(import_model)
 	header.add_child(nav)
 	workspace_buttons.append(_button(nav, "Maps & events", func(): _show_page("maps")))
 	workspace_buttons.append(_button(nav, "Database", func(): _show_page("database")))
@@ -78,7 +83,7 @@ func _home() -> void:
 	welcome.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(welcome)
 	var hint := Label.new()
-	hint.text = "Projects live in their own folders and are not ROMs. The current 3DS compiler remains a separate, restricted native runtime."
+	hint.text = "New from 3DS opens an uncompressed Omega Ruby Rev 2 image. It preserves the original game and saves your changes in a separate project."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(hint)
 
@@ -99,6 +104,9 @@ func _opening(section: int) -> void:
 		workspace._switch(section)
 
 func _can_leave() -> bool:
+	if active_page == "card" and (workspace.busy() or workspace.dirty()):
+		status.text = "Wait for the 3DS operation to finish." if workspace.busy() else "Save or revert 3DS settings first."
+		return false
 	if active_page == "opening" and workspace.dirty():
 		status.text = "Stop the preview, then save or revert your opening changes first."
 		return false
@@ -111,6 +119,8 @@ func _can_leave() -> bool:
 	return true
 
 func _refresh() -> void:
+	nav.visible = not store.is_card()
+	import_model.visible = nav.visible
 	for button in workspace_buttons:
 		button.disabled = Context.root.is_empty()
 	location.text = "No project open" if Context.root.is_empty() else Context.root.path_join(Store.MANIFEST)
@@ -123,11 +133,15 @@ func _choose(kind: String) -> void:
 	dialog.clear_filters()
 	dialog.current_file = ""
 	match kind:
-		"new", "destination":
+		"source":
+			dialog.title = "Select your uncompressed Omega Ruby Rev 2 image"
+			dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+			dialog.add_filter("*.3ds", "Nintendo 3DS card")
+		"new", "destination", "card_folder":
 			dialog.title = "Choose a new project folder name (in an existing parent folder)"
 			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 			dialog.add_filter("*.mteproj", "Project name")
-			dialog.current_file = "My Adventure.mteproj"
+			dialog.current_file = "My 3DS Project.mteproj" if kind == "card_folder" else "My Adventure.mteproj"
 		"open":
 			dialog.title = "Open editable project"
 			dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
@@ -150,6 +164,15 @@ func _choose(kind: String) -> void:
 func _selected(path: String) -> void:
 	var ok := false
 	match action:
+		"source":
+			card_path = path
+			_choose.call_deferred("card_folder")
+			return
+		"card_folder":
+			var dest := path.get_base_dir().path_join(path.get_file().get_basename())
+			_show_page("card", true)
+			workspace.attach(card_path, dest)
+			return
 		"new":
 			var dest := path.get_base_dir().path_join(path.get_file().get_basename())
 			ok = store.create(dest, dest.get_file())
@@ -174,8 +197,18 @@ func _selected(path: String) -> void:
 		status.text = store.error
 		return
 	_refresh()
-	_show_page("maps", true)
-	status.text = "Project ready. Save changes inside each editor before making a checkpoint."
+	_show_page("card" if store.is_card() else "maps", true)
+	if not store.is_card():
+		status.text = "Project ready. Save changes inside each editor before making a checkpoint."
+
+func _import_failed(message: String) -> void:
+	_refresh()
+	if Context.root.is_empty():
+		active_page = ""
+		_home()
+	else:
+		_show_page("card" if store.is_card() else "maps", true)
+	status.text = message
 
 func _validate() -> void:
 	if not _can_leave():
@@ -192,6 +225,10 @@ func _show_page(page: String, force := false) -> void:
 	active_page = page
 	status.text = ""
 	match page:
+		"card":
+			workspace = CardEditor.new()
+			workspace.project_created.connect(_refresh)
+			workspace.import_failed.connect(_import_failed, CONNECT_DEFERRED)
 		"opening":
 			workspace = OpeningEditor.new()
 		"maps":
