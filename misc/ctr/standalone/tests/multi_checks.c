@@ -1,0 +1,617 @@
+/**************************************************************************/
+/*  multi_checks.c                                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#define play application_play
+#include "../game.c"
+#undef play
+
+// Run against the route built by multi_battle_test.gd on the actual ARM runtime.
+static int tests_run, problem, additional;
+#define REQUIRE(cond)                   \
+	do {                                \
+		++tests_run;                    \
+		if (!(cond)) {                  \
+			if (problem && !additional) \
+				additional = __LINE__;  \
+			if (!problem)               \
+				problem = __LINE__;     \
+		}                               \
+	} while (0)
+static int catalog, distinct, now, bad;
+static void fixture(int formation) {
+	wild_group = formation;
+	wild_guest = -1;
+	trainer_id = -1;
+	party_index = 0;
+	reset_search(true);
+	roster.count = 3;
+	for (int i = 0; i < 3; i++) {
+		roster.team[i] = new_member(0, 40);
+		init_history(i, 0, rng);
+	}
+	start_arena(0, 40);
+}
+static void cast_move(int pos, int serial, int to) {
+	int id = serial_index(serial);
+	REQUIRE(id >= 0);
+	if (id < 0) {
+		return;
+	}
+	Unit *a = unit_at(pos);
+	teach(&a->p, 0, id);
+	a->chosen = id;
+	use_attack(pos, 0, to, 0);
+}
+static void exercise_scanner(void) {
+	int x = game.x, y = game.y;
+	open_scanner();
+	REQUIRE(mode == SCANNER && search.count == 3);
+	scanner_input(KEY_A, -1, -1);
+	REQUIRE(mode == FIELD && search.active && search.steps == 40);
+	REQUIRE(ground_method(cell(maps + game.map, search.x, search.y)) == GRASS);
+	game.x = search.x;
+	game.y = search.y;
+	running = true;
+	REQUIRE(track_step() && !search.active && mode == MESSAGE);
+	game.x = x;
+	game.y = y;
+	running = false;
+	open_scanner();
+	search.chain = 4;
+	scanner_input(KEY_A, -1, -1);
+	REQUIRE(search.active && search.pending.level == 12);
+	game.x = search.x;
+	game.y = search.y;
+	int level = search_level[0];
+	REQUIRE(track_step() && mode == BATTLE && fight.foes == 1 && search.hidden);
+	REQUIRE(!memcmp(&search.pending, &unit_at(2)->p, sizeof(Partner)));
+	REQUIRE(search_level[0] == level + 1);
+	conclude(true);
+	REQUIRE(search.chain == 5 && !search.hidden);
+	game.x = x;
+	game.y = y;
+	REQUIRE(persist(1));
+	search_level[0] = 899;
+	REQUIRE(persist(0) && search_level[0] == level + 1);
+}
+static void exercise_groups(void) {
+	REQUIRE(meet_wild(GRASS, false));
+	REQUIRE(fight.horde && living(1) == 5 && fight.players == 1 && unit_at(6)->p.id == 1);
+	ask_actor(0);
+	int supply = game.stock[1];
+	menu = BATTLE_BAG;
+	option = 1;
+	arena_commands(KEY_A, -1, -1);
+	REQUIRE(game.stock[1] == supply && phase == READY);
+	menu = COMMAND;
+	option = 0;
+	arena_commands(KEY_A, -1, -1);
+	REQUIRE(menu == MOVES && can_mega(0));
+	arena_commands(KEY_Y, -1, -1);
+	arena_commands(KEY_A, -1, -1);
+	REQUIRE(phase == TRANSFORM_BEAT && fight.side[0].mega && unit_at(0)->p.id == 2 && !can_mega(0));
+	advance_arena();
+	REQUIRE(phase == AFTER_MOVE && living(1) == 1 && alive(6));
+	for (int iter = 0; phase != READY && iter < 70; iter++) {
+		advance_arena();
+	}
+	REQUIRE(phase == READY && menu == COMMAND && turns_done == 1 && fight.dead == 60);
+	menu = BATTLE_BAG;
+	option = 1;
+	arena_commands(KEY_A, -1, -1);
+	REQUIRE(phase == THROW && game.stock[1] == supply - 1 && attempt.success && enemy.id == 1);
+	advance_arena();
+	REQUIRE(phase == REGISTER && team_size() == 2 && roster.team[1].id == 1);
+	for (int iter = 0; arena_active && iter < 30; iter++) {
+		advance_arena();
+	}
+	REQUIRE(!arena_active && lead.id == 0 && lead.pp[0] == 11 && roster.team[1].training.ball == 2);
+	trainer_id = 0;
+	party_index = 0;
+	next_trainer();
+	ask_actor(0);
+	REQUIRE(fight.players == 2 && fight.foes == 2 && unit_at(3)->held == 3);
+	arena_commands(KEY_A, -1, -1);
+	arena_commands(KEY_Y, -1, -1);
+	arena_commands(KEY_RIGHT, -1, -1);
+	arena_commands(KEY_A, -1, -1);
+	REQUIRE(menu == AIM && fight.count == 2);
+	arena_commands(KEY_RIGHT, -1, -1);
+	arena_commands(KEY_A, -1, -1);
+	REQUIRE(fight.owner == 1 && fight.plan[0].target == 3 && fight.plan[0].mega && unit_at(0)->p.pp[1] == 20);
+	arena_commands(KEY_B, -1, -1);
+	REQUIRE(fight.owner == 0 && !fight.requested);
+	plan_command(STRIKE, 1, 3);
+	REQUIRE(fight.owner == 1);
+	plan_command(STRIKE, 1, 0);
+	REQUIRE(fight.total == 4 && fight.order[0].actor == 1);
+	for (int iter = 0; phase != READY && iter < 40; iter++) {
+		advance_arena();
+	}
+	REQUIRE(fight.side[1].mega && unit_at(0)->p.pp[1] == 19);
+	fixture(1);
+	REQUIRE(fight.players == 2 && living(1) == 2);
+	int hp = unit_at(0)->p.hp;
+	fight.side[0].spikes = 3;
+	switch_to(0, 2, false);
+	REQUIRE(unit_at(0)->index == 2 && unit_at(0)->p.hp < ceiling_hp(&unit_at(0)->p) && roster.team[0].hp == hp);
+	unit_at(0)->p.hp = 0;
+	fight.post = true;
+	arena_next();
+	REQUIRE(phase == FAINT);
+	advance_arena();
+	REQUIRE(menu == REPLACE && phase == READY);
+	arena_commands(KEY_A, -1, -1);
+	REQUIRE(phase == SWITCH_IN && unit_at(0)->index == 0 && alive(0));
+	fixture(1);
+	REQUIRE(can_mega(0) && can_mega(1));
+	species[0].key_stone = 3;
+	species[0].stone = 3;
+	REQUIRE(!can_mega(0));
+	unit_at(0)->held = 3;
+	game.stock[2] = 1;
+	REQUIRE(can_mega(0));
+	transform_mega(0);
+	REQUIRE(!can_mega(1));
+	switch_to(0, 2, false);
+	switch_to(0, 0, false);
+	REQUIRE(unit_at(0)->p.id == 2 && roster.team[0].id == 0);
+	species[0].key_stone = species[0].stone = 0;
+}
+static void outcomes(void) {
+	fixture(1);
+	Unit *a = unit_at(0), *b = unit_at(2);
+	cast_move(0, 14, 2);
+	REQUIRE(a->stage[1] == 2 && b->stage[1] == 0);
+	cast_move(0, 504, 2);
+	REQUIRE(a->stage[1] == 4 && a->stage[2] == -1 && a->stage[3] == 2 && a->stage[4] == -1 && a->stage[5] == 2);
+	cast_move(0, 113, 2);
+	cast_move(0, 115, 2);
+	REQUIRE(fight.side[0].screen == 5 && fight.side[0].reflect == 5);
+	cast_move(0, 191, 2);
+	cast_move(0, 390, 2);
+	cast_move(0, 446, 2);
+	cast_move(0, 564, 2);
+	REQUIRE(fight.side[1].spikes == 1 && fight.side[1].toxic && fight.side[1].rock && fight.side[1].web);
+	cast_move(0, 432, 2);
+	REQUIRE(!fight.side[1].spikes && !fight.side[1].toxic && !fight.side[1].rock && !fight.side[1].web);
+	cast_move(0, 433, 2);
+	cast_move(0, 604, 2);
+	REQUIRE(fight.trick == 5 && battle_terrain == 7 && !set_status(&b->p, SLEEPING));
+	cast_move(0, 240, 2);
+	REQUIRE(weather_left == 5 && battle_weather == 1);
+	for (int n = 0; n < 5; n++) {
+		arena_residual();
+	}
+	REQUIRE(!fight.trick && !weather_left && !terrain_left && !fight.side[0].screen);
+	fixture(1);
+	cast_move(1, 266, 2);
+	cast_move(2, 1, 0);
+	REQUIRE(a->p.hp == a->before && unit_at(1)->p.hp < unit_at(1)->before);
+	cast_move(1, 270, 0);
+	REQUIRE(a->helping);
+	cast_move(0, 469, 2);
+	int hp = unit_at(1)->p.hp;
+	cast_move(2, 57, 0);
+	REQUIRE(a->p.hp == a->before && unit_at(1)->p.hp == hp && unit_at(3)->p.hp < unit_at(3)->before);
+	fixture(1);
+	cast_move(0, 588, 2);
+	cast_move(2, 1, 0);
+	REQUIRE(b->stage[1] == -2 && a->p.hp == a->before);
+	fixture(1);
+	cast_move(0, 91, 2);
+	REQUIRE(a->vanished && a->locked);
+	int pp = a->p.pp[0];
+	use_attack(0, 0, 2, 0);
+	REQUIRE(!a->vanished && !a->locked && b->p.hp < b->before && a->p.pp[0] == pp);
+	cast_move(0, 105, 0);
+	b->p.hp = 1;
+	cast_move(0, 206, 2);
+	REQUIRE(b->p.hp == 1);
+	a->p.hp = 1;
+	cast_move(0, 105, 0);
+	REQUIRE(a->p.hp == 1 + a->before / 2);
+	fixture(1);
+	cast_move(0, 164, 2);
+	REQUIRE(a->sub > 0);
+	int sub = a->sub;
+	hp = a->p.hp;
+	cast_move(2, 1, 0);
+	REQUIRE(a->sub < sub && a->p.hp == hp);
+	cast_move(0, 281, 2);
+	REQUIRE(b->sleep_next == 2);
+	arena_residual();
+	arena_residual();
+	REQUIRE(b->p.condition == SLEEPING);
+	fixture(1);
+	cast_move(0, 195, 2);
+	REQUIRE(a->perish == 4 && unit_at(3)->perish == 4);
+	for (int n = 0; n < 4; n++) {
+		arena_residual();
+	}
+	REQUIRE(!living(0) && !living(1));
+	fixture(1);
+	cast_move(0, 105, 0);
+	b->p.hp = 1;
+	cast_move(0, 369, 2);
+	REQUIRE(!alive(2) && fight.switch_after == 0);
+	fixture(1);
+	cast_move(0, 118, 2);
+	REQUIRE(a->p.pp[0] == moves[serial_index(118)].pp - 1);
+	fixture(1);
+	cast_move(0, 248, 2);
+	REQUIRE(b->delayed == 3 && b->p.hp == b->before);
+	for (int i = 0; i < 3; i++) {
+		arena_residual();
+	}
+	REQUIRE(!b->delayed && b->p.hp < b->before);
+}
+static void more_outcomes(void) {
+	fixture(1);
+	Unit *a = unit_at(0), *b = unit_at(2);
+	int x = game.x, y = game.y;
+	game.x = x - 1;
+	teach(&lead, 0, serial_index(230));
+	open_scanner();
+	REQUIRE(scent_available());
+	scanner_input(KEY_X, -1, -1);
+	REQUIRE(mode == BATTLE && fight.horde && living(1) == 5 && unit_at(6)->base == 1);
+	game.x = x;
+	game.y = y;
+	fixture(1);
+	trainer_id = 0;
+	party_index = 0;
+	next_trainer();
+	b->p.hp = 7;
+	b->p.condition = BURNED;
+	force_out(2);
+	REQUIRE(b->index == 2 && fight.bench[0].hp == 7 && b->done);
+	force_out(2);
+	REQUIRE(b->index == 0 && b->p.hp == 7 && b->p.condition == BURNED && opponent_reserve() == 2);
+	fixture(1);
+	cast_move(0, 547, 2);
+	REQUIRE(a->p.id == 2 && a->base == 0 && ceiling_hp(&a->p) == a->before);
+	cast_move(0, 547, 2);
+	REQUIRE(a->p.id == 0);
+	cast_move(0, 475, 0);
+	REQUIRE(a->weight == 1 && a->stage[5] == 2);
+	fixture(1);
+	a->p.hp = 10;
+	cast_move(0, 273, 0);
+	switch_to(0, 2, false);
+	a->p.hp -= 5;
+	int hp = a->p.hp;
+	arena_residual();
+	REQUIRE(a->p.hp == hp);
+	arena_residual();
+	REQUIRE(a->p.hp > hp);
+	fixture(1);
+	cast_move(0, 366, 0);
+	REQUIRE(fight.side[0].tailwind == 4 && agent_speed(0) == 2 * stat_value(&a->p, 5, 0));
+	cast_move(0, 446, 2);
+	cast_move(0, 390, 2);
+	cast_move(0, 390, 2);
+	cast_move(0, 564, 2);
+	enter_hazards(2);
+	REQUIRE(b->p.hp < b->before && b->p.condition == BAD_POISON && b->stage[5] == -1);
+	fixture(1);
+	cast_move(0, 380, 2);
+	REQUIRE(b->p.changed_ability < 0);
+	cast_move(0, 487, 2);
+	REQUIRE(b->p.type_override[0] == 3);
+	cast_move(0, 571, 2);
+	REQUIRE(has_type(&b->p, 4));
+	cast_move(0, 513, 2);
+	REQUIRE(has_type(&a->p, 4));
+	fixture(1);
+	cast_move(0, 160, 0);
+	REQUIRE(type_at(&a->p, 0) == moves[serial_index(160)].type);
+	cast_move(0, 266, 0);
+	REQUIRE(a->redirect);
+	cast_move(0, 501, 0);
+	REQUIRE(fight.side[0].quick);
+	cast_move(2, 98, 0);
+	REQUIRE(a->p.hp == a->before);
+	fixture(1);
+	cast_move(0, 203, 0);
+	REQUIRE(a->endure);
+	a->p.hp = 1;
+	cast_move(2, 1, 0);
+	REQUIRE(alive(0) && a->p.hp == 1);
+	fixture(1);
+	cast_move(0, 258, 0);
+	REQUIRE(battle_weather == 3);
+	cast_move(0, 241, 0);
+	cast_move(0, 74, 0);
+	REQUIRE(a->stage[1] == 2 && a->stage[3] == 2);
+	cast_move(0, 76, 2);
+	REQUIRE(!a->charging);
+	fixture(1);
+	cast_move(0, 601, 0);
+	REQUIRE(a->locked && !a->stage[3]);
+	use_attack(0, 0, 0, 0);
+	REQUIRE(a->stage[3] == 2 && a->stage[4] == 2 && a->stage[5] == 2);
+	fixture(1);
+	cast_move(0, 254, 0);
+	cast_move(0, 254, 0);
+	REQUIRE(a->stock == 2 && a->stage[4] == 2);
+	a->p.hp = 1;
+	cast_move(0, 256, 0);
+	REQUIRE(!a->stock && !a->stage[4] && a->p.hp == 1 + a->before / 2);
+	fixture(1);
+	cast_move(0, 227, 2);
+	REQUIRE(!b->encore);
+	b->last = serial_index(1);
+	cast_move(0, 227, 2);
+	REQUIRE(b->encore == 3 && b->encore_id == b->last);
+	cast_move(0, 50, 2);
+	REQUIRE(b->disabled == 4 && !can_pick(2, 0));
+	fixture(1);
+	cast_move(0, 433, 0);
+	cast_move(0, 433, 0);
+	REQUIRE(!fight.trick);
+	cast_move(0, 472, 0);
+	REQUIRE(fight.wonder == 5);
+	cast_move(0, 478, 0);
+	REQUIRE(fight.magic == 5);
+	cast_move(0, 356, 0);
+	REQUIRE(fight.gravity == 5);
+	fixture(1);
+	cast_move(0, 219, 0);
+	cast_move(2, 86, 0);
+	REQUIRE(!a->p.condition);
+	cast_move(0, 115, 0);
+	cast_move(0, 113, 0);
+	cast_move(2, 280, 0);
+	REQUIRE(!fight.side[0].reflect && !fight.side[0].screen);
+	fixture(1);
+	cast_move(0, 171, 2);
+	REQUIRE(!b->nightmare);
+	b->p.condition = SLEEPING;
+	cast_move(0, 171, 2);
+	REQUIRE(b->nightmare);
+	b->p.condition = HEALTHY;
+	cast_move(0, 102, 2);
+	REQUIRE(!a->temporary);
+	b->last = serial_index(85);
+	cast_move(0, 102, 2);
+	REQUIRE(a->temporary && knows(&a->p, b->last));
+	save_team();
+	REQUIRE(!knows(&lead, b->last));
+	fixture(1);
+	cast_move(0, 493, 2);
+	REQUIRE(b->p.changed_ability != 0);
+	cast_move(0, 384, 2);
+	REQUIRE(a->stage[1] == 0);
+	a->stage[1] = 3;
+	b->stage[1] = -1;
+	cast_move(0, 384, 2);
+	REQUIRE(a->stage[1] == -1 && b->stage[1] == 3);
+	cast_move(0, 576, 2);
+	REQUIRE(b->stage[1] == -3);
+	fixture(1);
+	teach(&a->p, 0, serial_index(518));
+	teach(&unit_at(1)->p, 0, serial_index(519));
+	queue_action((Choice){ .actor = 1, .kind = STRIKE, .slot = 0, .target = 2 });
+	cast_move(0, 518, 2);
+	REQUIRE(b->p.hp == b->before && fight.side[0].pledge == 324);
+	fight.current = 1;
+	cast_move(1, 519, 2);
+	REQUIRE(fight.side[0].rainbow == 4 && b->p.hp < b->before);
+	fixture(1);
+	cast_move(0, 514, 2);
+	REQUIRE(b->p.hp < b->before);
+	cast_move(0, 415, 2);
+	a->held = 3;
+	cast_move(0, 271, 2);
+	REQUIRE(!a->held && b->held == 3);
+	cast_move(0, 282, 2);
+	REQUIRE(!b->held);
+	fixture(1);
+	cast_move(0, 196, 2);
+	cast_move(0, 381, 0);
+	REQUIRE(fight.side[0].lucky == 5);
+	cast_move(0, 581, 0);
+	REQUIRE(battle_terrain == 9);
+	cast_move(0, 580, 0);
+	REQUIRE(battle_terrain == 8);
+	fixture(1);
+	int base = serial_index(573);
+	REQUIRE(hit_factor(0, 2, moves + base, moves[base].routine) == 8);
+	cast_move(0, 199, 2); // Lock-On makes the stat check independent of the 95% accuracy roll.
+	REQUIRE(a->focus_pos == 3);
+	cast_move(0, 557, 2);
+	REQUIRE(a->stage[2] == -1 && a->stage[4] == -1 && a->stage[5] == -1);
+	fixture(1);
+	cast_move(0, 389, 2);
+	REQUIRE(b->p.hp == b->before);
+	b->chosen = serial_index(1);
+	cast_move(0, 389, 2);
+	REQUIRE(b->p.hp < b->before);
+	fixture(1);
+	b->p.hp = 1;
+	cast_move(0, 565, 2);
+	REQUIRE(!alive(2) && a->stage[1] == 2);
+	fixture(1);
+	cast_move(0, 173, 2);
+	REQUIRE(b->p.hp == b->before);
+	a->p.condition = SLEEPING;
+	a->p.turns = 2;
+	cast_move(0, 173, 2);
+	REQUIRE(a->p.turns == 1 && b->p.hp < b->before);
+	fixture(1);
+	cast_move(0, 166, 2);
+	REQUIRE(!a->temporary);
+	fixture(1);
+	a->p.hp = 55;
+	b->p.hp = 87;
+	cast_move(0, 283, 2);
+	REQUIRE(b->p.hp == 55);
+	fixture(1);
+	a->stage[2] = 5;
+	cast_move(0, 226, 2);
+	REQUIRE(fight.switch_after == 0 && fight.swap);
+	switch_to(0, 2, true);
+	REQUIRE(a->stage[2] == 5);
+}
+// Keep both slots occupied through a trainer replacement, then make sure
+// the reward is paid only once and the active forms never enter the save.
+static void finish_double(void) {
+	fixture(1);
+	trainer_id = 0;
+	party_index = 0;
+	int money = game.coins;
+	next_trainer();
+	ask_actor(0);
+	for (int step_no = 0; step_no < 80 && arena_active; step_no++) {
+		if (phase != READY) {
+			advance_arena();
+			continue;
+		}
+		if (menu == REPLACE || menu == PIVOT || menu == LEARN) {
+			arena_commands(KEY_A, -1, -1);
+			continue;
+		}
+		int index = fight.owner;
+		fight.requested = can_mega(index);
+		plan_command(STRIKE, 1, choose_live(1, false));
+	}
+	REQUIRE(!arena_active && game.won[0] && game.coins == money + trainers[0].reward);
+	REQUIRE(fight.next == 3 && !living(1) && lead.id == 0 && roster.team[1].id == 0);
+	REQUIRE(lead.pp[1] < 20 && roster.team[1].pp[1] < 20);
+}
+static void sweep(void) {
+	bool seen[381] = { 0 };
+	for (int serial = 1; serial <= 621; serial++) {
+		now = serial;
+		int id = serial_index(serial);
+		REQUIRE(id >= 0);
+		if (id < 0) {
+			continue;
+		}
+		int rule = moves[id].routine;
+		if (!seen[rule]) {
+			seen[rule] = true;
+			distinct++;
+		}
+		catalog++;
+		for (int variant = 0; variant < 2; variant++) {
+			fixture(variant ? 2 : 1);
+			Unit *a = unit_at(0), *b = unit_at(2);
+			if (variant) {
+				a->held = 4;
+				a->p.hp /= 2;
+				a->consumed = true;
+				b->last = b->chosen = serial_index(1);
+				b->p.condition = POISONED;
+				b->p.hp /= 2;
+				a->last_hit = b->last;
+				a->source = 2;
+				a->received = 3;
+				a->physical = true;
+			}
+			if (rule == 92 || rule == 97) {
+				a->p.condition = SLEEPING;
+				a->p.turns = 2;
+			}
+			cast_move(0, serial, moves[id].aim == ALLY_ONLY && !variant ? 1 : 2);
+			// Check that the actual user paid for the move even on a miss. Sketch,
+			// Mimic and Transform can replace that slot. Ally Switch moves the user.
+			Unit *actor = a->index == 0 ? a : unit_at(1);
+			if (rule != 57 && rule != 82 && rule != 95 && rule != 83 && rule != 97 && rule != 180 && rule != 242) {
+				if (actor->p.pp[0] != moves[id].pp - 1 && !bad) {
+					bad = serial;
+				}
+				REQUIRE(actor->p.pp[0] == moves[id].pp - 1);
+			}
+			if (!variant) {
+				const Move *m = moves + id;
+				if (m->category != 2 && m->power > 1 && m->accuracy == 100 && m->aim == SELECT_ONE &&
+						!charging_move(rule) && rule != 8 && rule != 45 && rule != 92 && rule != 122 && rule != 148 && rule != 246 && rule != 248 && rule != 338) {
+					if (b->p.hp == b->before && !bad) {
+						bad = serial;
+					}
+					REQUIRE(b->p.hp < b->before);
+				}
+				if (m->category == 2 && m->aim == SELF_ONLY && m->stage && m->change > 0 && m->chance == 100 && rule != 365) {
+					if (a->stage[m->stage] != m->change && !bad) {
+						bad = serial;
+					}
+					REQUIRE(a->stage[m->stage] == m->change);
+				}
+			}
+			if (a->locked && a->p.hp && alive(2)) {
+				use_attack(0, a->locked - 1, 2, 0);
+			}
+			arena_residual();
+			bool valid = !duo[0] && !duo[1];
+			for (int j = 0; j < LANES; j++) {
+				Unit *u = unit_at(j);
+				valid &= u->p.id >= 0 && u->p.id < num_species && u->p.hp >= 0 && u->p.hp <= ceiling_hp(&u->p) && u->p.condition <= BAD_POISON;
+				for (int k = 1; k < 8; k++) {
+					valid &= abs(u->stage[k]) <= 6;
+				}
+			}
+			if (!valid && !bad) {
+				bad = serial;
+			}
+			REQUIRE(valid);
+		}
+	}
+	REQUIRE(catalog == 621 && distinct == 361);
+}
+static void verify_multi(void) {
+	REQUIRE(advanced && num_species == 3 && num_moves == 626);
+	if (!problem) {
+		rng = 304831;
+		exercise_scanner();
+		exercise_groups();
+		outcomes();
+		more_outcomes();
+		finish_double();
+		sweep();
+	}
+	arena_active = false;
+	phase = READY;
+	char line[150];
+	if (problem) {
+		snprintf(line, sizeof line, "Lines %d, %d. Move %d / %d.", problem, additional, bad, now);
+	} else {
+		snprintf(line, sizeof line, "%d checks passed. %d moves, %d effect IDs. Two scenarios each.", tests_run, catalog, distinct);
+	}
+	say(problem ? "Multi check failed" : "Multi checks passed", line, FIELD);
+}
+int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
+	int r = application_play(upper, lower, 0, -1, -1);
+	if (frame == 6) {
+		verify_multi();
+	}
+	return r;
+}

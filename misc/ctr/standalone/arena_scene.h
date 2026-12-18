@@ -1,0 +1,109 @@
+/**************************************************************************/
+/*  arena_scene.h                                                         */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#ifndef ARENA_SCENE_H
+#define ARENA_SCENE_H
+
+// Stagger wild groups so all five targets stay visible behind the player.
+static void arena_scene(int start, float t, uint32_t ground) {
+	float x[LANES], z[LANES], scale[LANES] = { 0 }, lift[LANES] = { 0 }, u = progress();
+	float hit = 0;
+	if (phase == AFTER_MOVE && move_hits) {
+		float steps = unit(u * 1.25f) * move_hits;
+		hit = steps - floorf(steps);
+	}
+	for (int k = 0; k < LANES; k++) {
+		Unit *a = unit_at(k);
+		bool foe = team_of(k);
+		int n = foe ? fight.foes : fight.players, rank = k - start_of(foe);
+		x[k] = n == 5 ? 1.5f * (rank - 2) : n == 2 ? (rank ? 1.48f : -1.48f)
+				: foe							   ? 1.64f
+												   : -1.26f;
+		z[k] = foe ? (n == 5 ? -1.72f - (rank % 2) * .77f : -1.79f) : 1.17f;
+		if (a->index < 0 || (!foe && phase == ARRIVE_FOE) || (foe && caught_rewards())) {
+			continue;
+		}
+		if (!alive(k) && (fight.dead & (1 << k)) && !((phase == FAINT && fight.actor == k) || ((phase == AFTER_MOVE || phase == AFTER_ROUND) && a->before > 0))) {
+			continue;
+		}
+		float r = n == 5 ? .65f : n == 2 ? 1.07f
+										 : 1.27f;
+		disc(x[k], .006f, z[k], r, r * .86f, ink(0xc5e580));
+		disc(x[k], .009f, z[k], r * .93f, r * .79f, ink(ground));
+		float amount = 1.f;
+		if ((phase == ARRIVE_FOE && foe) || (phase == ARRIVE_PLAYER && !foe) || ((phase == NEXT_SEND || phase == SWITCH_IN) && fight.actor == k) || (phase == BREAK_OUT && foe)) {
+			amount = unit(3 * u);
+		}
+		if (phase == FAINT && fight.actor == k) {
+			amount = 1 - unit(1.64f * u);
+		}
+		if (a->vanished) {
+			amount = 0;
+		}
+		if (phase == TRANSFORM_BEAT && fight.actor == k) {
+			float glow = sinf(TAU * .5f * u);
+			amount = .65f + .35f * u + .32f * glow;
+			disc(x[k], .022f, z[k], r * glow, r * glow, ink(0xa8fff8));
+			sparks(x[k], .94f, z[k] + .3f, u, 0xf1a7ff);
+			sparks(x[k], .55f, z[k] - .1f, unit(u * 1.45f), 0xfcffce);
+		}
+		if (a->p.training.shiny && (phase == ARRIVE_PLAYER || phase == ARRIVE_FOE)) {
+			sparks(x[k], .9f, z[k], u, 0xffdb61);
+		}
+		scale[k] = amount * (foe ? (n == 5 ? .96f : n == 2 ? 1.44f
+														   : 1.68f)
+								 : 1.18f);
+		if (k == fight.actor && hit) {
+			float dash = sinf(TAU * .5f * unit(hit * 1.65f));
+			z[k] += dash * (foe ? 1 : -1) * (last_category ? .21f : .93f);
+			lift[k] = .25f * dash;
+		}
+		if ((fight.hit & (1 << k)) && hit > .48f) {
+			x[k] += .12f * sinf((hit - .48f) * TAU * 3);
+		}
+		shadow(x[k], .015f, z[k], .45f * scale[k]);
+	}
+	if (fight.actor >= 0 && hit) {
+		for (int j = 0; j < LANES; j++) {
+			if (fight.hit & (1 << j)) {
+				impact(hit, x[fight.actor], z[fight.actor], x[j], z[j]);
+			}
+		}
+	}
+	sendBatch(start, &paper);
+	for (int k = 0; k < LANES; k++) {
+		if (scale[k] > .01f) {
+			float angle = (team_of(k) ? 0.f : 3.14f) + (team_of(k) ? -1 : 1) * x[k] * .28f;
+			companion(unit_at(k)->p.id, x[k], .04f + .054f * fabsf(sinf(t + k)) + lift[k], z[k], angle + .08f * sinf(t * .7f + k), scale[k]);
+		}
+	}
+}
+
+#endif // ARENA_SCENE_H

@@ -42,12 +42,13 @@ enum { HEALTHY,
 typedef struct {
 	uint16_t known[4]; // One-based move IDs. Zero terminates the list.
 	uint8_t iv[6], ev[6];
-	uint8_t location, met_level, ball; // One-based IDs. Older saves lack an origin.
+	uint8_t location, met_level, ball, shiny; // One-based IDs. Older saves lack an origin.
 } Training;
 typedef struct {
 	int id, level, hp, xp;
 	uint8_t pp[4], condition, turns, nature, slot;
 	Training training;
+	int base_hp, type_override[3], changed_ability, battle_stats[6];
 } Partner;
 _Static_assert(offsetof(Partner, training) == 24, "Legacy party member size");
 typedef struct {
@@ -81,6 +82,12 @@ typedef struct {
 	FieldLog log;
 	uint32_t sum;
 } FieldSave;
+typedef struct {
+	FieldSave base;
+	uint16_t levels[MAX_SPECIES];
+	uint32_t sum;
+} SearchSave;
+static uint16_t search_level[MAX_SPECIES];
 static FieldLog field_log;
 static uint64_t visited;
 static Collection roster;
@@ -90,7 +97,7 @@ static int team_size(void) {
 	return min2(roster.count, 6);
 }
 static int ceiling_hp(const Partner *p) {
-	return (2 * species[p->id].hp + p->training.iv[0] + p->training.ev[0] / 4) * p->level / 100 + p->level + 10;
+	return (2 * (p->base_hp ? p->base_hp : species[p->id].hp) + p->training.iv[0] + p->training.ev[0] / 4) * p->level / 100 + p->level + 10;
 }
 static int slots(const Partner *p) {
 	int n = 0;
@@ -129,6 +136,13 @@ static void restore_partner(Partner *p) {
 	}
 }
 static const Ability *ability_of(const Partner *p) {
+	static const Ability suppressed = { .name = "Suppressed" };
+	if (p->changed_ability < 0) {
+		return &suppressed;
+	}
+	if (p->changed_ability > 0) {
+		return abilities + p->changed_ability - 1;
+	}
 	const Species *s = species + p->id;
 	int id = s->abilities[p->slot];
 	return abilities + (id < 0 ? s->abilities[0] : id);
@@ -141,6 +155,7 @@ static Partner new_member(int id, int level) {
 	for (int i = 0; i < 6; i++) {
 		p.training.iv[i] = roll(32);
 	}
+	p.training.shiny = !roll(4096);
 	initial_moves(&p);
 	restore_partner(&p);
 	return p;
@@ -397,15 +412,28 @@ static int persist(int write) {
 	if (FSUSER_OpenFileDirectly(&h, ARCHIVE_SDMC, (FS_Path){ PATH_EMPTY, 1, "" }, (FS_Path){ PATH_ASCII, strlen(path) + 1, path }, write ? FS_OPEN_CREATE | FS_OPEN_WRITE : FS_OPEN_READ, 0) < 0) {
 		return 0;
 	}
-	static FieldSave save;
+	static SearchSave save;
 	bool ok;
 	if (write) {
 		uint32_t done = 0;
-		make_save(&save);
+		make_save(&save.base);
+		memcpy(save.levels, search_level, sizeof search_level);
+		save.sum = checksum(&save, offsetof(SearchSave, sum));
 		ok = FSFILE_Write(h, &done, 0, &save, sizeof save, FS_WRITE_FLUSH) >= 0 && done == sizeof save;
 	} else {
 		u64 bytes = 0;
-		ok = FSFILE_GetSize(h, &bytes) >= 0 && readable_size(bytes) && read_all(h, 0, &save, bytes) && restore_save(&save, bytes);
+		ok = FSFILE_GetSize(h, &bytes) >= 0 && (bytes == sizeof save || readable_size(bytes)) && read_all(h, 0, &save, bytes);
+		if (ok && bytes == sizeof save) {
+			ok = save.sum == checksum(&save, offsetof(SearchSave, sum)) && restore_save(&save.base, sizeof save.base);
+			if (ok) {
+				memcpy(search_level, save.levels, sizeof search_level);
+			}
+		} else if (ok) {
+			ok = restore_save(&save.base, bytes);
+			if (ok) {
+				memset(search_level, 0, sizeof search_level);
+			}
+		}
 	}
 	FSFILE_Close(h);
 	return ok;

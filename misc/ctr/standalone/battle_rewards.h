@@ -64,6 +64,7 @@ static void pending_evolutions(void) {
 	}
 }
 static void end_match(bool win) {
+	finish_search(win || captured);
 	grace_steps = 3;
 	if (lead.condition == BAD_POISON) {
 		lead.turns = 0;
@@ -98,6 +99,7 @@ static int healthy_reserve(void) {
 	return -1;
 }
 static void defeat(void) {
+	reset_search(true);
 	if (trainer_id >= 0 && match[trainer_id][3]) {
 		play_clip(&music, match[trainer_id][3], false);
 	}
@@ -128,6 +130,10 @@ static void replace_lead(void) {
 	feedback_line("Send out a healthy partner.");
 }
 static void continue_match(void) {
+	if (arena_active) {
+		arena_after_rewards();
+		return;
+	}
 	if (!lead.hp) {
 		replace_lead();
 		return;

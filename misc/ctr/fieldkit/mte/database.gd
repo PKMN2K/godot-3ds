@@ -4,6 +4,7 @@ const Context = preload("context.gd")
 const Records = preload("res://addons/field_guide/records.gd")
 const Fields = preload("record_fields.gd")
 var tables := ["species", "moves", "trainers", "items"]
+var import_moves: Button
 var fields: Fields
 var switch_view: Button
 var table := OptionButton.new()
@@ -47,6 +48,10 @@ func _ready() -> void:
 		switch_view.text = "Advanced JSON"
 		switch_view.pressed.connect(_switch_view)
 		bar.add_child(switch_view)
+		import_moves=Button.new()
+		import_moves.text="Import moves…"
+		import_moves.pressed.connect(_import_moves)
+		bar.add_child(import_moves)
 		code.hide()
 	code.size_flags_vertical = SIZE_EXPAND_FILL
 	code.gutters_draw_line_numbers = true
@@ -117,6 +122,9 @@ func _refresh() -> void:
 	if updating:
 		return
 	var changed := dirty()
+	if import_moves:
+		import_moves.visible=tables[table.selected]=="moves"
+		import_moves.disabled=changed
 	table.disabled = changed
 	entry.disabled = changed or entry.item_count == 0
 	duplicate_button.disabled = entry.disabled
@@ -141,3 +149,51 @@ func _save() -> void:
 		return
 	_load_table(key)
 	message.text = "Saved " + key + "."
+
+func _import_moves() -> void:
+	var picker:=FileDialog.new()
+	picker.title="Select your Omega Ruby Rev 2 image"
+	picker.file_mode=FileDialog.FILE_MODE_OPEN_FILE
+	picker.access=FileDialog.ACCESS_FILESYSTEM
+	picker.add_filter("*.3ds,*.cci","Omega Ruby Rev 2")
+	picker.canceled.connect(picker.queue_free)
+	picker.file_selected.connect(func(path):
+		picker.queue_free()
+		var rows:=preload("move_profiles.gd").from_image(path)
+		if rows.has("error"):
+			message.text=rows.error
+			return
+		var prompt:=ConfirmationDialog.new()
+		prompt.title="Import standalone moves"
+		prompt.dialog_text="Append missing records from move_001 through move_621? Existing IDs stay unchanged.\nThe new moves will be available in the level-up and egg move lists."
+		prompt.confirmed.connect(func():
+			prompt.queue_free()
+			var issue:=append_moves(rows)
+			if issue: message.text=issue
+			else:
+				_load_table("move_001")
+				message.text="Imported missing move profiles. Existing records were preserved."
+		)
+		prompt.canceled.connect(prompt.queue_free)
+		add_child(prompt)
+		prompt.popup_centered()
+	)
+	add_child(picker)
+	picker.popup_centered_ratio(0.8)
+
+func append_moves(rows: Dictionary) -> String:
+	var path:=Context.table_path("moves")
+	if dirty() or tables[table.selected]!="moves" or not Context.read_table("adventure").has("standalone") or FileAccess.get_file_as_string(path)!=source:
+		return "Reload the standalone move table first."
+	var all:=Context.read_table("moves")
+	var types:=Records.Battle.current_types()
+	for key in rows:
+		if all.has(key): continue
+		var issue:=Records.validate("moves",rows[key],types)
+		if issue: return key+" • "+issue
+		all[key]=rows[key]
+	if all.size()>1024: return "This import would exceed 1,024 moves."
+	var temp:=Context.data_dir().path_join(".moves.tmp")
+	if not Records._write_verified("user://field-guide-%s-moves.bak"%Context.scope(),source) or not Records._write_verified(temp,JSON.stringify(all,"  ",false)) or DirAccess.rename_absolute(temp,path)!=OK:
+		return "Unable to save the move table."
+	return ""

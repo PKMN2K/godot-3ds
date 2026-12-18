@@ -876,6 +876,16 @@ static void world_view(void) {
 	scenery(m);
 	vertexLimit = CAPACITY - reserve;
 	event_shapes(m);
+	if (search.active) {
+		// An NPC draw leaves its local transform bound. The marker uses map coordinates.
+		transform(0, 0, 0, 0, 1);
+		int start = cursor3d;
+		float tx = search.x, tz = search.y, h = height_at(m, tx, tz) + .94f + .08f * sinf(frame * .13f);
+		disc(tx, h - .4f, tz, .44f, .44f, ink(0xffc54f));
+		taper(tx, h, tz, .03f, .03f, .32f, .15f, 0xffb739);
+		puff(tx, h + .46f, tz, .12f, .12f, .12f, 0xffed98, 2);
+		sendBatch(start, &paper);
+	}
 	vertexLimit = CAPACITY - 6;
 	float stride = step ? sinf((stepTicks - step) * TAU / (stepTicks * 2)) * (((game.x + game.y) & 1) ? 1 : -1) : 0;
 	draw_person(player, 0, x, height, z, step ? atan2f(stepx, stepy) : face * TAU * .25f, stride, fabsf(stride), false);
@@ -889,13 +899,27 @@ static void companion(int index, float x, float y, float z, float angle, float s
 		return;
 	}
 	int start = cursor3d;
-	uint32_t body = index % 2 ? 0x52d19d : 0x68aff2;
-	uint32_t tip = index % 2 ? 0x199777 : 0x316baf;
+	bool mega = false;
+	if (arena_active) {
+		for (int k = 0; k < LANES; k++) {
+			if (unit_at(k)->p.id == index && unit_at(k)->base != index && unit_at(k)->index >= 0 && !unit_at(k)->transformed) {
+				mega = true;
+			}
+		}
+	}
+	uint32_t body = mega ? 0xad8dff : index % 2 ? 0x52d19d
+												: 0x68aff2;
+	uint32_t tip = mega ? 0x7549cc : index % 2 ? 0x199777
+											   : 0x316baf;
 	puff(0, .39f, 0, .435f, .354f, .37f, body, 1);
 	puff(0, .33f, .21f, .346f, .252f, .19f, 0xfff3cb, 1);
 	puff(0, .21f, -.39f, .16f, .16f, .18f, tip, 1);
 	for (int k = -1; k <= 1; k += 2) {
 		float side = k;
+		if (mega) {
+			ring(side * .22f, .38f, -.15f, .125f, .08f, side * .57f, .78f, -.25f, 0, 0, 0xffd677, 1, 1);
+			ring(side * .14f, .64f, -.15f, .094f, .075f, side * .18f, 1.12f, -.2f, 0, 0, 0x72ffe0, 1, 1);
+		}
 		puff(side * .28f, .082f, .079f, .13f, .081f, .19f, tip, 1);
 		ring(side * .215f, .58f, 0, .087f, .06f, side * .29f, .812f, -.04f, .124f, .089f, body, 1, 1);
 		ring(side * .29f, .812f, -.04f, .124f, .089f, side * .337f, 1, -.082f, 0, 0, tip, 1, 1);
@@ -968,6 +992,7 @@ static void impact(float a, float px, float pz, float fx, float fz) {
 	}
 	sparks(tx, .88f, tz + .32f, unit((a - .44f) / .55f), c);
 }
+#include "arena_scene.h"
 static void duel_scene(void) {
 	float t = frame * .095f;
 	float u = progress(), strike = 0;
@@ -978,6 +1003,9 @@ static void duel_scene(void) {
 	float lunge = (last_category == 1 ? .30f : 1.f) * sinf(TAU * .5f * unit(strike * 1.5f));
 	float a = activeSide ? 0 : lunge, b = activeSide ? lunge : 0;
 	float px = -1.23f + .55f * a, pz = 1.34f - .53f * a, fx = 2.05f - .69f * b, fz = -1.78f + .67f * b;
+	// The close-up for a throw follows the acting partner, including any
+	// temporary form. The roster retains its original species until battle ends.
+	const Partner *thrower = arena_active && fight.actor >= 0 && fight.actor < FOES ? &unit_at(fight.actor)->p : &lead;
 	float ally = 1.f, foe = 1.f, zoom = 0;
 	if (phase == ARRIVE_FOE && !arrival_samples) {
 		ally = 0;
@@ -991,14 +1019,14 @@ static void duel_scene(void) {
 		ally = unit(u * 3);
 	}
 	if (phase == FAINT) {
-		if (!lead.hp) {
+		if (!thrower->hp) {
 			ally = 1 - unit(u * 1.65f);
 		}
 		if (!enemy.hp) {
 			foe = 1 - unit(u * 1.65f);
 		}
 	} else if (phase != ACT && phase != RESIDUAL) {
-		if (!lead.hp) {
+		if (!thrower->hp) {
 			ally = 0;
 		}
 		if (!enemy.hp) {
@@ -1029,7 +1057,12 @@ static void duel_scene(void) {
 			px -= bump;
 		}
 	}
-	pose(1.93f * zoom, .61f - .13f * zoom, -1.64f * zoom, .045f * sinf(t * .166f), .195f, 4.95f - 2.43f * zoom, 2.28f);
+	bool show_group = arena_active && !arrival_samples && phase != THROW && phase != REGISTER;
+	if (show_group) {
+		pose(0, .74f, 0, 0, .425f, 5.58f, 2.28f);
+	} else {
+		pose(1.93f * zoom, .61f - .13f * zoom, -1.64f * zoom, .045f * sinf(t * .166f), .195f, 4.95f - 2.43f * zoom, 2.28f);
+	}
 	int scene = maps[game.map].backdrop;
 	bool water = trainer_id < 0 && (wild_kind == SURF || wild_kind == FISH);
 	if (trainer_id < 0 && wild_kind == CAVE) {
@@ -1066,6 +1099,10 @@ static void duel_scene(void) {
 		for (int j = 0; j < 4; j++) {
 			grass_blade(x * .84f + j * .14f, 0, z * .83f, .21f + (j % 2) * .11f, .07f);
 		}
+	}
+	if (show_group) {
+		arena_scene(start, t, water ? 0x74cbe2 : pads[scene]);
+		return;
 	}
 	for (int k = 0; k < 2; k++) {
 		float x = k ? 2.05f : -1.23f, z = k ? -1.78f : 1.34f;
@@ -1110,7 +1147,7 @@ static void duel_scene(void) {
 		return;
 	}
 	if (ally > .01f) {
-		companion(lead.id, px, .042f + .052f * fabsf(sinf(t)) + .18f * a, pz, 1.92f + .09f * sinf(t * .7f), 1.31f * ally);
+		companion(thrower->id, px, .042f + .052f * fabsf(sinf(t)) + .18f * a, pz, 1.92f + .09f * sinf(t * .7f), 1.31f * ally);
 	}
 	if (foe > .01f) {
 		companion(enemy.id, fx, .043f + .063f * fabsf(cosf(t)) + .2f * b, fz, -.79f + .12f * cosf(t * .8f), 1.72f * foe);

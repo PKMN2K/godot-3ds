@@ -225,7 +225,17 @@ static func check_species(id: String, row, native: bool, species := {}, moves :=
 		return "Missing Pokémon record."
 	for field in row:
 		var v = row[field]
-		if RANGES.has(field):
+		if not native and field=="song_form":
+			if not v is String or (v!="" and (not species.has(v) or v==id)): return "Choose a different species record for the alternate form."
+		elif not native and field in ["mega","stone","key_stone","mega_move"]:
+			if not v is String: return "Choose a Mega Evolution requirement."
+			if v!="":
+				if field=="mega" and (not species.has(v) or v==id): return "Choose a different species record for the Mega form."
+				if field=="mega_move" and not moves.has(v): return "Unknown required move."
+				if field in ["stone","key_stone"] and not items.has(v): return "Unknown Mega Evolution item."
+				if row.get("mega","")=="": return "Choose a Mega form first."
+				if row.get("stone","")=="" and row.get("mega_move","")=="": return "Select a held stone or a required move."
+		elif RANGES.has(field):
 			if not whole(v,RANGES[field][0],RANGES[field][1]):
 				return "Check " + field + "."
 		elif field in ["base","ev"]:

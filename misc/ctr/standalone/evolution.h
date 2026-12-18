@@ -38,8 +38,8 @@ static int reputation(void) {
 	}
 	return points;
 }
-static void used_move(int id) {
-	History *h = journey.partners;
+static void record_move(int index, int id) {
+	History *h = journey.partners + index;
 	for (int i = 0; i < 64; i++) {
 		MoveUsage *usage = h->used + i;
 		if (!usage->id || usage->id == id + 1) {

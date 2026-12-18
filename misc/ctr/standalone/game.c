@@ -49,6 +49,7 @@
 #define MAX_EVENTS 256
 #define WORLD_MAGIC 0x3645544d
 #define RULES_MAGIC 0x3745544d
+#define MULTI_MAGIC 0x4145544d
 #define FIELD_MAGIC 0x3945544d
 #define MOTION_MAGIC 0x3845544d
 #define MAGIC 0x3245544d
@@ -70,6 +71,8 @@ typedef struct {
 typedef struct {
 	Text name;
 	int skill, power, accuracy, pp, category, type, priority;
+	int routine, serial, flinch, crit, hits, ailment, flags, aim, sure, changes;
+	int extra[3][3];
 	int condition, chance, stage, change, self, recoil, drain, contact;
 } Move;
 typedef struct {
@@ -95,20 +98,22 @@ typedef struct {
 typedef struct {
 	Text name, types, category, entry;
 	int number, growth, yield[6], wild[3];
+	int mega, song_form, stone, key_stone, mega_move, weight, egg_count;
+	const int *egg;
 	int nature, slot, abilities[3];
 	int art, hp, atk, def, spa, spd, speed, catch_rate, types_id[2], reward, n;
 	const Technique *learn;
 } Species;
 typedef struct {
 	Text name, description;
-	int effect, price, count, param;
+	int effect, price, count, param, element;
 } Item;
 typedef struct {
-	int id, level;
+	int id, level, held;
 } Member;
 typedef struct {
 	Text name, before, after;
-	int reward, n;
+	int reward, n, pairs;
 	Member party[6];
 } Trainer;
 enum { TALK,
@@ -270,9 +275,11 @@ static const Cell *cell(const Map *m, int x, int y) {
 #include "evolution_data.h"
 #include "field_data.h"
 #include "trainer_data.h"
+static bool advanced;
 static int load_world(void) {
 	uint32_t format = open_world() ? word() : 0;
-	bool modern = format == FIELD_MAGIC;
+	advanced = format == MULTI_MAGIC;
+	bool modern = advanced || format == FIELD_MAGIC;
 	if (!modern && format != WORLD_MAGIC && format != RULES_MAGIC && format != MOTION_MAGIC) {
 		return 0;
 	}
@@ -330,6 +337,23 @@ static int load_world(void) {
 		m->recoil = bounded(0, 4096);
 		m->drain = bounded(0, 4096);
 		m->contact = format != WORLD_MAGIC ? bounded(0, 1) : 0;
+		if (advanced) {
+			m->routine = bounded(0, 380);
+			m->serial = bounded(0, 621);
+			m->flinch = bounded(0, 100);
+			m->crit = bounded(0, 6);
+			m->hits = bounded(0, 102);
+			m->ailment = bounded(0, 255);
+			m->flags = bounded(0, 65535);
+			m->aim = bounded(0, 13);
+			m->sure = bounded(0, 1);
+			m->changes = bounded(0, 3);
+			for (int k = 0; k < m->changes; k++) {
+				m->extra[k][0] = bounded(1, 8);
+				m->extra[k][1] = bounded(-6, 6);
+				m->extra[k][2] = bounded(1, 100);
+			}
+		}
 	}
 	num_natures = bounded(25, MAX_NATURES);
 	for (int i = 0; i < num_natures; i++) {
@@ -365,6 +389,31 @@ static int load_world(void) {
 	for (int i = 0; i < num_species && !failures; i++) {
 		Species *s = species + i;
 		s->name = text();
+		s->weight = 100;
+		if (advanced) {
+			s->mega = bounded(0, num_species);
+			s->song_form = bounded(0, num_species);
+			if (s->song_form == i + 1) {
+				return 0;
+			}
+			s->stone = bounded(0, MAX_ITEMS);
+			s->key_stone = bounded(0, MAX_ITEMS);
+			s->mega_move = bounded(0, num_moves);
+			if (s->mega && (s->mega == i + 1 || (!s->mega_move && !s->stone))) {
+				return 0;
+			}
+			s->weight = bounded(1, 65535);
+			s->egg_count = bounded(0, 64);
+			s->egg = take(sizeof(int) * s->egg_count);
+			if (!s->egg) {
+				return 0;
+			}
+			for (int k = 0; k < s->egg_count; k++) {
+				if ((unsigned)s->egg[k] >= (unsigned)num_moves) {
+					return 0;
+				}
+			}
+		}
 		if (modern) {
 			s->growth = bounded(0, 5);
 			for (int k = 0; k < 6; k++) {
@@ -417,12 +466,13 @@ static int load_world(void) {
 		if (!item_valid(item)) {
 			return 0;
 		}
+		item->element = advanced ? bounded(0, num_types) : 0;
 		item->price = bounded(0, 999999);
 		game.stock[i] = item->count = bounded(0, 9999);
 	}
 	for (int i = 0; i < num_species; i++) {
 		for (int j = 0; j < 3; j++) {
-			if (species[i].wild[j] > num_items) {
+			if (species[i].stone > num_items || species[i].key_stone > num_items || species[i].wild[j] > num_items) {
 				return 0;
 			}
 		}
@@ -435,9 +485,14 @@ static int load_world(void) {
 		t->after = text();
 		t->reward = bounded(0, 999999);
 		t->n = bounded(1, 6);
+		t->pairs = advanced ? bounded(0, 1) : 0;
+		if (t->pairs && t->n < 2) {
+			return 0;
+		}
 		for (int j = 0; j < t->n; j++) {
 			t->party[j].id = bounded(0, num_species - 1);
 			t->party[j].level = bounded(1, 100);
+			t->party[j].held = advanced ? bounded(0, num_items) : 0;
 		}
 	}
 	num_maps = bounded(1, MAX_MAPS);
@@ -501,7 +556,7 @@ static int load_world(void) {
 		}
 		for (int j = 0; j < m->ne; j++) {
 			const Encounter *e = m->wild + j;
-			if (habitat(m, j) < GRASS || habitat(m, j) > FISH || e->id < 0 || e->id >= num_species || e->weight < 1 || e->weight > 9999 || e->lo < 1 || e->hi > 100 || e->hi < e->lo) {
+			if (!valid_habitat(m, j, advanced) || e->id < 0 || e->id >= num_species || e->weight < 1 || e->weight > 9999 || e->lo < 1 || e->hi > 100 || e->hi < e->lo) {
 				return 0;
 			}
 		}
@@ -788,6 +843,7 @@ enum { TITLE,
 	PARTY,
 	ATLAS,
 	FISHING,
+	SCANNER,
 	JOURNAL,
 	TREAT };
 static int strikeFrame = -100;
@@ -846,13 +902,24 @@ enum { COMMAND,
 	TREAT_TEAM,
 	LEARN,
 	OFFER,
-	FREE_SWITCH };
+	FREE_SWITCH,
+	AIM,
+	PIVOT };
 static int menu, option, escapes, stages[2][8], enemyFirst;
 static int ability_event(int side, int event, const Move *move, int match, bool critical, int value);
 static void trigger_ability(int side, int event);
 static void open_battle(bool first);
 static void battle_intro(bool first);
+static void reset_search(bool chain);
+static void observed(int id);
+static void adjust_hidden(void);
+static bool arena_active;
+static void start_arena(int idx, int level);
 static void challenge(int idx, int level) {
+	if (advanced) {
+		start_arena(idx, level);
+		return;
+	}
 	if (trainer_id < 0 || !party_index) {
 		for (int i = 0; i < team_size(); i++) {
 			journey.partners[i].pending = 0;
@@ -868,8 +935,13 @@ static void challenge(int idx, int level) {
 		memset(stages[0], 0, sizeof stages[0]);
 	}
 	feedback_line("Choose a command.");
-	sight(idx);
+	if (trainer_id < 0) {
+		observed(idx);
+	} else {
+		sight(idx);
+	}
 	battle_intro(trainer_id < 0 || party_index == 0);
+	adjust_hidden();
 	open_battle(trainer_id < 0 || party_index == 0);
 }
 static void next_trainer(void) {
@@ -884,6 +956,7 @@ static void start_trainer(int idx, int event) {
 		say(trainers[idx].name, trainers[idx].after, FIELD);
 		return;
 	}
+	reset_search(true);
 	trainer_id = idx;
 	party_index = 0;
 	next_trainer();
@@ -894,6 +967,8 @@ static void start_trainer(int idx, int event) {
 }
 static unsigned evolution_pending;
 #include "encounters.h"
+
+#include "dexnav.h"
 static void interact(void) {
 	const Map *m = maps + game.map;
 	int best = -1, distance = 999;
@@ -970,6 +1045,7 @@ static void locate(void) {
 	}
 }
 static void enter_map(int id, int x, int y, bool first) {
+	reset_search(true);
 	const Map *from = &maps[game.map], *to = &maps[id];
 	game.map = id;
 	game.x = x;
@@ -1081,6 +1157,9 @@ static void arrive(void) {
 			}
 		}
 	}
+	if (track_step()) {
+		return;
+	}
 	if (!grace) {
 		check_wild(repelling);
 	}
@@ -1089,6 +1168,13 @@ static void arrive(void) {
 	}
 }
 #include "battle.h"
+static void adjust_hidden(void) {
+	if (search.hidden) {
+		enemy = search.pending;
+		enemy_held = search.held;
+		hp_start[1] = enemy.hp;
+	}
+}
 static void choose_item(uint32_t pressed) {
 	int n = mode == BOX ? roster.count : num_items;
 	if (pressed & KEY_B) {
@@ -1210,6 +1296,11 @@ static void input(uint32_t held, int tx, int ty) {
 			}
 			heldOrbit = 0;
 		}
+		if (!step && maps[game.map].ne && ((down & KEY_SELECT) || ((down & KEY_TOUCH) && ty >= 0 && ty < 30 && tx >= 150))) {
+			prior = held;
+			open_scanner();
+			return;
+		}
 		if (down & KEY_SELECT) {
 			viewPreset = (viewPreset + 1) % 4;
 		}
@@ -1237,6 +1328,10 @@ static void input(uint32_t held, int tx, int ty) {
 	} else {
 		dragX = -1;
 	}
+	if (mode == SCANNER) {
+		scanner_input(down, tx, ty);
+		return;
+	}
 	if (mode == FISHING) {
 		reel(down);
 		return;
@@ -1255,7 +1350,11 @@ static void input(uint32_t held, int tx, int ty) {
 			}
 			return;
 		}
-		commands(down, tx, ty);
+		if (arena_active) {
+			arena_commands(down, tx, ty);
+		} else {
+			commands(down, tx, ty);
+		}
 		return;
 	}
 	if (mode == ATLAS) {
@@ -1410,6 +1509,7 @@ static void input(uint32_t held, int tx, int ty) {
 	if (down & KEY_Y) {
 		bool restored = persist(0);
 		if (restored) {
+			reset_search(true);
 			grace_steps = 0;
 			evolution_pending = 0;
 			next_evolution = team_size();
@@ -1513,13 +1613,14 @@ static void button(int i, Text name, Pixel bg) {
 	panel(bottom, 5 + i * 79, 194, 73, 38, bg);
 	center(bottom, 41 + i * 79, 210, name, 1, bg == INK ? WHITE : NIGHT, 11);
 }
+#include "dexnav_ui.h"
 static void nav(void) {
 	const Map *m = maps + game.map;
 	char s[64];
 	rect(bottom, 0, 0, 320, 240, NIGHT);
 	label(bottom, 12, 12, "START  WORLD MAP", 1, MINT, 20);
 	snprintf(s, sizeof s, "%s   /   %d", player_name, game.coins);
-	label(bottom, 155, 12, s, 1, WHITE, 26);
+	label(bottom, 155, 12, m->ne ? "SELECT   DEXNAV" : s, 1, m->ne ? GOLD : WHITE, 26);
 	panel(bottom, 7, 30, 149, 151, INK);
 	int mag = bound(min2(132 / m->w, 115 / m->h), 1, 10);
 	int mw = min2(132, m->w * mag), mh = min2(115, m->h * mag);
@@ -1544,7 +1645,9 @@ static void nav(void) {
 	int px = left + game.x * mag + mag / 2 - start_x, py = up + game.y * mag + mag / 2 - start_y;
 	oval(bottom, px, py, 4, 4, WHITE);
 	oval(bottom, px, py, 3, 3, RGB(0xef574b));
-	if (field_log.repel) {
+	if (search.active) {
+		scanner_marker(mag, left, up, start_x, start_y, mw, mh);
+	} else if (field_log.repel) {
 		snprintf(s, sizeof s, "Repel   %d steps", field_log.repel);
 		center(bottom, 81, 164, s, 1, GOLD, 22);
 	} else {
@@ -1558,6 +1661,9 @@ static void nav(void) {
 	snprintf(s, sizeof s, "Lv %d    %d / %d HP", lead.level, lead.hp, ceiling_hp(&lead));
 	center(bottom, 239, 143, s, 1, GOLD, 22);
 	meter(bottom, 180, 161, 117, lead.hp, ceiling_hp(&lead));
+	if (search.active) {
+		tracking_panel();
+	}
 	button(0, "L Party", MINT);
 	button(1, "R Bag", GOLD);
 	button(2, "X Save", INK);
@@ -1636,7 +1742,7 @@ static void inventory(void) {
 		const Species *mon = species + p->id;
 		snprintf(s, sizeof s, "PARTY    %d / %d", choice + 1, team_size());
 		center(bottom, 160, 10, s, 1, CYAN, 40);
-		center(bottom, 160, 33, mon->name, 2, MINT, 24);
+		center(bottom, 160, 33, mon->name, 2, p->training.shiny ? GOLD : MINT, 24);
 		if (party_details) {
 			move_summary(p);
 		} else {
@@ -1748,7 +1854,9 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	} else {
 		field();
 		nav();
-		if (mode == FISHING) {
+		if (mode == SCANNER) {
+			scanner_page();
+		} else if (mode == FISHING) {
 			bool bite = clock_ms - cast_time >= (uint32_t)bite_delay;
 			panel(bottom, 12, 58, 296, 100, NIGHT);
 			center(bottom, 160, 85, bite ? "A bite!" : "Waiting...", 2, bite ? GOLD : WHITE, 22);

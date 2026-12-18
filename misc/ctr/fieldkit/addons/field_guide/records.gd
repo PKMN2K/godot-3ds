@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const Profiles = preload("res://mte/move_profiles.gd")
 const FieldRules = preload("res://mte/field_rules.gd")
 const Context = preload("res://mte/context.gd")
 
@@ -134,6 +135,7 @@ static func validate(table: String, row: Dictionary, available_types := []) -> S
 				if not evo is Dictionary or not _integer(evo.get("level")) or not _has("species", evo.get("id")):
 					return "Check the evolution level and species ID."
 		"moves":
+			if not Profiles.valid(row): return "Check the move target, behavior and secondary effects."
 			var skill = row.get("skill","normal")
 			if not FieldRules.SKILLS.has(skill):
 				return "Choose a supported move effect."
@@ -166,6 +168,8 @@ static func validate(table: String, row: Dictionary, available_types := []) -> S
 			for encounter in row.get("encounters", []):
 				if not encounter is Dictionary or not FieldRules.HABITATS.has(encounter.get("method","grass")) or not _has("species", encounter.get("id")) or not _integer(encounter.get("weight"), 1, 9999):
 					return "Check encounter species and weights."
+				if not Profiles.PartySizes.has(encounter.get("formation","single")): return "Choose a battle format."
+				if encounter.get("guest","")!="" and (encounter.get("formation","single")=="single" or not _has("species",encounter.guest)): return "Choose a valid second species for the group."
 				var levels = encounter.get("levels")
 				if not _point(levels) or not _integer(levels[0]) or not _integer(levels[1]) or levels[0] > levels[1]:
 					return "Encounter levels must be [minimum, maximum], from 1 to 100."
@@ -187,12 +191,15 @@ static func validate(table: String, row: Dictionary, available_types := []) -> S
 				return "Provide a reward and dialog before and after the battle."
 			if not row.get("party") is Array or not _integer(row.party.size(), 1, 6):
 				return "Trainer parties need one to six members."
+			if not row.get("double",false) is bool or (row.get("double",false) and row.party.size()<2): return "Double battles need at least two trainer partners."
 			for member in row.party:
 				if not member is Dictionary or not _integer(member.get("level")):
 					return "Each party member needs a level between 1 and 100."
+				if member.get("held","")!="" and not _has("items",member.held): return "Unknown held item."
 				if member.get("id") != "counter" and not _has("species", member.get("id")):
 					return "Unknown species ID."
 		"items":
+			if row.get("element","")!="" and row.element not in Battle.current_types(): return "Unknown held type."
 			if not _integer(row.get("price"), 0, 999999) or not _label(row.get("description")) or not FieldRules.ITEMS.has(row.get("effect")):
 				return "Check the price, description and item effect."
 			if row.effect in ["heal","repel","revive"]:

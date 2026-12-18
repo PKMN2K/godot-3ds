@@ -179,6 +179,9 @@ static void combat_hud(void) {
 	if (phase == ACT && activeSide >= 0) {
 		id = battler(activeSide)->id;
 	}
+	if (arena_active && fight.actor >= 0 && phase != THROW && phase != REGISTER && phase != REWARDS) {
+		id = unit_at(fight.actor)->p.id;
+	}
 	creature(bottom, id, 160, 119, 69);
 	center(bottom, 160, 133, feedback, strlen(feedback) <= 24 ? 2 : 1, WHITE, 49);
 	center(bottom, 160, 160, detail_line, 1, GOLD, 49);
@@ -198,6 +201,52 @@ static void combat_hud(void) {
 	rect(bottom, 18, 207, (int)(284 * progress()), 2, MINT);
 	center(bottom, 160, 221, "A or tap to advance", 1, CYAN, 44);
 }
+static void arena_stats(void) {
+	for (int i = 0; i < LANES; i++) {
+		Unit *a = unit_at(i);
+		Partner *p = &a->p;
+		bool foe = team_of(i);
+		if (a->index < 0 || (foe && (phase == THROW || phase == REGISTER || caught_rewards())) || (!foe && phase == ARRIVE_FOE)) {
+			continue;
+		}
+		if (!alive(i) && (fight.dead & (1 << i)) && !((phase == FAINT && fight.actor == i) || ((phase == AFTER_MOVE || phase == AFTER_ROUND) && a->before > 0))) {
+			continue;
+		}
+		int n = foe ? fight.foes : fight.players, j = i - start_of(foe), width = n == 5 ? 79 : 155;
+		int x = foe ? (n == 5 ? 3 + j * 79 : n == 2 ? 9 + j * 228
+													: 236)
+					: 9 + 228 * i,
+			y = foe ? 4 : 195;
+		int hp = p->hp, maxhp = ceiling_hp(p);
+		if (phase == AFTER_MOVE || phase == AFTER_ROUND) {
+			hp = bound(a->before + (int)roundf((p->hp - a->before) * unit((progress() - .23f) * 1.7f)), 0, maxhp);
+		}
+		bool selected = phase == READY && (menu == AIM ? fight.targets[option] == i : !foe && fight.owner == i);
+		Pixel accent = selected ? GOLD : type_color(type_at(p, 0));
+		int length = width - 16;
+		panel(top, x, y, width - 2, foe ? 35 : 40, NIGHT);
+		rect(top, x + 1, y + 3, 3, foe ? 29 : 34, accent);
+		char line[48];
+		snprintf(line, sizeof line, "%s%.22s", p->training.shiny ? "*" : "", species[p->id].name);
+		label(top, x + 8, y + 5, line, 1, selected ? GOLD : WHITE, n == 5 ? 10 : 17);
+		rect(top, x + 8, y + 16, length, 4, INK);
+		rect(top, x + 8, y + 16, length * hp / maxhp, 4, hp * 5 <= maxhp ? PEACH : hp * 2 <= maxhp ? GOLD
+																								   : MINT);
+		snprintf(line, sizeof line, "L%d %.4s", p->level, p->condition ? conditions[p->condition] : "");
+		label(top, x + 8, y + 24, line, 1, p->condition ? PEACH : CYAN, 10);
+		if (n != 5) {
+			if (foe) {
+				snprintf(line, sizeof line, "Foe %d", j + 1);
+			} else {
+				snprintf(line, sizeof line, "%d/%d", hp, maxhp);
+			}
+			label(top, x + 87, y + 24, line, 1, WHITE, 10);
+		}
+		if (!foe && p->level < 100) {
+			rect(top, x + 8, y + 35, length * p->xp / growth(p), 2, RGB(0x68b7ff));
+		}
+	}
+}
 static void battle(void) {
 	duel_scene();
 	rect(bottom, 0, 0, 320, 240, NIGHT);
@@ -207,20 +256,28 @@ static void battle(void) {
 		center(bottom, 160, 208, "A, B or tap to skip", 1, CYAN, 32);
 		return;
 	}
-	if (phase != THROW && phase != REGISTER && !caught_rewards() && enemy.hp + hp_start[1] > 0 && (enemy.hp || phase == ACT || phase == RESIDUAL)) {
-		battle_stats(&enemy, 10, 10, false);
-	}
-	if (phase != ARRIVE_FOE && (lead.hp || phase == ACT || phase == RESIDUAL)) {
-		battle_stats(&lead, 216, 179, true);
+	if (arena_active) {
+		arena_stats();
+	} else {
+		if (phase != THROW && phase != REGISTER && !caught_rewards() && enemy.hp + hp_start[1] > 0 && (enemy.hp || phase == ACT || phase == RESIDUAL)) {
+			battle_stats(&enemy, 10, 10, false);
+		}
+		if (phase != ARRIVE_FOE && (lead.hp || phase == ACT || phase == RESIDUAL)) {
+			battle_stats(&lead, 216, 179, true);
+		}
 	}
 	char s[100];
 	snprintf(s, sizeof s, "TURN %02d", turns_done + 1);
 	label(bottom, 10, 10, s, 1, CYAN, 11);
-	center(bottom, 160, 10, trainer_id < 0 ? "WILD ENCOUNTER" : trainers[trainer_id].name, 1, GOLD, 25);
-	int team = trainer_id < 0 ? 1 : trainers[trainer_id].n;
+	center(bottom, 160, 10, arena_active && fight.horde ? "WILD HORDE" : arena_active && fight.foes == 2 ? "DOUBLE BATTLE"
+					: trainer_id < 0																	 ? "WILD ENCOUNTER"
+																										 : trainers[trainer_id].name,
+			1, GOLD, 25);
+	int team = trainer_id < 0 ? (arena_active ? living(1) : 1) : trainers[trainer_id].n;
 	for (int i = 0; i < team; i++) {
-		oval(bottom, 305 - 10 * i, 13, 3, 3, i < party_index ? INK : i == party_index ? GOLD
-																					  : WHITE);
+		oval(bottom, 305 - 10 * i, 13, 3, 3, arena_active ? (trainer_id < 0 || i >= fight.next || fight.bench[i].hp ? WHITE : ((alive(2) && unit_at(2)->index == i) || (alive(3) && unit_at(3)->index == i) ? GOLD : INK)) : i < party_index ? INK
+						: i == party_index																																																	 ? GOLD
+																																																											 : WHITE);
 	}
 	if (phase) {
 		combat_hud();
@@ -230,24 +287,32 @@ static void battle(void) {
 	static const Text actions[] = { "Fight", "Bag", "Party", "Run" };
 	static const Pixel accents[] = { RGB(0xff947d), GOLD, MINT, RGB(0x8ec9ff) };
 	int available_slots[4];
-	bool exhausted = !available(&lead, available_slots);
-	for (int i = 0; i < page_size(); i++) {
+	const Partner *acting = arena_active ? &unit_at(fight.owner)->p : &lead;
+	bool exhausted = arena_active ? exhausted_at(fight.owner) : !available(&lead, available_slots);
+	for (int i = 0; i < (arena_active ? arena_count() : page_size()); i++) {
 		int x = 7 + 156 * (i % 2), y = 56 + 48 * (i / 2);
 		Pixel accent = menu == COMMAND ? accents[i] : MINT;
 		if (menu == MOVES) {
-			accent = type_color(exhausted ? -1 : technique(&lead, i)->type);
+			accent = type_color(exhausted ? -1 : technique(acting, i)->type);
 		}
 		Pixel fg = i == option ? NIGHT : WHITE;
 		panel(bottom, x, y, 150, 43, i == option ? accent : INK);
 		rect(bottom, x + 1, y + 3, 3, 37, accent);
 		if (menu == COMMAND) {
 			center(bottom, x + 75, y + 15, actions[i], 2, fg, 11);
+		} else if (menu == AIM) {
+			int slot = fight.targets[i];
+			Partner *target = &unit_at(slot)->p;
+			snprintf(s, sizeof s, "%s %d   %.15s", team_of(slot) ? "Foe" : "Ally", slot - start_of(team_of(slot)) + 1, species[target->id].name);
+			center(bottom, x + 75, y + 8, s, 1, fg, 23);
+			snprintf(s, sizeof s, "Lv%d    %d/%d HP", target->level, target->hp, ceiling_hp(target));
+			center(bottom, x + 75, y + 26, s, 1, fg, 23);
 		} else if (menu == MOVES || menu == LEARN) {
 			if (i == 4) {
 				center(bottom, x + 75, y + 18, "Keep current moves", 1, fg, 22);
 				continue;
 			}
-			const Partner *p = menu == LEARN ? roster.team + reward_index : &lead;
+			const Partner *p = menu == LEARN ? roster.team + reward_index : acting;
 			const Move *m = menu == MOVES && exhausted ? &fallback : technique(p, i);
 			center(bottom, x + 75, y + 8, m->name, 1, fg, 22);
 			if (m == &fallback) {
@@ -271,7 +336,7 @@ static void battle(void) {
 		}
 	}
 	if (menu == MOVES) {
-		const Move *m = exhausted ? &fallback : technique(&lead, option);
+		const Move *m = exhausted ? &fallback : technique(acting, option);
 		snprintf(s, sizeof s, "%s   Power %d   Accuracy %d%%", m->category == 2 ? "Status" : m->category ? "Special"
 																										 : "Physical",
 				m->power, m->accuracy);
@@ -300,7 +365,13 @@ static void battle(void) {
 		snprintf(s, sizeof s, "L   Prev         B  Back  %d/%d       Next   R", bag_page + 1, (bag_count() + 5) / 6);
 		help = s;
 	}
-	center(bottom, 160, 218, help, 1, CYAN, 49);
+	if (arena_active && menu == MOVES && can_mega(fight.owner)) {
+		panel(bottom, 7, 205, 184, 29, fight.requested ? MINT : INK);
+		center(bottom, 99, 216, fight.requested ? "Y   Mega Evolution ON" : "Y   Mega Evolution", 1, fight.requested ? NIGHT : GOLD, 28);
+		center(bottom, 256, 216, "B   Back", 1, CYAN, 14);
+	} else {
+		center(bottom, 160, 218, help, 1, CYAN, 49);
+	}
 }
 
 #endif // BATTLE_UI_H

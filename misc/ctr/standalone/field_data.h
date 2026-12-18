@@ -75,7 +75,11 @@ enum { REGULAR,
 	SAND,
 	HAIL };
 static int habitat(const Map *map, int index) {
-	return map->methods ? map->methods[index] : GRASS;
+	return map->methods ? map->methods[index] & 3 : GRASS;
+}
+static bool valid_habitat(const Map *m, int i, bool multi) {
+	int code = m->methods ? m->methods[i] : 0;
+	return code >= 0 && (multi ? (code / 16 <= num_species && (code & 15) < 12 && (code < 16 || (code & 12))) : code <= FISH);
 }
 static bool item_valid(const Item *item) {
 	int param = item->param;

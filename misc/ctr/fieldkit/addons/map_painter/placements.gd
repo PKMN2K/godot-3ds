@@ -6,6 +6,7 @@ const Context = preload("res://mte/context.gd")
 
 signal applied(id: String, changes: Dictionary)
 
+const Profiles = preload("res://mte/move_profiles.gd")
 const FieldRules = preload("res://mte/field_rules.gd")
 const Document = preload("document.gd")
 const KINDS := {
@@ -100,8 +101,8 @@ func encounters(maps: Dictionary, id: String) -> void:
 	scroll.custom_minimum_size = Vector2(804, 240) * _scale
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_child(scroll)
-	_grid(7, scroll)
-	for heading in ["Species", "Habitat", "Min Lv", "Max Lv", "Weight", "Chance", ""]:
+	_grid(9, scroll)
+	for heading in ["Species", "Habitat", "Format", "Last slot", "Min Lv", "Max Lv", "Weight", "Chance", ""]:
 		_form.add_child(_label(heading))
 	for row in maps[id].get("encounters", []):
 		_add_row(row if row is Dictionary else {})
@@ -497,7 +498,11 @@ func _add_row(existing: Dictionary = {}) -> void:
 				break
 	var levels: Array = existing.levels if Document.Records._point(existing.get("levels")) else [2, 4]
 	var weight := float(existing.weight) if Document.Records._number(existing.get("weight")) else 10.0
+	var guests:={"":"Same species"}
+	guests.merge(_catalog)
 	var entry := {
+		"formation":_picker(Profiles.PartySizes,existing.get("formation","single")),
+		"guest":_picker(guests,existing.get("guest","")),
 		"original": existing, "species": _picker(_catalog, selected),
 		"method": _picker(FieldRules.HABITATS,existing.get("method","grass")),
 		"low": _number(levels[0], 1, 100), "high": _number(levels[1], 1, 100),
@@ -510,7 +515,7 @@ func _add_row(existing: Dictionary = {}) -> void:
 	entry.remove.pressed.connect(_remove_row.bind(entry.remove))
 	entry.weight.value_changed.connect(_chances)
 	entry.method.item_selected.connect(_chances)
-	for key in ["species", "method", "low", "high", "weight", "chance", "remove"]:
+	for key in ["species", "method", "formation", "guest", "low", "high", "weight", "chance", "remove"]:
 		_form.add_child(entry[key])
 	if existing.is_empty():
 		_chances()
@@ -522,7 +527,7 @@ func _remove_row(button: Button) -> void:
 	for row in _rows:
 		if row.remove != button:
 			continue
-		for key in ["species", "method", "low", "high", "weight", "chance", "remove"]:
+		for key in ["species", "method", "formation", "guest", "low", "high", "weight", "chance", "remove"]:
 			_form.remove_child(row[key])
 			row[key].queue_free()
 		_rows.erase(row)
@@ -546,6 +551,12 @@ func _save_rows() -> void:
 	for row in _rows:
 		var entry: Dictionary = row.original.duplicate(true)
 		entry.id = _value(row.species)
+		var formation:=_value(row.formation)
+		entry.erase("guest")
+		entry.erase("formation")
+		if formation!="single":
+			entry.formation=formation
+			if _value(row.guest)!="": entry.guest=_value(row.guest)
 		var method := _value(row.method)
 		if method!="grass": entry.method=method
 		else: entry.erase("method")

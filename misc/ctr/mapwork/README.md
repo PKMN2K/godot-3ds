@@ -176,13 +176,15 @@ Extract the editor into a fresh folder and run **Open-MTE-OR.cmd**. Choose **Pro
 
 To edit a sample, use **Restore checkpoint** with its .mtepack file. A restored project keeps its title ID. Choose **Change installation ID…** if you want a separate installation. The [Studio guide](fieldkit/mte/README.md#build-a-standalone-game) covers asset formats, controls and limits. The upper screen renders maps and battles in 3D. Assign models for solid characters and terrain. PNG and JPEG artwork stays flat. The lower screen shows the map, portraits and touch controls.
 
-Hold L or R to rotate the view or drag across the map. Press Select or tap the portrait to cycle camera angles. Press L and R together to reset north. Short taps on L and R open the party and bag. Hold B while moving to run. In battle choose Fight, Bag, Party or Run. Use B to return from move selection. Page through items with L and R. In Party, press X to toggle Exp. Share or Y to browse the field guide. Back up your save before updating an installation.
+Hold L or R to rotate the view or drag across the map. Tap the portrait to cycle camera angles. On maps with encounters, press Select to open DexNav. Press L and R together to reset north. Short taps on L and R open the party and bag. Hold B while moving to run. In battle choose Fight, Bag, Party or Run. Use B to return from move selection. Page through items with L and R. In Party, press X to toggle Exp. Share or Y to browse the field guide. Back up your save before updating an installation.
 
 ### Standalone encounters
 
 In **Wild encounters**, give each row a habitat. Tall grass, cave floor, surfing and fishing use separate weights. Paint water and face it from the shore. Press A to cast, then press A or tap when the bite appears. Choose **Start → L** to surf on a map that allows Surf.
 
 Use **Database → Moves** for move effects, accuracy and evasion stages, recoil and drain. **Database → Items** includes capture rules, medicine, held effects and Repel. Add items to the starting inventory, a pickup or the shop. **Database → Pokémon → Copy Omega Ruby stats…** can read one battle profile from a local Rev 2 image. Review the draft and save the species before rebuilding. The image is optional and stays outside the project.
+
+Choose **Double battle** under **Trainers** or choose a group size per row in **Wild encounters**. A horde can contain four of one species and a different fifth member. Set a separate battle form in **Pokémon** and press Y in Fight for Mega Evolution. In **Moves**, choose **Import moves…** to add missing standalone move records from your own Rev 2 image. See [group encounters, move rules and controls](../fieldkit/mte/README.md#double-battles-hordes-and-search).
 
 ## Nintendo 3DS cartridge projects
 

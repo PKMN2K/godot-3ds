@@ -1,0 +1,285 @@
+/**************************************************************************/
+/*  dexnav.h                                                              */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#ifndef DEXNAV_H
+#define DEXNAV_H
+
+// The scanner searches the actual map. Use a bounded flood fill so a target
+// cannot be chosen behind a wall, NPC or door.
+typedef struct {
+	int row[128], count, selected, x, y, steps, chain, stars, held;
+	bool active, hidden;
+	Partner pending;
+} Search;
+static Search search;
+static void reset_search(bool chain) {
+	search.active = search.hidden = false;
+	if (chain) {
+		search.chain = 0;
+	}
+}
+static void finish_search(bool success) {
+	if (search.hidden && success) {
+		search.chain = min2(search.chain + 1, 9999);
+	} else {
+		search.chain = 0;
+	}
+	reset_search(false);
+}
+static void observed(int id) {
+	sight(id);
+	search_level[id] = min2(999, search_level[id] + 1);
+}
+static void open_scanner(void) {
+	const Map *m = maps + game.map;
+	search.count = 0;
+	search.selected = 0;
+	for (int j = 0; j < m->ne; j++) {
+		bool duplicate = false;
+		for (int i = 0; i < search.count; i++) {
+			int k = search.row[i];
+			if (m->wild[k].id == m->wild[j].id && habitat(m, k) == habitat(m, j)) {
+				duplicate = true;
+			}
+		}
+		if (!duplicate) {
+			search.row[search.count++] = j;
+		}
+	}
+	if (search.count) {
+		mode = SCANNER;
+	}
+}
+static bool target_cell(int method) {
+	const Map *m = maps + game.map;
+	enum { RADIUS = 12,
+		WIDTH = 25 };
+	static uint8_t visited_cell[WIDTH][WIDTH];
+	static int q[WIDTH * WIDTH];
+	memset(visited_cell, 0, sizeof visited_cell);
+	visited_cell[RADIUS][RADIUS] = 1;
+	q[0] = RADIUS * WIDTH + RADIUS;
+	int count = 1, n = 0;
+	for (int i = 0; i < count; i++) {
+		int px = q[i] % WIDTH, py = q[i] / WIDTH;
+		for (int j = 0; j < 4; j++) {
+			int u = px + (j == 0) - (j == 1), v = py + (j == 2) - (j == 3);
+			if (u < 0 || v < 0 || u >= WIDTH || v >= WIDTH || visited_cell[u][v]) {
+				continue;
+			}
+			visited_cell[u][v] = 1;
+			int x = game.x + u - RADIUS, y = game.y + v - RADIUS;
+			if (!can_walk(x, y)) {
+				continue;
+			}
+			bool door = false;
+			for (int k = 0; k < m->n; k++) {
+				if (m->events[k].x == x && m->events[k].y == y && m->events[k].kind == WARP) {
+					door = true;
+				}
+			}
+			if (door) {
+				continue;
+			}
+			q[count++] = v * WIDTH + u;
+			if (ground_method(cell(m, x, y)) != method || abs(x - game.x) + abs(y - game.y) > 9) {
+				continue;
+			}
+			if (!roll(++n)) {
+				search.x = x;
+				search.y = y;
+			}
+		}
+	}
+	return n != 0;
+}
+static void search_for(int index) {
+	const Map *m = maps + game.map;
+	int method = habitat(m, index);
+	const Encounter *e = m->wild + index;
+	if (search.active) {
+		reset_search(true);
+		mode = FIELD;
+		return;
+	}
+	if (!sighted(e->id)) {
+		say("DexNav", "Encounter this species first.", SCANNER);
+		return;
+	}
+	if (method == FISH) {
+		say("DexNav", "Fish from shore for this species.", SCANNER);
+		return;
+	}
+	if (method == SURF && travel != 4) {
+		say("DexNav", "Start surfing before searching the water.", SCANNER);
+		return;
+	}
+	if (!target_cell(method)) {
+		say("DexNav", "No reachable habitat close by.", SCANNER);
+		return;
+	}
+	int level = search_level[e->id];
+	bool boost = search.chain % 5 == 4 || roll(100) < 4;
+	int lv = e->lo + roll(e->hi - e->lo + 1) + search.chain % 100 / 5 + (boost ? 10 : 0);
+	search.pending = new_member(e->id, min2(100, lv));
+	Partner *p = &search.pending;
+	const Species *s = species + p->id;
+	int bonus = min2(75, level / 3 + 5) + (boost ? 20 : 0);
+	int chance = roll(100);
+	search.stars = chance < bonus / 6 ? 3 : chance < bonus / 2 ? 2
+			: chance < bonus								   ? 1
+															   : 0;
+	int mask = 0;
+	for (int i = 0; i < search.stars; i++) {
+		int stat;
+		do {
+			stat = roll(6);
+		} while (mask & (1 << stat));
+		mask |= 1 << stat;
+		p->training.iv[stat] = 31;
+	}
+	if (s->abilities[2] >= 0 && roll(100) < bonus / 2) {
+		p->slot = 2;
+	}
+	if (s->egg_count && roll(100) < bonus) {
+		int egg = s->egg[roll(s->egg_count)];
+		if (!knows(p, egg)) {
+			teach(p, 0, egg);
+		}
+	}
+	restore_partner(p);
+	search.held = 0;
+	for (int i = 2; i >= 0; i--) {
+		if (s->wild[i] && roll(100) < (int[]){ 50, 5, 1 }[i] + bonus / 3) {
+			search.held = s->wild[i];
+			break;
+		}
+	}
+	int checks = 1 + (boost ? 4 : 0) + (search.chain % 100 == 49 ? 5 : search.chain % 100 == 99 ? 10
+																								: 0);
+	int odds = min2(16, level <= 100 ? level * 6 / 100 : level <= 200 ? 6 + (level - 100) * 2 / 100
+																	  : 8 + (level - 200) / 100);
+	while (checks--) {
+		if (roll(10000) < odds) {
+			p->training.shiny = 1;
+		}
+	}
+	search.active = true;
+	search.steps = 40;
+	mode = FIELD;
+}
+// A party member that knows Sweet Scent can lure a horde from a matching
+// row while standing on that habitat. Keep field use separate from battle PP.
+static bool scent_available(void) {
+	for (int i = 0; i < team_size(); i++) {
+		Partner *p = roster.team + i;
+		for (int j = 0; j < slots(p); j++) {
+			if (technique(p, j)->serial == 230) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+static void lure_horde(void) {
+	const Map *m = maps + game.map;
+	int method = ground_method(cell(m, game.x, game.y)), total = 0, chosen = -1;
+	for (int k = 0; k < m->ne; k++) {
+		if (m->methods && habitat(m, k) == method && ((m->methods[k] >> 2) & 3) == 2) {
+			total += m->wild[k].weight;
+			if (roll(total) < m->wild[k].weight) {
+				chosen = k;
+			}
+		}
+	}
+	if (chosen < 0) {
+		say("Sweet Scent", "No horde lives on this terrain.", SCANNER);
+		return;
+	}
+	const Encounter *e = m->wild + chosen;
+	reset_search(true);
+	wild_kind = method;
+	wild_group = 2;
+	wild_guest = (m->methods[chosen] >> 4) - 1;
+	trainer_id = -1;
+	party_index = 0;
+	challenge(e->id, e->lo + roll(e->hi - e->lo + 1));
+}
+static void scanner_input(uint32_t down, int x, int y) {
+	if (scent_available() && ((down & KEY_X) || ((down & KEY_TOUCH) && y >= 183 && y < 199))) {
+		lure_horde();
+		return;
+	}
+	if (down & KEY_TOUCH) {
+		if (y >= 197) {
+			down |= x < 90 ? KEY_B : KEY_A;
+		} else if (y >= 35 && y < 185) {
+			int next = search.selected / 5 * 5 + (y - 35) / 30;
+			if (next < search.count) {
+				search.selected = next;
+			}
+		}
+	}
+	if (down & KEY_B) {
+		mode = FIELD;
+		return;
+	}
+	int shift = (!!(down & KEY_DOWN) - !!(down & KEY_UP)) + 5 * (!!(down & KEY_RIGHT) - !!(down & KEY_LEFT));
+	if (shift) {
+		search.selected = (search.selected + shift + 5 * search.count) % search.count;
+	}
+	if (down & KEY_A) {
+		search_for(search.row[search.selected]);
+	}
+}
+static bool track_step(void) {
+	if (!search.active) {
+		return false;
+	}
+	int dx = abs(game.x - search.x), dy = abs(game.y - search.y);
+	if (!--search.steps || ((running || travel == 3) && max2(dx, dy) <= 4)) {
+		reset_search(true);
+		say("DexNav", "The hidden creature fled.", FIELD);
+		return true;
+	}
+	if (!dx && !dy) {
+		search.active = false;
+		search.hidden = true;
+		wild_kind = ground_method(cell(maps + game.map, game.x, game.y));
+		wild_group = 0;
+		wild_guest = -1;
+		trainer_id = -1;
+		party_index = 0;
+		challenge(search.pending.id, search.pending.level);
+	}
+	return true;
+}
+
+#endif // DEXNAV_H

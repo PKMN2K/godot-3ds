@@ -32,6 +32,8 @@
 #define ENCOUNTERS_H
 
 // A map can mix habitats. Weights are always relative to the current one.
+static int wild_group, wild_guest;
+static void reset_search(bool chain);
 static int wild_kind, grace_steps, bite_delay;
 static uint32_t cast_time;
 static int encounter_weight(const Map *m, int method) {
@@ -68,7 +70,11 @@ static bool meet_wild(int method, bool repelling) {
 	}
 	trainer_id = -1;
 	party_index = 0;
+	reset_search(true);
 	wild_kind = method;
+	int code = m->methods ? m->methods[id] : 0;
+	wild_group = (code >> 2) & 3;
+	wild_guest = (code >> 4) - 1;
 	challenge(w->id, level);
 	return true;
 }

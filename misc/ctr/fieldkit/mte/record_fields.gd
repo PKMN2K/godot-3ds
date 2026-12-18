@@ -2,6 +2,7 @@ extends ScrollContainer
 ## Form changes update the database editor's pending record. Its existing
 ## validator and conflict checks still handle saves.
 const Context = preload("context.gd")
+const Profiles = preload("move_profiles.gd")
 const FieldRules = preload("res://mte/field_rules.gd")
 const Records = preload("res://addons/field_guide/records.gd")
 signal changed(content: String)
@@ -107,6 +108,11 @@ func _list(party: bool) -> void:
 		line.add_child(remove)
 		remove.pressed.connect(_remove.bind(rows,i))
 		_add(("Party member " if party else "Move ")+str(i+1),line)
+		if party and Context.read_table("adventure").has("standalone"):
+			var held:={"":"None"}
+			var catalog:=Context.read_table("items")
+			for id in catalog: held[id]=catalog[id].name
+			_add("Held item",_pick(held,member.get("held",""),func(v): member.held=v))
 	var add := Button.new()
 	add.text = "Add party member" if party else "Add learned move"
 	add.disabled = rows.size() >= (6 if party else 64)
@@ -134,11 +140,13 @@ func edit(id: String, record: Dictionary) -> void:
 
 func _effect(value: String) -> void:
 	row.effect=value
-	for key in ["amount","ball","held","cure"]: row.erase(key)
+	for key in ["amount","ball","held","cure","element"]: row.erase(key)
 	_draw_fields.call_deferred()
 
 func _move_effect(value: String) -> void:
 	row.skill=value
+	if value!="normal":
+		for k in ["serial","routine","hits","flinch","critical","ailment","flags","changes","sure","aim"]: row.erase(k)
 	if value in ["guard","recover","rain","sun","sand","hail","toxic"]:
 		row.category="status"
 		row.power=0
@@ -179,6 +187,35 @@ func _draw_fields() -> void:
 				)
 				_add("Contact",contact)
 				_add("Move effect",_pick(FieldRules.SKILLS,row.get("skill","normal"),_move_effect))
+				var routines:={}
+				for num in Profiles.Defaults:
+					routines[str(num)]=Profiles.Defaults[num]
+				var current:=str(int(row.get("routine",0)))
+				if not routines.has(current): routines[current]="Imported rule "+current
+				_add("Special rule",_pick(routines,current,func(v):
+					row.routine=int(v)
+					row.skill="normal"
+					row.erase("serial")
+					_draw_fields.call_deferred()
+				))
+				var aims:={"auto":"Automatic"}
+				aims.merge(Profiles.Targets)
+				_add("Target",_pick(aims,row.get("aim","auto"),func(v):
+					if v=="auto": row.erase("aim")
+					else: row.aim=v
+				))
+				_add("Flinch (%)",_number(row,"flinch",0,100))
+				var hits:={"0":"Once","34":"Twice","51":"Three hits","82":"Two to five","102":"Healthy party members"}
+				_add("Strikes",_pick(hits,str(int(row.get("hits",0))),func(v): row.hits=int(v)))
+				_add("Critical stage",_number(row,"critical",0,6))
+				var sure:=CheckBox.new()
+				sure.text="Skip accuracy check"
+				sure.button_pressed=row.get("sure",false)
+				sure.toggled.connect(func(enabled):
+					row.sure=enabled
+					_changed()
+				)
+				_add("Accuracy rule",sure)
 				var stats := {"":"None","atk":"Attack","def":"Defense","spa":"Sp. Attack","spd":"Sp. Defense","spe":"Speed","accuracy":"Accuracy","evasion":"Evasion"}
 				_add("Stat change",_pick(stats,row.get("stage",""),func(v):
 					if v=="":
@@ -213,6 +250,15 @@ func _draw_fields() -> void:
 			))
 			_add("Effect chance (%)",_number(row,"chance",1,100,100))
 		"trainers":
+			if Context.read_table("adventure").has("standalone"):
+				var pairs:=CheckBox.new()
+				pairs.text="Double battle"
+				pairs.button_pressed=row.get("double",false)
+				pairs.toggled.connect(func(v):
+					row.double=v
+					_changed()
+				)
+				_add("Format",pairs)
 			_add("Reward",_number(row,"reward",0,999999))
 			_text("Before battle","before")
 			_text("After battle","after")
@@ -227,7 +273,11 @@ func _draw_fields() -> void:
 					"revive": _add("HP restored (%)",_number(row,"amount",1,100,50))
 					"repel": _add("Steps",_number(row,"amount",1,999,100))
 					"cure": _add("Condition cured",_pick(FieldRules.CURES,row.get("cure","any"),func(v): row.cure=v))
-					"hold": _add("Held effect",_pick(FieldRules.HELD,row.get("held","none"),func(v): row.held=v))
+					"hold":
+						_add("Held effect",_pick(FieldRules.HELD,row.get("held","none"),func(v): row.held=v))
+						var elements:={"":"None"}
+						for element in preload("battle_data.gd").current_types(): elements[element]=element.capitalize()
+						_add("Plate / drive type",_pick(elements,row.get("element",""),func(v): row.element=v))
 			else:
 				_enum("Effect","effect",["heal","catch","hold"])
 			_add("Price",_number(row,"price",0,999999))

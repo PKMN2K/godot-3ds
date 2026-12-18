@@ -588,6 +588,18 @@ func _profile() -> void:
 	if card:
 		_note(data,"For a single regular ability, choose the same one in both regular slots.")
 	else:
+		_label(stats,"Mega Evolution",TEAL,18)
+		for pair in [["mega","Battle form",targets],["stone","Held stone",items],["key_stone","Key item in Bag",items],["mega_move","Required move",moves]]:
+			var prop: String=pair[0]
+			var opts:={"":"None"}
+			opts.merge(pair[2])
+			if prop=="mega": opts.erase(key)
+			_field(stats,pair[1],_pick(pair[1],opts,row.get(prop,""),func(v): row[prop]=v))
+		_note(stats,"Choose a separate form and a held stone or required move. The key item is optional. Forms revert after battle.")
+		var forms:={"":"None"}
+		forms.merge(targets)
+		forms.erase(key)
+		_field(stats,"Relic Song form",_pick("Alternate form",forms,row.get("song_form",""),func(v): row.song_form=v))
 		var slots := {0:"Primary",1:"Secondary",2:"Hidden",3:"Random regular"}
 		_field(data,"Active slot",_enum(slots,int(row.get("ability_slot",0)),func(v): row.ability_slot=v))
 		var natures := {"":"Random"}

@@ -15,6 +15,9 @@ const CONDITIONS := ["","sleep","paralysis","freeze","burn","poison"]
 const FieldRules = preload("field_rules.gd")
 const STAGES := FieldRules.STAGES
 var field_rules := false
+const Profiles=preload("move_profiles.gd")
+var multi:=false
+var item_keys:=[]
 const KINDS := ["talk","heal","pickup","warp","trainer","shop","storage"]
 const LIMIT := 12 * 1024 * 1024
 const RSF := """BasicInfo:
@@ -186,9 +189,11 @@ func _party(trainer: Dictionary, ids: Array, alternative: int) -> void:
 	_text(trainer.after)
 	_word(trainer.reward)
 	_word(trainer.party.size())
+	if multi: _word(int(trainer.get("double",false)))
 	for member in trainer.party:
 		_word(alternative if member.id == "counter" else ids.find(member.id))
 		_word(member.level)
+		if multi: _word(item_keys.find(member.get("held",""))+1)
 
 func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: Array) -> bool:
 	var w := int(row.bounds[2]-row.bounds[0])
@@ -260,7 +265,11 @@ func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: 
 		for value in [species.find(entry.id),entry.weight,entry.levels[0],entry.levels[1]]:
 			_word(value)
 	if field_rules:
-		for entry in wild: _word(FieldRules.HABITATS.keys().find(entry.get("method","grass")))
+		for entry in wild:
+			var method:=FieldRules.HABITATS.keys().find(entry.get("method","grass"))
+			if multi:
+				method+=4*Profiles.PartySizes.keys().find(entry.get("formation","single"))+16*(species.find(entry.get("guest",""))+1)
+			_word(method)
 	return true
 
 func _moves(moves: Dictionary) -> void:
@@ -281,6 +290,7 @@ func _moves(moves: Dictionary) -> void:
 				roundi(move.get("recoil",0.0)*4096.0),roundi(move.get("drain",0.0)*4096.0)]:
 			_word(value)
 		if extended: _word(int(move.get("contact",false)))
+		if multi: Profiles.write(move,_word)
 
 func _traits() -> void:
 	_word(battle.natures.size())
@@ -410,9 +420,11 @@ func compile_world() -> bool:
 		return _fail("Native limits are 64 maps, 512 species, 1,024 moves, 128 items and 512 trainers.")
 	battle = Battle.local(cfg,species)
 	var clips := Motion.files(Context.root)
-	field_rules = FieldRules.needs_rules(maps,species,items,moves,data)
+	item_keys=items.keys()
+	multi=Profiles.advanced(maps,species,trainers,moves,items)
+	field_rules = multi or FieldRules.needs_rules(maps,species,items,moves,data)
 	extended = field_rules or not clips.is_empty() or AbilityRules.extended(battle.abilities,moves)
-	_word(0x3945544d if field_rules else 0x3845544d if not clips.is_empty() else (0x3745544d if extended else 0x3645544d))
+	_word(0x4145544d if multi else 0x3945544d if field_rules else 0x3845544d if not clips.is_empty() else (0x3745544d if extended else 0x3645544d))
 	_word(data.uid.hex_to_int())
 	_word(Context.project_id.sha256_text().left(8).hex_to_int())
 	_text(cfg.title)
@@ -437,6 +449,14 @@ func compile_world() -> bool:
 		if s.learn.size() > 64:
 			return _fail("Limit each partner to 64 learned moves.")
 		_text(s.name)
+		if multi:
+			_word(species.keys().find(s.get("mega",""))+1)
+			_word(species.keys().find(s.get("song_form",""))+1)
+			for key in ["stone","key_stone"]: _word(items.keys().find(s.get(key,""))+1)
+			_word(moves.keys().find(s.get("mega_move",""))+1)
+			_word(data.get("pokedex",{}).get(id,{}).get("weight",100))
+			_word(s.get("egg",[]).size())
+			for egg in s.get("egg",[]): _word(moves.keys().find(egg))
 		if field_rules:
 			_word(s.get("growth",0))
 			for stat in ["hp","atk","def","spa","spd","spe"]: _word(s.get("ev",{}).get(stat,0))
@@ -467,6 +487,7 @@ func compile_world() -> bool:
 		_text(item.description)
 		_word(FieldRules.ITEMS.keys().find(item.effect))
 		if field_rules: _word(FieldRules.parameter(item))
+		if multi: _word(types.find(item.get("element",""))+1)
 		_word(item.price)
 		_word(cfg.inventory.get(id,0))
 	_word(trainers.size())

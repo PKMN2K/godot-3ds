@@ -97,11 +97,22 @@ static void battle_intro(bool first) {
 	}
 	beat(first ? ARRIVE_FOE : ARRIVE_NEXT, 940);
 }
+static Partner *duo[2];
+static int *gear[2];
+static bool no_items[2];
 static int held_kind(int side) {
+	if (duo[side]) {
+		int id = *gear[side];
+		return !no_items[side] && id && items[id - 1].effect == HOLD ? items[id - 1].param : UNHELD;
+	}
 	int id = side ? enemy_held : journey.partners[0].held;
 	return id && items[id - 1].effect == HOLD ? items[id - 1].param : UNHELD;
 }
 static void consume_held(int side) {
+	if (duo[side]) {
+		*gear[side] = 0;
+		return;
+	}
 	if (side) {
 		enemy_held = 0;
 	} else {
@@ -110,7 +121,8 @@ static void consume_held(int side) {
 }
 static const Move fallback = { .name = "Struggle", .power = 50, .accuracy = 100, .type = -1 };
 static Partner *battler(int side) {
-	return side ? &enemy : &lead;
+	return duo[side] ? duo[side] : side ? &enemy
+										: &lead;
 }
 static int stat_value(const Partner *p, int which, int stage) {
 	const Species *s = species + p->id;
@@ -124,6 +136,9 @@ static int stat_value(const Partner *p, int which, int stage) {
 	if (a->effect == STAT_BOOST && a->argument == which) {
 		raw = raw * (100 + a->percent) / 100;
 	}
+	if (p->battle_stats[which]) {
+		raw = p->battle_stats[which];
+	}
 	int result = raw * (2 + max2(0, stage)) / (2 + max2(0, -stage));
 	if (which == 5 && p->condition == PARALYZED) {
 		result /= 4;
@@ -133,9 +148,14 @@ static int stat_value(const Partner *p, int which, int stage) {
 static int speed(int side) {
 	return stat_value(battler(side), 5, stages[side][5]);
 }
+static int type_at(const Partner *p, int slot) {
+	if (p->type_override[0]) {
+		return p->type_override[slot] - 1;
+	}
+	return slot < 2 ? species[p->id].types_id[slot] : -1;
+}
 static bool has_type(const Partner *p, int type) {
-	const int *ids = species[p->id].types_id;
-	return type >= 0 && (ids[0] == type || ids[1] == type);
+	return type >= 0 && (type_at(p, 0) == type || type_at(p, 1) == type || type_at(p, 2) == type);
 }
 #include "abilities.h"
 #include "evolution.h"
@@ -147,8 +167,14 @@ static int effectiveness(int type, const Partner *p) {
 	if (a->argument == type && (a->effect == TYPE_IMMUNITY || (a->effect == TYPE_RESIST && a->percent == 100))) {
 		return 0;
 	}
-	const int *ids = species[p->id].types_id;
-	return matchup[type][ids[0]] * (ids[1] < 0 ? 2 : matchup[type][ids[1]]);
+	int result = 4;
+	for (int k = 0; k < 3; k++) {
+		int id = type_at(p, k);
+		if (id >= 0) {
+			result = result * matchup[type][id] / 2;
+		}
+	}
+	return result;
 }
 static const Move *selected(int side) {
 	return action[side] < 0 ? &fallback : technique(battler(side), action[side]);
@@ -205,15 +231,17 @@ static void secondary(int side, const Move *m) {
 		snprintf(detail_line, sizeof detail_line, "It had no effect.");
 	}
 }
+static bool swap_defenses;
 static int damage(int side, const Move *m, int match, bool critical, int variance) {
 	Partner *p = battler(side), *d = battler(1 - side);
 	if (!match || !m->power || m->category == 2) {
 		return 0;
 	}
 	int stat = m->category == 1 ? 3 : 1;
-	int boost = stages[side][stat], guard = stages[1 - side][stat + 1];
-	int attack = stat_value(p, stat, critical ? max2(0, boost) : boost);
-	int defense = stat_value(d, stat + 1, critical ? min2(0, guard) : guard);
+	int wall = m->routine == 282 ? 2 : stat + 1;
+	int boost = stages[side][stat], guard = stages[1 - side][wall];
+	int attack = stat_value(m->routine == 297 ? d : p, stat, critical ? max2(0, boost) : boost);
+	int defense = stat_value(d, swap_defenses ? 6 - wall : wall, critical ? min2(0, guard) : guard);
 	if (battle_weather == 4 && stat == 3 && has_type(d, 12)) {
 		defense = defense * 3 / 2;
 	}
@@ -315,7 +343,7 @@ static void execute_move(int side) {
 	if (action[side] >= 0) {
 		p->pp[action[side]]--;
 		if (!side) {
-			used_move((int)(m - moves));
+			record_move(0, (int)(m - moves));
 		}
 	}
 	ability_event(side, AE_BEFORE, m, 0, false, 0);
@@ -438,6 +466,7 @@ static void execute_move(int side) {
 		snprintf(detail_line, sizeof detail_line, "%s-%d HP  %s%s", hits, total, crit ? "Critical!  " : "", strength);
 	}
 }
+static void arena_after_rewards(void);
 #include "battle_rewards.h"
 #include "capture.h"
 
@@ -892,4 +921,5 @@ static void commands(uint32_t pressed, int tx, int ty) {
 	}
 	begin_round(NO_ATTACK, true);
 }
+#include "arena.h"
 #endif // BATTLE_H

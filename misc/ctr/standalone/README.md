@@ -43,9 +43,29 @@ Use a fresh Azahar profile with both displays visible. The diagnostic image runs
 
 The formulas are independent implementations. See the [Generation VI and VII capture reference](https://www.dragonflycave.com/mechanics/gen-vi-vii-capturing/) for shake and critical rolls. This runtime uses floating-point capture modifiers and a subset of the original game’s bonuses. It does not reproduce every rounding boundary or the original RNG.
 
+### Groups, DexNav and move profiles
+
+MTEA extends the MTE9 layout for standalone projects with group battles, Mega forms, extra move properties, egg moves or specialized equipment. Each encounter word uses bits 0–1 for habitat, 2–3 for formation and the remaining bits for a one-based last-slot species ID. Zero repeats the primary species. Keep the move field order in `move_profiles.gd` synchronized with `game.c`. Unmodified basic projects retain their earlier battle layouts. The save reader accepts the earlier checksums and initializes missing search counters to zero.
+
+The production game uses `arena.h` for active positions and reserves, `turns.h` for planning and action order, and `move_effects.h` for effects and end-of-turn processing. Live field positions are separate from party order. A temporary form or copied moveset must never overwrite the underlying party record. See the [setup and controls](../fieldkit/mte/README.md#double-battles-hordes-and-search).
+
+From the repository root, use the normal runtime and makerom for the playable sample. Build the diagnostic in a separate directory. Set `LOCAL_IMAGE` to your own unencrypted English Rev 2 image only for the private catalog test.
+
+```sh
+export MTE_CTR_HOME="$PWD/misc/ctr/standalone/build"
+godot --headless --path misc/ctr/fieldkit --script res://tests/multi_battle_test.gd -- /tmp/reef.mtepack /tmp/reef.cia
+make -C misc/ctr/standalone multi-checks
+cp "$MTE_CTR_HOME/makerom" "$MTE_CTR_HOME/multi-checks/"
+MTE_CTR_HOME="$MTE_CTR_HOME/multi-checks" godot --headless --path misc/ctr/fieldkit --script res://tests/multi_battle_test.gd -- /tmp/private.mtepack /tmp/private.cia "$LOCAL_IMAGE"
+```
+
+Use a fresh Azahar profile and both displays for each test. In the playable sample, walk one tile left. Toggle Mega Evolution and use Echo wave to isolate the guest. Throw a Prism. Walk back to the right and talk to the Scout with your new teammate. Start a separate save to try Select and track a hidden encounter.
+
+The private diagnostic writes a test save at boot. It runs targeted checks of scanner state, capture, trainer replacements, Mega eligibility and specific effect outcomes. It also exercises every imported move in a double and a horde, checking PP where applicable, selected damage and stage results, legal HP and stat bounds, and cleanup of transient state. A pass establishes execution coverage for 621 move records across 361 effect IDs. Cartridge-equivalent behavior in every matchup would require separate comparison tests. Keep the private checkpoint, game and source image out of releases.
+
 ### Standalone ability checks
 
-Without MTE9 features, a project with trainer animations uses MTE8. Without them, advanced rules and contact moves use MTE7. Older projects keep the MTE6 layout. All three formats use the same save layout. MTE7 adds one contact word to each move and a rule count to each ability. Each rule uses an eight-byte header followed by four bytes per test and effect. The compiler and loader validate counts, enum values, event restrictions and arguments. See the [visual editor and rule language](../fieldkit/mte/README.md#advanced-abilities-in-standalone-projects).
+Without MTEA or MTE9 features, a project with trainer animations uses MTE8. Without them, advanced rules and contact moves use MTE7. Older projects keep the MTE6 layout. All three formats use the same save layout. MTE7 adds one contact word to each move and a rule count to each ability. Each rule uses an eight-byte header followed by four bytes per test and effect. The compiler and loader validate counts, enum values, event restrictions and arguments. See the [visual editor and rule language](../fieldkit/mte/README.md#advanced-abilities-in-standalone-projects).
 
 From the repository root, build the normal ARM application and place makerom beside it as described above. Use fresh output paths for both tests. The diagnostic target writes a separate runtime under `build/checks`.
 
