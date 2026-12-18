@@ -20,6 +20,29 @@ func check(test: bool, label: String) -> bool:
 func write(key: String, value: Dictionary) -> void:
 	check(store._json(Context.table_path(key),value),"Write "+key)
 
+# Optional, read-only comparison with the local Rev 2 reference. The standard
+# fixture and editor tests do not require a commercial game image.
+func check_camera_source(path: String) -> void:
+	var src := FileAccess.open(path, FileAccess.READ)
+	var reader := preload("res://mte/ctr_image.gd").new()
+	if not check(src != null and reader._scan(src), "Open local camera reference"):
+		return
+	var samples := {
+		"DllField.cro": {0x77c98:4.5, 0x77ca0:18.0, 0x77cac:18.0/7.0},
+		"DllBattle.cro": {0x3d150:PI/6.0, 0x3d170:386.0, 0x3d174:79.0, 0x3d178:155.0,
+			0x3d1c4:42.0, 0x3d1c8:-47.0, 0x3d630:729.0, 0x3d634:420.0, 0x3d638:276.0},
+	}
+	for name in samples:
+		if not check(reader.files.has(name), "Camera reference "+name):
+			continue
+		var entry: Array = reader.files[name]
+		for offset in samples[name]:
+			if not check(offset+4 <= entry[1], "Truncated reference "+name):
+				continue
+			src.seek(reader._data+entry[0]+offset)
+			check(is_equal_approx(src.get_float(), samples[name][offset]), "%s at 0x%x" % [name,offset])
+	src.close()
+
 func route(image: String) -> void:
 	var maps := Context.read_table("maps")
 	var field: Dictionary = maps.start
@@ -71,6 +94,7 @@ func route(image: String) -> void:
 	database._load_table("wave")
 	var rows:={"wave":moves.ward}
 	if image:
+		check_camera_source(image)
 		rows=Profiles.from_image(image)
 		if check(rows.size()==621,"Local move import"):
 			for id in rows:
@@ -120,6 +144,16 @@ func run() -> void:
 	if check(build.compile_world(),build.error):
 		var bytes := build.buffer.data_array
 		check(bytes.decode_u32(0)==0x4145544d,"Multi battle format")
+		var sized := Context.read_table("species")
+		sized.moss.battle_size=3
+		write("species",sized)
+		check(not build.compile_world(),"Invalid camera class rejected")
+		sized.moss.battle_size=1
+		sized.surge.battle_size=2
+		write("species",sized)
+		check(build.compile_world(),build.error)
+		bytes=build.buffer.data_array
+		check(bytes.decode_u32(0)==0x4245544d and bytes.decode_u32(4)==0x4145544d,"Battle size preserves multi format")
 		var path := args[0] if args.size()>=2 else dir.path_join("reef.mtepack")
 		if check(store.pack(path),store.error) and check(store.restore(path,dir.path_join("restored")),store.error):
 			check(build.compile_world() and bytes==build.buffer.data_array,"Checkpoint preserves gameplay data")

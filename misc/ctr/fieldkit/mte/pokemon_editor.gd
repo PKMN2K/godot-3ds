@@ -588,6 +588,8 @@ func _profile() -> void:
 	if card:
 		_note(data,"For a single regular ability, choose the same one in both regular slots.")
 	else:
+		_field(data,"Battle size",_enum(_indices(["Small","Medium","Large"]),int(row.get("battle_size",0)),func(v): row.battle_size=v))
+		_note(data,"The largest active partner on each side determines camera framing. Set each form separately.")
 		_label(stats,"Mega Evolution",TEAL,18)
 		for pair in [["mega","Battle form",targets],["stone","Held stone",items],["key_stone","Key item in Bag",items],["mega_move","Required move",moves]]:
 			var prop: String=pair[0]

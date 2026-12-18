@@ -206,7 +206,7 @@ static void transform(float x, float y, float z, float angle, float size) {
 	uniform(locModel + 1, 0, size, 0, y);
 	uniform(locModel + 2, -s, 0, c, z);
 }
-static void pose(float x, float y, float z, float yaw, float pitch, float distance, float lens) {
+static void banked_pose(float x, float y, float z, float yaw, float pitch, float distance, float lens, float bank) {
 	camX = x;
 	camY = y;
 	camZ = z;
@@ -219,10 +219,16 @@ static void pose(float x, float y, float z, float yaw, float pitch, float distan
 	float a = lens, b = -lens * 0.6f;
 	float dx = -s * h, dy = -e, dz = -c * h, dw = distance - dx * x - dy * y - dz * z;
 	const float close = 0.23f, far = 65.0f, depth = close / (far - close);
-	uniform(locCamera, -s * e * a, h * a, -c * e * a, (s * e * x - h * y + c * e * z) * a);
-	uniform(locCamera + 1, c * b, 0, -s * b, (s * z - c * x) * b);
+	float cb = cosf(bank), sb = sinf(bank);
+	Point up = pt(-s * e * cb - c * sb, h * cb, -c * e * cb + s * sb);
+	Point right = pt(c * cb - s * e * sb, h * sb, -s * cb - c * e * sb);
+	uniform(locCamera, up.x * a, up.y * a, up.z * a, -(up.x * x + up.y * y + up.z * z) * a);
+	uniform(locCamera + 1, right.x * b, right.y * b, right.z * b, -(right.x * x + right.y * y + right.z * z) * b);
 	uniform(locCamera + 2, depth * dx, depth * dy, depth * dz, depth * (dw - far));
 	uniform(locCamera + 3, dx, dy, dz, dw);
+}
+static void pose(float x, float y, float z, float yaw, float pitch, float distance, float lens) {
+	banked_pose(x, y, z, yaw, pitch, distance, lens, 0);
 }
 static void flatCamera(void) {
 	uniform(locCamera, 0, -1, 0, 0);
@@ -524,7 +530,7 @@ static void traveler(int style, float gait, float lift) {
 #include "trainer_skin.h"
 static void draw_person(int id, int style, float x, float y, float z, float facing, float gait, float swing, bool speaking) {
 	if (id && motions[id].bones) {
-		int slot = style == 0 && step ? (running ? 3 : 2) : (speaking ? 2 : 1);
+		int slot = style == 0 && walk.moving ? (running ? 3 : 2) : (speaking ? 2 : 1);
 		if (slot == 3 && !motions[id].slot[3].samples) {
 			slot = 2;
 		}
@@ -536,8 +542,7 @@ static void draw_person(int id, int style, float x, float y, float z, float faci
 			uint64_t elapsed = speaking && slot == 2 ? motion_clock - speaker_start : motion_clock;
 			float sample = (float)(elapsed % ((uint64_t)(n - 1) * SYSCLOCK_ARM11)) / SYSCLOCK_ARM11;
 			if (style == 0 && slot != 1) {
-				float progress = (float)(stepTicks - step) / stepTicks;
-				sample = .5f * (n - 1) * (progress + gait_phase);
+				sample = .5f * (n - 1) * walk.cycle;
 			}
 			if (draw_trainer(id, slot, sample, x, y, z, facing, 1.54f)) {
 				return;
@@ -709,8 +714,9 @@ static void ocean(void) {
 }
 // Briefly cut away scenery between the camera and the player's head.
 static bool obstructs(float x, float z, float radius, float height) {
-	float front = (x - camX) * camSin + (z - camZ) * camRight;
-	float side = (x - camX) * camRight - (z - camZ) * camSin;
+	float px = mode == TITLE ? game.x : walk.x, pz = mode == TITLE ? game.y : walk.z;
+	float front = (x - px) * camSin + (z - pz) * camRight;
+	float side = (x - px) * camRight - (z - pz) * camSin;
 	return front > .27f && front < camDist * camCos + radius && fabsf(side) < radius + .27f && height > camY + (front - radius) * camElev / camCos;
 }
 static const float propSize[] = { 0, 0, 0, 0, 0, 0, 0, 2.53f, 1.38f, 2.78f, .86f, .61f };
@@ -809,7 +815,7 @@ static void scenery(const Map *m) {
 	}
 	transform(0, 0, 0, 0, 1);
 }
-static void event_shapes(const Map *m) {
+static void event_shapes(const Map *m, float player_x, float player_z) {
 	int start = cursor3d;
 	for (int j = 0; j < m->n; j++) {
 		const Event *v = m->events + j;
@@ -838,7 +844,7 @@ static void event_shapes(const Map *m) {
 			shadow(x, y, z, .354f);
 		}
 	}
-	shadow(camX, height_at(m, camX, camZ), camZ, .371f);
+	shadow(player_x, height_at(m, player_x, player_z), player_z, .371f);
 	sendBatch(start, &paper);
 	for (int j = 0; j < m->n; j++) {
 		const Event *v = m->events + j;
@@ -856,26 +862,23 @@ static void event_shapes(const Map *m) {
 }
 static void world_view(void) {
 	const Map *m = maps + game.map;
-	float x = game.x - stepx * step / (float)stepTicks, z = game.y - stepy * step / (float)stepTicks;
+	float x = mode == TITLE ? game.x : walk.x, z = mode == TITLE ? game.y : walk.z;
 	float height = height_at(m, x, z);
-	float t = viewPreset == 0 ? .563f : viewPreset == 1 ? .23f
-														: .86f;
-	float d = viewPreset == 0 ? 6.2f : viewPreset == 1 ? 4.72f
-													   : 8.5f;
-	if (viewPreset == 3) {
-		t = 1.34f;
-		d = 10.5f;
+	if (mode == TITLE) {
+		pose(x, height + .77f, z, .24f + sinf(frame * .009f) * .48f, .563f, 7.27f, 2.14f);
+	} else {
+		float pitch = walk.view.pitch * (TAU / 360.f);
+		float offset = walk.view.shift / 18.f;
+		float back = offset * sinf(pitch);
+		pose(walk.focus_x - back * sinf(orbit), height + offset * cosf(pitch), walk.focus_z - back * cosf(orbit),
+				orbit, pitch, walk.view.distance / 18.f, 3.73205081f);
 	}
-	tilt += (t - tilt) * .15f;
-	distance += (d - distance) * .15f;
-	float yaw = mode == TITLE ? .24f + sinf(frame * .009f) * .48f : orbit;
-	pose(x, height + .77f, z, yaw, tilt, mode == TITLE ? 7.27f : distance, 2.14f);
 	// Reserve geometry for the lead and interface even on saturated maps.
 	int reserve = motions[player].bones ? max2(12500, meshes[player].n + 6) : 12500;
 	vertexLimit = CAPACITY - reserve - 11500;
 	scenery(m);
 	vertexLimit = CAPACITY - reserve;
-	event_shapes(m);
+	event_shapes(m, x, z);
 	if (search.active) {
 		// An NPC draw leaves its local transform bound. The marker uses map coordinates.
 		transform(0, 0, 0, 0, 1);
@@ -887,8 +890,8 @@ static void world_view(void) {
 		sendBatch(start, &paper);
 	}
 	vertexLimit = CAPACITY - 6;
-	float stride = step ? sinf((stepTicks - step) * TAU / (stepTicks * 2)) * (((game.x + game.y) & 1) ? 1 : -1) : 0;
-	draw_person(player, 0, x, height, z, step ? atan2f(stepx, stepy) : face * TAU * .25f, stride, fabsf(stride), false);
+	float stride = walk.moving ? sinf(walk.cycle * TAU * .5f) : 0;
+	draw_person(player, 0, x, height, z, walk.heading, stride, fabsf(stride), false);
 }
 
 // Creatures without assigned art have a small procedural model of their own.
@@ -949,7 +952,7 @@ static void capsule(float x, float z) {
 	static const uint32_t shells[] = { 0x0cafae, 0x3197f2, 0x37466b, 0x2ce6bd, 0x70cdff, 0x9bca47, 0xff8454, 0xf6f4e7, 0x3f81cf, 0x7451b9, 0xb04398, 0xf997ad };
 	float t = phase == REGISTER ? 2700.f : (float)(clock_ms - beat_start);
 	float u = unit(t / 490);
-	float cx = -1.62f + u * (x + 1.62f), cz = 1.74f + u * (z - 1.74f);
+	float cx = -.5f + u * (x + .5f), cz = 1.74f + u * (z - 1.74f);
 	float y = 1.47f - .36f * u + 4.f * 1.36f * u * (1.f - u);
 	if (t >= 490) {
 		float fall = unit((t - 620) / 280), bounce = unit((t - 900) / 200);
@@ -994,7 +997,7 @@ static void impact(float a, float px, float pz, float fx, float fz) {
 }
 #include "arena_scene.h"
 static void duel_scene(void) {
-	float t = frame * .095f;
+	float t = (clock_ms % 110000u) * (TAU / 1100.f);
 	float u = progress(), strike = 0;
 	if (phase == ACT && move_hits) {
 		float fraction = unit(u * 1.32f) * move_hits;
@@ -1002,7 +1005,7 @@ static void duel_scene(void) {
 	}
 	float lunge = (last_category == 1 ? .30f : 1.f) * sinf(TAU * .5f * unit(strike * 1.5f));
 	float a = activeSide ? 0 : lunge, b = activeSide ? lunge : 0;
-	float px = -1.23f + .55f * a, pz = 1.34f - .53f * a, fx = 2.05f - .69f * b, fz = -1.78f + .67f * b;
+	float px = 0, pz = 2.f - .78f * a, fx = 0, fz = -2.2f + .96f * b;
 	// The close-up for a throw follows the acting partner, including any
 	// temporary form. The roster retains its original species until battle ends.
 	const Partner *thrower = arena_active && fight.actor >= 0 && fight.actor < FOES ? &unit_at(fight.actor)->p : &lead;
@@ -1010,7 +1013,6 @@ static void duel_scene(void) {
 	if (phase == ARRIVE_FOE && !arrival_samples) {
 		ally = 0;
 		foe = unit(u * 3);
-		zoom = .72f * (1 - u);
 	}
 	if (phase == ARRIVE_NEXT || phase == BREAK_OUT) {
 		foe = unit(u * 3);
@@ -1057,12 +1059,8 @@ static void duel_scene(void) {
 			px -= bump;
 		}
 	}
-	bool show_group = arena_active && !arrival_samples && phase != THROW && phase != REGISTER;
-	if (show_group) {
-		pose(0, .74f, 0, 0, .425f, 5.58f, 2.28f);
-	} else {
-		pose(1.93f * zoom, .61f - .13f * zoom, -1.64f * zoom, .045f * sinf(t * .166f), .195f, 4.95f - 2.43f * zoom, 2.28f);
-	}
+	bool show_group = arena_active && !arrival_samples && phase != THROW && phase != REGISTER && phase != BREAK_OUT;
+	battle_view(show_group, u, zoom);
 	int scene = maps[game.map].backdrop;
 	bool water = trainer_id < 0 && (wild_kind == SURF || wild_kind == FISH);
 	if (trainer_id < 0 && wild_kind == CAVE) {
@@ -1083,6 +1081,10 @@ static void duel_scene(void) {
 	for (int k = 0; k < 13; k++) {
 		float ang = k * TAU / 26;
 		float x = cosf(ang) * 5.18f, z = -sinf(ang) * 5.18f;
+		// A reverse shot can put the scenery between the lens and the actors.
+		if (view_depth(x, 0, z) < 3.f) {
+			continue;
+		}
 		if (scene == 3) {
 			taper(x, 0, z, .22f, .22f, 2.7f, .2f, 0xb88a54);
 			continue;
@@ -1105,7 +1107,7 @@ static void duel_scene(void) {
 		return;
 	}
 	for (int k = 0; k < 2; k++) {
-		float x = k ? 2.05f : -1.23f, z = k ? -1.78f : 1.34f;
+		float x = 0, z = k ? -2.2f : 2.f;
 		disc(x, .003f, z, 1.41f, 1.17f, ink(0xc5e580));
 		disc(x, .006f, z, 1.33f, 1.11f, ink(0x68b65e));
 		disc(x, .009f, z, 1.10f, .91f, ink(water ? 0x74cbe2 : pads[scene]));
@@ -1147,10 +1149,10 @@ static void duel_scene(void) {
 		return;
 	}
 	if (ally > .01f) {
-		companion(thrower->id, px, .042f + .052f * fabsf(sinf(t)) + .18f * a, pz, 1.92f + .09f * sinf(t * .7f), 1.31f * ally);
+		companion(thrower->id, px, .042f + .052f * fabsf(sinf(t)) + .18f * a, pz, 3.14f + .09f * sinf(t * .7f), body_scale(thrower->id) * ally);
 	}
 	if (foe > .01f) {
-		companion(enemy.id, fx, .043f + .063f * fabsf(cosf(t)) + .2f * b, fz, -.79f + .12f * cosf(t * .8f), 1.72f * foe);
+		companion(enemy.id, fx, .043f + .063f * fabsf(cosf(t)) + .2f * b, fz, .12f * cosf(t * .8f), body_scale(enemy.id) * foe);
 	}
 }
 

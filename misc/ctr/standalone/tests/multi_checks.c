@@ -158,6 +158,17 @@ static void exercise_groups(void) {
 	REQUIRE(fight.side[1].mega && unit_at(0)->p.pp[1] == 19);
 	fixture(1);
 	REQUIRE(fight.players == 2 && living(1) == 2);
+	REQUIRE(active_size(0) == 0 && active_size(1) == 0);
+	unit_at(1)->p.id = 2;
+	unit_at(3)->p.id = 1;
+	REQUIRE(active_size(0) == 2 && active_size(1) == 1);
+	BattleView view = command_view(active_size(0), active_size(1), fight.foes);
+	REQUIRE(view.eye.x == 2.76f && view.eye.y == 4.20f && view.eye.z == 7.29f);
+	float dx = view.eye.x - view.aim.x, dz = view.eye.z - view.aim.z;
+	REQUIRE(fabsf(atan2f(dx, dz) * 360 / TAU - 25.39f) < .01f);
+	REQUIRE(fabsf(atan2f(view.eye.y - view.aim.y, sqrtf(dx * dx + dz * dz)) * 360 / TAU - 24.34f) < .01f);
+	REQUIRE(command_view(0, 0, 5).eye.z == 4.80f && command_view(0, 1, 5).eye.z == 5.70f);
+	unit_at(1)->p.id = unit_at(3)->p.id = 0;
 	int hp = unit_at(0)->p.hp;
 	fight.side[0].spikes = 3;
 	switch_to(0, 2, false);

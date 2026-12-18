@@ -1,0 +1,168 @@
+/**************************************************************************/
+/*  battle_camera.h                                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#ifndef BATTLE_CAMERA_H
+#define BATTLE_CAMERA_H
+
+// Rev 2 command views. Each side contributes the largest active size class.
+// The stage uses one world unit per hundred battle units. Values here are
+// eye and look-at coordinates, independent of the 3DS projection convention.
+typedef struct {
+	Point eye, aim;
+} BattleView;
+static BattleView command_view(int near_size, int far_size, int foes) {
+	static const BattleView single[3][3] = {
+		{ { { 1.25f, .89f, 3.42f }, { -.50f, .15f, 0 } }, { { 1.55f, .79f, 3.86f }, { -.47f, .42f, 0 } }, { { 1.86f, .77f, 4.10f }, { -.35f, .70f, 0 } } },
+		{ { { 2.33f, 1.38f, 4.34f }, { -.50f, .60f, 0 } }, { { 2.38f, 1.36f, 4.53f }, { -.35f, .70f, 0 } }, { { 2.43f, 1.34f, 4.72f }, { -.20f, .80f, 0 } } },
+		{ { { 1.70f, 2.00f, 4.19f }, { -.20f, 1.20f, .88f } }, { { 1.91f, 1.99f, 4.66f }, { -.10f, 1.25f, .88f } }, { { 2.18f, 1.98f, 5.13f }, { 0, 1.30f, .88f } } }
+	};
+	static const BattleView pairs[3][3] = {
+		{ { { 1.68f, 1.80f, 4.82f }, { -.30f, .20f, 0 } }, { { 1.62f, 1.73f, 5.29f }, { -.15f, .42f, 0 } }, { { 1.56f, 1.66f, 5.77f }, { 0, .65f, 0 } } },
+		{ { { 2.00f, 2.80f, 6.20f }, { -.30f, .40f, 0 } }, { { 3.27f, 3.23f, 6.52f }, { -.30f, .75f, 0 } }, { { 3.53f, 3.48f, 6.98f }, { -.30f, .80f, 0 } } },
+		{ { { 2.77f, 3.88f, 6.50f }, { -.70f, .20f, 0 } }, { { 2.76f, 4.20f, 7.29f }, { -.70f, .55f, 0 } }, { { 3.97f, 3.63f, 7.60f }, { -.70f, .90f, 0 } } }
+	};
+	if (foes == 5) {
+		Point eye = far_size ? pt(1.30f, 2.80f, 5.70f) : pt(2.50f, 2.40f, 4.80f);
+		return (BattleView){ eye, { 0, .50f, 0 } };
+	}
+	return foes == 2 ? pairs[near_size][far_size] : single[near_size][far_size];
+}
+static int active_size(int side) {
+	if (!arena_active) {
+		const Partner *p = side ? &enemy : &lead;
+		return p->hp ? species[p->id].battle_size : 0;
+	}
+	int largest = 0;
+	for (int k = start_of(side); k < end_of(side); k++) {
+		if (alive(k) || (phase == FAINT && fight.actor == k)) {
+			largest = max2(largest, species[unit_at(k)->p.id].battle_size);
+		}
+	}
+	return largest;
+}
+static float body_scale(int id) {
+	static const float sizes[] = { .62f, 1.02f, 1.47f };
+	return sizes[species[id].battle_size];
+}
+static Point between(Point a, Point b, float t) {
+	return pt(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z));
+}
+static void look_at(BattleView view, float lens, float bank) {
+	Point e = view.eye, a = view.aim;
+	float x = e.x - a.x, y = e.y - a.y, z = e.z - a.z;
+	float horizontal = sqrtf(x * x + z * z);
+	banked_pose(a.x, a.y, a.z, atan2f(x, z), atan2f(y, horizontal), sqrtf(x * x + y * y + z * z), lens, bank);
+}
+static uint32_t command_start;
+static bool entering_single(void) {
+	return (!arena_active || fight.foes == 1) && (phase == ARRIVE_FOE || phase == ARRIVE_PLAYER);
+}
+static float focal_length(float degrees) {
+	return 1.f / tanf(degrees * TAU / 720);
+}
+// The wild reveal sweeps around the opponent with a fixed lens. The first
+// part moves in rapidly, then the camera follows a shallow arc.
+static void wild_view(float u, int id) {
+	float size = body_scale(id), t = unit(u * 5), tail = unit((u - .20f) / .80f);
+	float yaw = 30.f + 3.59f * (1 - t) + 7.65f * tail * (2 - tail);
+	float distance = 1.87f + .40f * (1 - t) * (1 - t);
+	pose(0, .54f * size, -2.2f, yaw * TAU / 360, (3.51f + .42f * t) * TAU / 360,
+			distance * fmaxf(1.f, size), focal_length(39.89f));
+}
+// Two six-second idle shots sampled from the wild battle command loop.
+// Widen the side-on part of the orbit to keep both custom models in frame.
+static bool idle_view(int id, uint32_t elapsed) {
+	uint32_t ms = elapsed % 18000u;
+	if (ms < 6000) {
+		return false;
+	}
+	if (ms < 12000) {
+		static const float angles[] = { 34.11f, 40.02f, 46.37f, 66.17f, 149.84f, 159.82f, 160.92f, 161.94f, 162.86f, 163.66f, 164.33f, 164.91f, 165.40f };
+		int i = (ms - 6000) / 500;
+		float yaw = (angles[i] + (angles[i + 1] - angles[i]) * (ms % 500) / 500.f) * TAU / 360;
+		float half_width = 2.1f * sinf(yaw) + .50f;
+		float distance = fmaxf(4.55f, 2.1f * fabsf(cosf(yaw)) + .6f * focal_length(24.70f) * half_width);
+		pose(0, .56f, -.1f, yaw, -2.f * TAU / 360, distance, focal_length(24.70f));
+	} else {
+		float t = (ms - 12000) / 6000.f;
+		float size = body_scale(id);
+		float lens = focal_length(12.82f) * (1 - t) + focal_length(31.76f) * t;
+		pose(0, .57f * size, -2.2f, (30.09f + .82f * t) * TAU / 360, (1.35f + 1.54f * t) * TAU / 360,
+				(2.8f + .65f * t) * fmaxf(1.f, size / .67f), lens);
+	}
+	return true;
+}
+// Trainer send-outs cut from the approach to a low, banked close-up.
+// Adapt the measured framing to the selected model class and beat length.
+static void entrance_view(bool player_side, float u, int id) {
+	float size = body_scale(id);
+	float sign = player_side ? -1.f : 1.f;
+	float z = player_side ? 2.f : -2.2f;
+	float t = unit(u / .36f);
+	float k = 1.f - (1.f - t) * (1.f - t);
+	float tail = unit((u - .36f) / .64f);
+	float distance = u < .36f ? 3.6f - k * .95f : 1.65f - .12f * tail;
+	float yaw = (33.f - 2.7f * tail) * TAU / 360;
+	float pitch = -3.23f * TAU / 360;
+	float bank = (player_side ? 7.03f : -5.8f - .4f * tail) * TAU / 360;
+	float d = distance * fmaxf(.82f, size);
+	Point aim = pt(0, .55f * size, z);
+	Point eye = pt(d * sinf(yaw) * cosf(pitch), aim.y + d * sinf(pitch), z + sign * d * cosf(yaw) * cosf(pitch));
+	look_at((BattleView){ eye, aim }, focal_length(35.23f), bank);
+}
+static void battle_view(bool group, float u, float zoom) {
+	if (arrival_samples) {
+		// Custom trainer clips are staged separately from creature commands.
+		pose(0, .74f, 0, 0, .195f, 4.95f, 2.28f);
+		return;
+	}
+	int n = group ? fight.foes : 1;
+	if (entering_single()) {
+		bool player_side = phase == ARRIVE_PLAYER;
+		int id = group ? unit_at(player_side ? 0 : FOES)->p.id : (player_side ? lead.id : enemy.id);
+		if (!player_side && trainer_id < 0) {
+			wild_view(u, id);
+		} else {
+			entrance_view(player_side, u, id);
+		}
+		return;
+	}
+	if (n == 1 && phase == READY && menu == COMMAND && idle_view(group ? unit_at(FOES)->p.id : enemy.id, clock_ms - command_start)) {
+		return;
+	}
+	BattleView v = command_view(active_size(0), active_size(1), n);
+	if (zoom > 0) {
+		// Project throws, escapes and registration share the same target.
+		v.eye = between(v.eye, pt(.33f, .97f, .48f), zoom);
+		v.aim = between(v.aim, pt(0, .49f, -2.2f), zoom);
+	}
+	look_at(v, 3.73205081f, 0);
+}
+#endif // BATTLE_CAMERA_H

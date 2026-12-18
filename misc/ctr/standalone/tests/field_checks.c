@@ -252,7 +252,93 @@ static void check_turns(void) {
 	advance_turn();
 	REQUIRE(phase == REGISTER && team_size() == 6 && roster.count == 7 && roster.team[6].id == 1 && reward_count == 6);
 }
+static void check_motion(void) {
+	int ox = game.x, oy = game.y;
+	uint64_t stamp = motion_clock;
+	circlePosition neutral = { 0 };
+	mode = FIELD;
+	locate();
+	grace_steps = 3;
+	field_log.repel = 4;
+	// Turn in place, then try to walk into the Scout.
+	for (int i = 0; i < 3; i++) {
+		field_tick(KEY_DLEFT, neutral);
+	}
+	field_tick(0, neutral);
+	REQUIRE(face == 3 && !step && walk.x == ox);
+	for (int i = 0; i < 12; i++) {
+		field_tick(KEY_DRIGHT, neutral);
+	}
+	REQUIRE(face == 1 && !step && game.x == ox && field_log.repel == 4);
+	face = 3;
+	// Rendering twice at the same time cannot consume a second tick.
+	motion_clock += SYSCLOCK_ARM11;
+	walk_input(KEY_DLEFT, neutral);
+	walk_input(KEY_DLEFT, neutral);
+	REQUIRE(fabsf(walk.x - (ox - 1.f / 7)) < .0001f && step == 6);
+	REQUIRE(fabsf(walk.focus_x - (ox - .15f / 7)) < .0001f);
+	motion_clock += 3ull * SYSCLOCK_ARM11;
+	walk_input(0, neutral);
+	REQUIRE(game.x == ox && field_log.repel == 4 && step == 3);
+	motion_clock += 3ull * SYSCLOCK_ARM11;
+	walk_input(0, neutral);
+	REQUIRE(!step && game.x == ox - 1 && walk.x == game.x && game.y == oy);
+	REQUIRE(grace_steps == 2 && field_log.repel == 3 && mode == FIELD);
+	// B-dash turns continuously, including when the D-pad is chorded.
+	motion_clock += 4ull * SYSCLOCK_ARM11;
+	walk_input(KEY_DRIGHT | KEY_DUP | KEY_B, neutral);
+	REQUIRE(running && !step && game.x == ox && game.y == oy && walk.x == ox);
+	REQUIRE(grace_steps == 1 && field_log.repel == 2);
+	field_tick(0, (circlePosition){ -35, 0 });
+	REQUIRE(walk.x == ox && !walk.moving);
+	field_tick(0, (circlePosition){ -58, 0 });
+	float partial = walk.x;
+	REQUIRE(partial < ox && partial > ox - .01f && !running);
+	field_tick(0, neutral);
+	REQUIRE(walk.x == partial && !walk.moving);
+	field_tick(KEY_DLEFT, neutral);
+	REQUIRE(walk.align == 3 && walk.x > partial && walk.x < ox);
+	for (int i = 0; i < 3; i++) {
+		field_tick(0, neutral);
+	}
+	REQUIRE(!walk.align && walk.x == ox && game.x == ox && field_log.repel == 2);
+	// Slide along water without entering it or cutting the diagonal.
+	field_tick(0, (circlePosition){ -110, -110 });
+	REQUIRE(walk.x < ox && walk.z > oy && walk.x - ox > -.11f);
+	for (int i = 0; i < 5; ++i) {
+		field_tick(0, (circlePosition){ -110, -110 });
+	}
+	REQUIRE(game.x == ox - 1 && game.y == oy && walk.z < oy + .5f && field_log.repel == 1);
+	game.x = ox;
+	locate();
+	viewPreset = 1;
+	for (int i = 0; i < 15; i++) {
+		follow_player();
+	}
+	REQUIRE(!walk.transition && fabsf(walk.view.pitch - 18.98f) < .001f);
+	viewPreset = 0;
+	for (int i = 0; i < 29; i++) {
+		follow_player();
+	}
+	REQUIRE(walk.transition == 1);
+	follow_player();
+	REQUIRE(!walk.transition && fabsf(walk.view.pitch - 40.74f) < .001f);
+	// Match the view direction independently observed in the singles trace.
+	BattleView v = command_view(0, 1, 1);
+	float x = v.eye.x - v.aim.x, z = v.eye.z - v.aim.z;
+	REQUIRE(fabsf(atan2f(x, z) * 360 / TAU - 27.62f) < .01f);
+	REQUIRE(fabsf(atan2f(v.eye.y - v.aim.y, sqrtf(x * x + z * z)) * 360 / TAU - 4.85f) < .01f);
+	REQUIRE(fabsf(focal_length(30) - 3.73205f) < .0001f);
+	grace_steps = field_log.repel = 0;
+	mode = TITLE;
+	game.x = ox;
+	game.y = oy;
+	face = 0;
+	motion_clock = stamp;
+	locate();
+}
 static void verify_field(void) {
+	check_motion();
 	const int totals[] = { 1000000, 600000, 1640000, 1059860, 800000, 1250000 };
 	for (int i = 0; i < 6; i++) {
 		REQUIRE(total_xp(i, 100) == totals[i] && total_xp(i, 1) == 0);

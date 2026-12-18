@@ -30,6 +30,7 @@
 
 #ifndef ARENA_SCENE_H
 #define ARENA_SCENE_H
+#include "battle_camera.h"
 
 // Stagger wild groups so all five targets stay visible behind the player.
 static void arena_scene(int start, float t, uint32_t ground) {
@@ -43,10 +44,19 @@ static void arena_scene(int start, float t, uint32_t ground) {
 		Unit *a = unit_at(k);
 		bool foe = team_of(k);
 		int n = foe ? fight.foes : fight.players, rank = k - start_of(foe);
-		x[k] = n == 5 ? 1.5f * (rank - 2) : n == 2 ? (rank ? 1.48f : -1.48f)
-				: foe							   ? 1.64f
-												   : -1.26f;
-		z[k] = foe ? (n == 5 ? -1.72f - (rank % 2) * .77f : -1.79f) : 1.17f;
+		// Keep five lanes clear of the touch-target labels. The single
+		// lanes are identical to those in the legacy single-battle path.
+		if (fight.horde) {
+			x[k] = foe ? 1.13f * (rank - 2) - (active_size(1) ? .32f : 1.1f) : 0;
+			z[k] = foe ? -1.35f - (rank % 2) * .68f : 1.24f;
+		} else if (fight.foes == 2) {
+			x[k] = n == 1 ? 0 : foe ? (rank ? 1.24f : -1.24f)
+									: (rank ? .93f : -1.19f);
+			z[k] = foe ? -1.82f : 1.16f;
+		} else {
+			x[k] = 0;
+			z[k] = foe ? -2.2f : 2.f;
+		}
 		if (a->index < 0 || (!foe && phase == ARRIVE_FOE) || (foe && caught_rewards())) {
 			continue;
 		}
@@ -77,9 +87,11 @@ static void arena_scene(int start, float t, uint32_t ground) {
 		if (a->p.training.shiny && (phase == ARRIVE_PLAYER || phase == ARRIVE_FOE)) {
 			sparks(x[k], .9f, z[k], u, 0xffdb61);
 		}
-		scale[k] = amount * (foe ? (n == 5 ? .96f : n == 2 ? 1.44f
-														   : 1.68f)
-								 : 1.18f);
+		scale[k] = amount * body_scale(a->p.id);
+		if (fight.horde) {
+			// Keep a large player form below the distant encounter row.
+			scale[k] = fminf((foe ? .88f : .82f) * amount, scale[k]);
+		}
 		if (k == fight.actor && hit) {
 			float dash = sinf(TAU * .5f * unit(hit * 1.65f));
 			z[k] += dash * (foe ? 1 : -1) * (last_category ? .21f : .93f);

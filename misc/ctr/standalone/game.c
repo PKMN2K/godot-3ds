@@ -49,6 +49,7 @@
 #define MAX_EVENTS 256
 #define WORLD_MAGIC 0x3645544d
 #define RULES_MAGIC 0x3745544d
+#define CAMERA_MAGIC 0x4245544d
 #define MULTI_MAGIC 0x4145544d
 #define FIELD_MAGIC 0x3945544d
 #define MOTION_MAGIC 0x3845544d
@@ -97,7 +98,7 @@ typedef struct {
 } Ability;
 typedef struct {
 	Text name, types, category, entry;
-	int number, growth, yield[6], wild[3];
+	int number, growth, yield[6], wild[3], battle_size;
 	int mega, song_form, stone, key_stone, mega_move, weight, egg_count;
 	const int *egg;
 	int nature, slot, abilities[3];
@@ -278,6 +279,10 @@ static const Cell *cell(const Map *m, int x, int y) {
 static bool advanced;
 static int load_world(void) {
 	uint32_t format = open_world() ? word() : 0;
+	bool camera_sizes = format == CAMERA_MAGIC;
+	if (camera_sizes) {
+		format = word();
+	}
 	advanced = format == MULTI_MAGIC;
 	bool modern = advanced || format == FIELD_MAGIC;
 	if (!modern && format != WORLD_MAGIC && format != RULES_MAGIC && format != MOTION_MAGIC) {
@@ -389,6 +394,7 @@ static int load_world(void) {
 	for (int i = 0; i < num_species && !failures; i++) {
 		Species *s = species + i;
 		s->name = text();
+		s->battle_size = camera_sizes ? bounded(0, 2) : 0;
 		s->weight = 100;
 		if (advanced) {
 			s->mega = bounded(0, num_species);
@@ -847,19 +853,19 @@ enum { TITLE,
 	JOURNAL,
 	TREAT };
 static int strikeFrame = -100;
-static int mode = TITLE, follow = FIELD, choice, face, step, stepx, stepy, stepTicks = 9;
+static int mode = TITLE, follow = FIELD, choice, face, step, stepTicks = 7;
 static int trainer_id = -1, party_index, move_index;
 static int speaker_event = -1, opponent_actor, arrival_samples;
 // Scale once per update. A sample is SYSCLOCK_ARM11 units regardless of render rate.
 static uint64_t motion_clock, speaker_start, arrival_start;
-static bool running, gait_phase;
+static bool running;
 static uint32_t clock_ms;
 static uint32_t prior, rng = 1453;
 static char note[2048], heading[128], feedback[100];
 static int page, guide_page, guide_pages;
 static bool party_details;
 static int viewPreset, heldOrbit, destination;
-static float orbit = .235f, tilt = .563f, distance = 6.2f;
+static float orbit;
 static bool intro_arrival;
 static int roll(int limit) {
 	rng = rng * 1664525u + 1013904223u;
@@ -894,6 +900,7 @@ static int can_walk(int x, int y) {
 	}
 	return 1;
 }
+#include "field_motion.h"
 enum { COMMAND,
 	MOVES,
 	BATTLE_BAG,
@@ -1039,7 +1046,8 @@ static void locate(void) {
 	const Map *m = &maps[game.map];
 	visited |= UINT64_C(1) << game.map;
 	viewPreset = m->camera;
-	orbit = .235f;
+	orbit = 0;
+	locate_walker();
 	if ((travel == 3 && !(m->flags & BIKE_OK)) || (travel == 4 && !(m->flags & SURF_OK))) {
 		travel = 0;
 	}
@@ -1491,10 +1499,10 @@ static void input(uint32_t held, int tx, int ty) {
 		choose_item(down);
 		return;
 	}
-	if (step) {
-		if (--step == 0) {
-			arrive();
-		}
+	circlePosition pad;
+	hidCircleRead(&pad);
+	if (step || walk.align) {
+		walk_input(held, pad);
 		return;
 	}
 	if ((down & KEY_START) || ((down & KEY_TOUCH) && ty >= 0 && ty < 30)) {
@@ -1534,34 +1542,7 @@ static void input(uint32_t held, int tx, int ty) {
 		interact();
 		return;
 	}
-	int dx = !!(held & KEY_RIGHT) - !!(held & KEY_LEFT), dy = !!(held & KEY_DOWN) - !!(held & KEY_UP);
-	if (!dx && !dy) {
-		return;
-	}
-	int turns = (int)floorf(orbit / 1.57079633f + 4.5f) % 4;
-	while (turns--) {
-		int swap = dx;
-		dx = dy;
-		dy = -swap;
-	}
-	face = dy > 0 ? 0 : dx > 0 ? 1
-			: dy < 0		   ? 2
-							   : 3;
-	if ((dx && dy && (!can_walk(game.x + dx, game.y) || !can_walk(game.x, game.y + dy))) || !can_walk(game.x + dx, game.y + dy)) {
-		return;
-	}
-	stepx = dx;
-	stepy = dy;
-	game.x += dx;
-	game.y += dy;
-	running = travel != 3 && (held & KEY_B) && (maps[game.map].flags & RUN_OK);
-	stepTicks = travel == 3 ? 4 : running ? 5
-										  : 9;
-	if (dx && dy) {
-		stepTicks = stepTicks * 14 / 10;
-	}
-	gait_phase = !gait_phase;
-	step = stepTicks;
+	walk_input(held, pad);
 }
 
 static const Pixel colors[] = { NIGHT, RGB(0x87c873), RGB(0xffce86), RGB(0xf5dfa1), RGB(0xa1b5be), RGB(0x4dadd2), RGB(0xba7b4a) };
@@ -1818,6 +1799,14 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	rng += held;
 	int previous_mode = mode;
 	input(held, tx, ty);
+	if (mode != BATTLE || phase != READY || menu != COMMAND || held) {
+		command_start = clock_ms;
+	}
+	if (mode != FIELD || previous_mode != FIELD) {
+		walk.stamp = motion_clock;
+		walk.moving = false;
+		walk.turn = 0;
+	}
 	if (mode == BATTLE && previous_mode != BATTLE && (trainer_id < 0 || party_index == 0)) {
 		beat_start = clock_ms;
 		start_arrival();

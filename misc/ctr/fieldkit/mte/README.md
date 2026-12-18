@@ -332,10 +332,16 @@ To start from a complete local move table, save pending edits and choose **Impor
 
 Special rules use the project's content. Set **Plate / drive type** on a held item for type-changing attacks. Set **Relic Song form** to a separate species for a temporary alternate form. Ability-specific interactions use project ability names. Moves that call a particular move require its imported serial in the project. The engine implements independent battle behavior. Exact random rolls, detailed AI choices, species-specific exceptions, held item variations and some combinations of effects can differ from Omega Ruby.
 
+### Standalone camera
+
+Choose **Database → Pokémon → Stats & abilities → Battle size** for each species and alternate form. Small is the default. Medium and Large also change the size of the on-screen model. Singles and doubles frame the largest active partner on each side. A switch, faint or Mega Evolution can change the shot. Hordes use a separate wide view and limit model size to keep all five opponents visible.
+
+To preview a shot, build the game and leave the command menu open for six seconds in a single battle. The camera moves around the field and then shows a close-up. Move the selection to restore the command view. See [field motion and battle framing](../../standalone/README.md#field-motion-and-battle-framing) for the reference measurements and the limits of the reconstruction.
+
 ### Controls and limits
 
-- Use A to start, interact and advance dialog. Use the Circle Pad or D-pad to move in eight directions. Hold B to run. Walk onto an exit to travel. Tap L for the party or R for the bag. X saves and Y loads.
-- Hold L or R to orbit the player, or drag on the lower map. Press L and R together to face north. Tap the partner portrait to cycle between walking, street-level and overhead views. Stereoscopic output is disabled.
+- Use A to start, interact and advance dialog. Tap a D-pad direction to turn or hold it to walk one tile at a time. Use the Circle Pad for free movement, including diagonals. A light tilt moves slowly. Switching back to the D-pad centers the player on the current tile. Hold B to run where permitted. Walk onto an exit to travel. Tap L for the party or R for the bag. X saves and Y loads.
+- Hold L or R to orbit the player, or drag on the lower map. Press L and R together to face north. Tap the partner portrait to cycle through Standard, Close, High and Overhead views. Stereoscopic output is disabled.
 - Use the D-pad and A or tap a battle command. Fight opens up to four moves. B goes back. Bag shows six usable items per page with L and R for paging. Choose a target for medicine. Wild battles allow capture and escape. A voluntary switch costs a turn. A replacement after fainting or between opposing trainer partners is free. A, B or a tap advances timed messages.
 - The first six partners travel with you. Extra catches go to storage. Select a healthy partner at a terminal to exchange it with your lead. Healing events restore the traveling party and PP. In Party, R shows known moves, PP, effort and capture details. X toggles Exp. Share and Y opens the field guide. Left and Right browse seen species. Catch a species to reveal its entry. A pages through long entries.
 - Battles use priority, Speed, accuracy, physical and special stats, the type chart, same-type bonuses, critical hits, status, PP and experience yield. Held effects include passive healing, single-use HP or status recovery, a full-HP survival effect and physical or special power bonuses.

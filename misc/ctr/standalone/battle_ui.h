@@ -256,9 +256,9 @@ static void battle(void) {
 		center(bottom, 160, 208, "A, B or tap to skip", 1, CYAN, 32);
 		return;
 	}
-	if (arena_active) {
+	if (arena_active && !entering_single()) {
 		arena_stats();
-	} else {
+	} else if (!arena_active && !entering_single()) {
 		if (phase != THROW && phase != REGISTER && !caught_rewards() && enemy.hp + hp_start[1] > 0 && (enemy.hp || phase == ACT || phase == RESIDUAL)) {
 			battle_stats(&enemy, 10, 10, false);
 		}

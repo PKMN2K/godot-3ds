@@ -225,7 +225,9 @@ static func check_species(id: String, row, native: bool, species := {}, moves :=
 		return "Missing Pokémon record."
 	for field in row:
 		var v = row[field]
-		if not native and field=="song_form":
+		if not native and field=="battle_size":
+			if not whole(v,0,2): return "Select a battle size from Small to Large."
+		elif not native and field=="song_form":
 			if not v is String or (v!="" and (not species.has(v) or v==id)): return "Choose a different species record for the alternate form."
 		elif not native and field in ["mega","stone","key_stone","mega_move"]:
 			if not v is String: return "Choose a Mega Evolution requirement."
