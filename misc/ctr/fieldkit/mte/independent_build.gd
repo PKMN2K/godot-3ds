@@ -22,7 +22,38 @@ const Profiles=preload("move_profiles.gd")
 var multi:=false
 var item_keys:=[]
 const KINDS := ["talk","heal","pickup","warp","trainer","shop","storage"]
-const LIMIT := 12 * 1024 * 1024
+const LIMIT := 20 * 1024 * 1024
+const AudioCodec = preload("audio_codec.gd")
+var usage := {}
+var field_cost := {}
+var actor_cost := {}
+var partner_triangles := 0
+var partner_texture := 0
+var destinations := {}
+var position := 0
+
+# Read the very same stream the packer would write without creating a CIA.
+func measure() -> bool:
+	if not _validate(): return false
+	var stream := Large.new()
+	stream.counting = true
+	return _compile_world(stream)
+
+func _account(label: String) -> void:
+	if not large: return
+	usage.resident[label] = buffer.get_size()-position
+	position = buffer.get_size()
+
+func _texture_size(model: Dictionary) -> int:
+	var tex: Image = model.tex
+	var width := tex.get_width()
+	var height := tex.get_height()
+	if not model.has("faces"):
+		var scale := minf(1,96.0/maxi(width,height))
+		width = maxi(1,roundi(width*scale))
+		height = maxi(1,roundi(height*scale))
+	return maxi(8,nearest_po2(width))*maxi(8,nearest_po2(height))*2
+
 const RSF := """BasicInfo:
   Title: MTE%s
   ProductCode: %s
@@ -121,9 +152,9 @@ func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact 
 	var count: int = entry.faces.size()/16 if mesh else 0
 	world_triangles += count
 	if world_triangles > 100000:
-		return _fail("Reduce resident models to 100,000 triangles." if large else "Reduce the combined models to 100,000 triangles or try Build large .cia for partner models.")
+		return _fail("Reduce this model to fit the active triangle budget." if large else "Reduce the combined models to 100,000 triangles or try Build large .cia for partner models.")
 	if buffer.get_size()+total*2+count*32+16 > LIMIT:
-		return _fail("Reduce field artwork to fit the 12 MiB world budget." if large else "Native art budget exceeded. Try Build large .cia for partner models or reduce field artwork.")
+		return _fail("Reduce the size of this individual graphic." if large else "Native art budget exceeded. Try Build large .cia for partner models or reduce field artwork.")
 	_word(width)
 	_word(height)
 	_word(count)
@@ -164,6 +195,7 @@ func _partners(data: Dictionary, slots: Array) -> bool:
 	# at a time, including its baked poses, even for a full species library.
 	_word(slots.size())
 	var counts := []
+	var textures := []
 	var resident := world_triangles
 	for slot in slots:
 		var ref: Dictionary = data.assets[slot]
@@ -179,6 +211,7 @@ func _partners(data: Dictionary, slots: Array) -> bool:
 		var sprite := buffer.data_array
 		buffer = world
 		counts.append(world_triangles)
+		textures.append(_texture_size(model))
 		world_triangles = resident
 		if not ok: return false
 		buffer.put_data(sprite.slice(0,16))
@@ -187,9 +220,9 @@ func _partners(data: Dictionary, slots: Array) -> bool:
 		if animated and not rig.write(buffer,model,asset_ids[slot],[],large):
 			return _fail(slot+": "+rig.error)
 	counts.sort()
-	for n in counts.slice(maxi(0,counts.size()-7)): resident += n
-	if resident>100000:
-		return _fail("Keep field artwork and the seven largest partner meshes within 100,000 triangles combined.")
+	textures.sort()
+	for n in counts.slice(maxi(0,counts.size()-7)): partner_triangles += n
+	for n in textures.slice(maxi(0,textures.size()-7)): partner_texture += n
 	return true
 
 func _art(data: Dictionary,species: Dictionary) -> bool:
@@ -215,7 +248,19 @@ func _art(data: Dictionary,species: Dictionary) -> bool:
 			return _fail(art.error)
 		icon = image.tex
 	if entries.size() > 255:
-		return _fail("Use at most 255 resident graphics including the 11 brush slots." if large else "Use at most 255 native graphics including the 11 brush slots or choose Build large .cia for partners.")
+		return _fail("Use at most 255 field and title graphics including the 11 brush slots." if large else "Use at most 255 native graphics including the 11 brush slots or choose Build large .cia for partners.")
+	# Partner payloads immediately follow audio, preserving the 64-bit offsets
+	# even when an image crosses a bank. Keep descriptors in slot order.
+	var descriptors := PackedByteArray()
+	if large:
+		var saved := buffer
+		buffer = StreamPeerBuffer.new()
+		var before := large.size
+		var ok := _partners(data,partners)
+		descriptors = buffer.data_array
+		buffer = saved
+		if not ok: return false
+		usage.partners = large.size-before
 	_word(entries.size())
 	for slot in entries:
 		var entry: Dictionary
@@ -225,9 +270,49 @@ func _art(data: Dictionary,species: Dictionary) -> bool:
 				return _fail(slot+": "+art.error)
 		else:
 			entry = {"tex":Tiles._build(slot.right(1),0).get_image()}
-		if not _sprite(entry,slot.begins_with("tile:") and slot.right(1) in "gpscwb",slot=="cover",data.assets.has(slot),Project.IMPACTS.find(slot)):
+		var ground: bool = slot.begins_with("tile:") and slot.right(1) in "gpscwb"
+		var saved := buffer
+		if large:
+			buffer = StreamPeerBuffer.new()
+			world_triangles = 0
+		var ok := _sprite(entry,ground,slot=="cover",data.assets.has(slot),Project.IMPACTS.find(slot))
+		if not ok:
+			buffer = saved
 			return false
-	return not large or _partners(data,partners)
+		if large:
+			var sprite := buffer.data_array
+			buffer = saved
+			buffer.put_data(sprite.slice(0,16))
+			if not large.append(sprite.slice(16)): return _fail(large.error)
+			var bytes := sprite.size()-16
+			field_cost[asset_ids[slot]] = {"bytes":bytes,"tri":world_triangles,"tex":_texture_size(entry)}
+			if slot=="cover": usage.title += bytes
+			elif slot=="hero" or slot.begins_with("actor:"): usage.actors += bytes
+			else: usage.scenery += bytes
+	if large: buffer.put_data(descriptors)
+	return true
+
+# Limit simultaneous draws, not the sum of artwork across unrelated areas.
+func _map_cost(row: Dictionary, cells: PackedByteArray, bytes: int) -> void:
+	var selected := {5:true} # Water supplies the off-map surface.
+	for slot in ["hero","hit:physical","hit:special"]:
+		if asset_ids.has(slot): selected[asset_ids[slot]]=true
+	for event in row.events:
+		var actor := "actor:"+str(event.get("actor",""))
+		if asset_ids.has(actor): selected[asset_ids[actor]]=true
+	for at in range(0,cells.size(),4):
+		selected[cells[at]]=true
+		if cells[at+1]>=7 and cells[at+1]<=11: selected[cells[at+1]]=true
+	var geometry := 0
+	var textures := 0
+	var triangles := 0
+	for id in selected:
+		var cost: Dictionary = field_cost[id]
+		geometry += cost.bytes
+		textures += cost.tex
+		triangles += cost.tri
+	usage.pages += bytes
+	usage.maps.append({"name":row.name,"page":bytes,"art":geometry,"tex":textures,"tri":triangles,"ids":selected.keys()})
 
 func _party(trainer: Dictionary, ids: Array, alternative: int) -> void:
 	_text(trainer.name)
@@ -249,7 +334,7 @@ func _party(trainer: Dictionary, ids: Array, alternative: int) -> void:
 		_word(member.level)
 		if multi: _word(item_keys.find(member.get("held",""))+1)
 
-func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: Array) -> bool:
+func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: Array, key: String, all_maps: Dictionary) -> bool:
 	var w := int(row.bounds[2]-row.bounds[0])
 	var h := int(row.bounds[3]-row.bounds[1])
 	if w < 1 or h < 1 or w > 256 or h > 256 or row.events.size() > 256 or row.get("encounters",[]).size() > 128:
@@ -288,8 +373,18 @@ func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: 
 				cells[(y*w+x)*4+3] = 0
 	if cells[(spawn.y*w+spawn.x)*4+2]:
 		return _fail(row.name + " needs a walkable starting tile.")
+	if large:
+		for pt in destinations.get(key,[]):
+			if pt.x<0 or pt.y<0 or pt.x>=w or pt.y>=h: return _fail("Warp outside "+row.name)
+			var at: int = (pt.y*w+pt.x)*4
+			if cells[at+2] or cells[at+1]>=12: return _fail("Blocked warp destination in "+row.name)
+		_word(row.events.size())
+		_word(row.get("encounters",[]).size())
+	var directory := buffer
+	if large:
+		buffer = StreamPeerBuffer.new()
 	buffer.put_data(cells)
-	_word(row.events.size())
+	if not large: _word(row.events.size())
 	for event in row.events:
 		var kind := KINDS.find(event.kind)
 		var pos := Vector2i((Vector2(event.at[0],event.at[1])-origin).floor())
@@ -299,13 +394,16 @@ func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: 
 		var dest := Vector2i.ZERO
 		if event.kind == "warp":
 			ref = maps.find(event.map)
-			var target: Array = Context.read_table("maps")[event.map].bounds
+			var target: Array = all_maps[event.map].bounds
 			dest = Vector2i(floori(event.target[0]-target[0]),floori(event.target[1]-target[1]))
 		if event.kind == "trainer":
 			ref = trainers.find(event.id)
 		if event.kind == "pickup":
 			ref = items.find(event.item)
 			dest.x = int(event.count)
+		if large:
+			if cells[(pos.y*w+pos.x)*4+1]>=12: return _fail("Move the event off the track in "+row.name)
+			directory.put_u32(kind | (ref<<8))
 		var sight: Array = event.get("sight",[0,0])
 		if not Project.is_integer(event.get("range",0),256) or not Project.is_integer(abs(sight[0]),1) or not Project.is_integer(abs(sight[1]),1) or abs(sight[0])+abs(sight[1])>1:
 			return _fail("Use a cardinal sight direction and a range of 0 to 256 for " + event.id)
@@ -314,7 +412,7 @@ func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: 
 		_text(event.get("name",event.kind.capitalize()))
 		_text(event.get("text",""))
 	var wild: Array = row.get("encounters",[])
-	_word(wild.size())
+	if not large: _word(wild.size())
 	for entry in wild:
 		for value in [species.find(entry.id),entry.weight,entry.levels[0],entry.levels[1]]:
 			_word(value)
@@ -324,6 +422,12 @@ func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: 
 			if multi:
 				method+=4*Profiles.PartySizes.keys().find(entry.get("formation","single"))+16*(species.find(entry.get("guest",""))+1)
 			_word(method)
+	if large:
+		var page := buffer.data_array
+		buffer = directory
+		_word(page.size())
+		if not large.append(page): return _fail(large.error)
+		_map_cost(row,cells,page.size())
 	return true
 
 func _moves(moves: Dictionary) -> void:
@@ -454,7 +558,8 @@ func _animations(data: Dictionary, files: PackedStringArray) -> bool:
 	for slot in groups:
 		var rig := Rig.new()
 		var model := rig.load_model(data.assets[slot],"",slot.begins_with("species:"))
-		if model.is_empty() or not rig.write(buffer,model,asset_ids[slot],groups[slot]):
+		if large: actor_cost[asset_ids[slot]]=rig.influences.size()
+		if model.is_empty() or not rig.write(buffer,model,asset_ids[slot],groups[slot],large):
 			return _fail(slot+" • "+rig.error)
 	return true
 
@@ -469,6 +574,13 @@ func compile_world() -> bool:
 
 func _compile_world(stream: Large) -> bool:
 	large = stream
+	usage = {"resident":{},"maps":[],"pages":0,"actors":0,"title":0,"scenery":0,"partners":0,"motion":0,"pcm":0,"ima":0}
+	position = 0
+	partner_triangles = 0
+	partner_texture = 0
+	field_cost.clear()
+	actor_cost.clear()
+	destinations.clear()
 	error = ""
 	asset_ids.clear()
 	world_triangles = 0
@@ -488,18 +600,28 @@ func _compile_world(stream: Large) -> bool:
 	var has_motion: bool = not clips.is_empty() or (not large and data.assets.values().any(func(ref): return ref.get("animated",false)))
 	audio = preload("audio_bank.gd").new()
 	var sound_table := StreamPeerBuffer.new()
-	if not audio.open(Context.root) or not audio.compile(sound_table,species,maps,trainers,large!=null):
+	if not audio.open(Context.root) or not audio.compile(sound_table,species,maps,trainers,large!=null and not large.inline_data):
 		return _fail(audio.error)
 	if large:
 		if not large.check_size(audio.bytes): return _fail(large.error)
 		_word(Large.MAGIC)
 		buffer.put_data(large.token)
-		buffer.put_u64(0) # Final length after compiling the partner library.
+		buffer.put_u64(0) # Final length after compiling all streamed data.
 		buffer.put_u64(audio.bytes)
-		for id in audio.order:
-			var pcm := audio.samples(audio.tracks[id])
-			if pcm.is_empty(): return _fail(audio.error)
-			if not large.append(pcm): return _fail(large.error)
+		buffer.put_u32(0) # Resident length, finalized after the last index.
+		_word(int(not large.inline_data))
+		if large.counting:
+			large.size = audio.bytes
+			usage.pcm = audio.bytes
+			for id in audio.order:
+				var track: Dictionary = audio.tracks[id]
+				usage.ima += AudioCodec.compressed_size(roundi(roundi(track.seconds*24000)/float(track.speed)))
+		else:
+			for id in audio.order:
+				var pcm := audio.samples(audio.tracks[id])
+				if pcm.is_empty(): return _fail(audio.error)
+				var payload := AudioCodec.compress_ima(pcm) if large.inline_data else pcm
+				if payload.is_empty() or not large.append(payload): return _fail(large.error)
 		if large.size!=audio.bytes: return _fail("Unexpected audio stream length.")
 	item_keys=items.keys()
 	multi=Profiles.advanced(maps,species,trainers,moves,items)
@@ -516,8 +638,10 @@ func _compile_world(stream: Large) -> bool:
 	_text(cfg.title)
 	_text(cfg.players.hero)
 	_text(cfg.intro)
+	_account("Project and header")
 	if not _art(data,species):
 		return false
+	_account("Artwork and partner index")
 	var starter := species.keys().find(cfg.starters[0])
 	for value in [asset_ids.get("hero",0),asset_ids.get("cover",0),cfg.funds,starter,maps.keys().find(cfg.home)]:
 		_word(value)
@@ -581,25 +705,65 @@ func _compile_world(stream: Large) -> bool:
 	_word(trainers.size())
 	for trainer in trainers.values():
 		_party(trainer,species.keys(),(starter+1)%species.size())
+	_account("Database and battle rules")
+	if large:
+		for row in maps.values():
+			for ev in row.events:
+				if ev.kind!="warp": continue
+				if not maps.has(ev.map): return _fail("Missing destination in "+row.name)
+				if not destinations.has(ev.map): destinations[ev.map]=[]
+				var bounds: Array = maps[ev.map].bounds
+				destinations[ev.map].append(Vector2i(floori(ev.target[0]-bounds[0]),floori(ev.target[1]-bounds[1])))
 	_word(maps.size())
 	var ids := maps.keys()
 	for key in ids:
 		var row: Dictionary = maps[key]
 		preload("zone_data.gd").write(buffer,row,ids,ids.find(key),ids.find(cfg.home),_text)
-		if not _map(row,ids,species.keys(),items.keys(),trainers.keys()):
+		if not _map(row,ids,species.keys(),items.keys(),trainers.keys(),key,maps):
 			return false
+	_account("Map and event index")
 	if not _evolutions(species,moves,items,maps):
 		return false
+	_account("Evolutions and conditions")
+	var before := large.size if large else 0
 	if field_rules: _word(int(has_motion))
 	if has_motion and not _animations(data,clips):
 		return false
+	_account("Trainer action index")
 	if sound_table.get_size(): buffer.put_data(sound_table.data_array)
+	_account("Audio cues")
 	if large:
+		usage.motion = large.size-before
+		usage.bytes = buffer.get_size()
+		usage.limit = LIMIT
+		usage.data = large.size-audio.bytes
+		usage.triangles = partner_triangles
+		usage.textures = partner_texture
+		usage.peak = 0
+		usage.warnings = []
+		for i in ids.size():
+			var page: Dictionary = usage.maps[i]
+			var group := [i]
+			for ev in maps[ids[i]].events:
+				if ev.kind=="warp" and group.size()<3 and not group.has(ids.find(ev.map)): group.append(ids.find(ev.map))
+			page.cache = 0
+			for map_id in group: page.cache += usage.maps[map_id].page
+			page.weights = 0
+			for id in page.ids: page.weights += actor_cost.get(id,0)
+			usage.peak = maxi(usage.peak,page.cache)
+			if page.tri+partner_triangles>100000:
+				usage.warnings.append(page.name+" and the seven largest partners exceed 100,000 triangles.")
+		if usage.bytes>LIMIT: usage.warnings.append("The resident world exceeds 20 MiB. Shorten text or reduce database records.")
+		if large.counting and large.size>Large.LIMIT: usage.warnings.append("The large CIA exceeds 16 GiB of streamed data. Reduce assets or assigned audio.")
+		if not large.counting and not usage.warnings.is_empty(): return _fail(usage.warnings[0])
 		buffer.seek(12)
 		buffer.put_u64(large.size)
-		buffer.seek(buffer.get_size())
+		buffer.seek(28)
+		buffer.put_u32(usage.bytes)
+		buffer.seek(usage.bytes)
+		return error.is_empty()
 	if buffer.get_size() > LIMIT:
-		return _fail("Reduce the 12 MiB resident world. Maps and trainer actions stay in memory." if large else "Reduce the project to 12 MiB or choose Build large .cia to stream partner assets.")
+		return _fail("The unpaged world exceeds 20 MiB. Use the standalone CIA builder to stream it.")
 	return error.is_empty()
 
 func _package(folder: String, target: String, big: bool, report: Callable) -> bool:
@@ -617,13 +781,14 @@ func _package(folder: String, target: String, big: bool, report: Callable) -> bo
 	var rsf := RSF % [data.uid,Project.product(data.uid),data.uid]
 	if not store._write(folder.path_join("title.rsf"),rsf.to_utf8_buffer()):
 		return _fail("Could not stage the application settings.")
-	var stream := Large.new() if big else null
-	if stream and not stream.begin(folder,maker,report): return _fail(stream.error)
+	var stream := Large.new()
+	stream.inline_data = not big
+	if not stream.begin(folder,maker,report): return _fail(stream.error)
 	if not _compile_world(stream): return false
 	if not store._write(root.path_join("world.bin"),buffer.data_array) or not store._write(folder.path_join("icon.smdh"),_smdh(cfg.title,data.publisher)):
 		return _fail("Could not stage the native project.")
-	if not big and not audio.append_to(root.path_join("world.bin")):
-		return _fail(audio.error)
+	if not big and not large.attach(root.path_join("world.bin")):
+		return _fail(large.error)
 	var result := folder.path_join("game.cia")
 	var log := []
 	var args := ["-f","cia","-target","t","-elf",elf,"-rsf",folder.path_join("title.rsf"),"-DASSETS="+root,"-icon",folder.path_join("icon.smdh"),"-desc","app:4","-o",result]

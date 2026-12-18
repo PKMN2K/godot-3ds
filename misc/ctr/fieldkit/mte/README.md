@@ -65,7 +65,7 @@ Check the landing and the return to Surf in a fresh 3DS build. The animation pre
 
 Use one armature with 1–96 bones, up to four weights per vertex, and up to 8,192 triangles. Skin every visible mesh to the same armature. Export an upright model facing positive Z, with the feet at ground level. Apply object transforms before rigging. Keep movement in place. Use matching local bone transforms, scale and joint names for .blend and .p3a actions. The editor does not automatically retarget different rigs or solve external IK constraints.
 
-A standalone action allows up to 301 samples at 30 fps (10 seconds). The clip picker reads up to 64 embedded bone animations of at most 10 seconds. Other actions can be shortened in Blender or Animation Studio. The 12 MiB compiled world budget includes mesh weights and 48 bytes per bone per sample. Shorten clips or simplify the rig if you run out of space. A clear slot falls back to the default model or another available movement clip. Rebuild as .cia to play the result.
+A standalone action allows up to 301 samples at 30 fps (10 seconds). The clip picker reads up to 64 embedded bone animations of at most 10 seconds. Other actions can be shortened in Blender or Animation Studio. Both builds stream the weights and poses. Each bone adds 48 bytes per sample to the stored action. A clear slot falls back to the default model or another available movement clip. Rebuild as .cia to play the result.
 
 Checkpoints include the assigned .p3a files and standalone GLBs. Keep source .blend projects under CustomAssets and use **Project → Asset backups** to preserve them.
 
@@ -192,7 +192,7 @@ Select **Partner** and import the GLB. **Use battle animations** turns on for a 
 | Special attack | `13_Charge`, `14_Tail_Surge`, `15_Special_C` | Special, Special A, Special B, Special C |
 | Hit and knockout | `17_Damage`, `18_Faint` | Hit, Damage, Faint |
 
-The number takes priority. The builder also accepts prefixes such as `Battle_009` and `00__09`. Keep one action per slot. Unrecognized names are ignored. A missing physical or special set uses the other set when available. Other gaps use idle and the regular stage effects. In a standard build, partner motion data shares the 12 MiB world budget. **Build large .cia…** streams the poses on demand. Each sample costs 48 bytes per joint. Trim unused clips or bones if the build runs out of space.
+The number takes priority. The builder also accepts prefixes such as `Battle_009` and `00__09`. Keep one action per slot. Unrecognized names are ignored. A missing physical or special set uses the other set when available. Other gaps use idle and the regular stage effects. Both standalone builds stream battle poses on demand. Each sample costs 48 bytes per joint. Trim unused clips or bones if the build runs out of space.
 
 Choose **Battle impact / Physical** or **Battle impact / Special** to try a transparent image when a hit lands. Start with a square 64 × 64 PNG. The build limits the longest side to 96 pixels and keeps 16 alpha levels. The game tints each impact by move type and places it on each struck target. **Use default** restores the built-in sparks. The two slots affect all moves in their category. They do not import a particle script, animation timeline or camera track.
 
@@ -236,7 +236,7 @@ These are library capacities. The species database still allows 512 entries. Use
 
 Use **Remove unused…** to free the selected slot. Replace or restore its assignments first. The recording stays in the project folder. Other entries keep their slots. Older standalone libraries get slots when opened. The first audio save writes the updated format, so keep a checkpoint if you need to return to a previous editor.
 
-The standard dual-screen CIA stores up to 1 GiB of assigned compressed audio separately from the 12 MiB world data. Standard builds convert the project WAVs to 24 kHz mono IMA ADPCM, about one quarter of the PCM size for music. The game streams small blocks as needed. Copies with identical audio edits share the same stream even with different loop points or fades. Project WAVs remain available for editing.
+The standard dual-screen CIA stores up to 1 GiB of assigned compressed audio separately from the 20 MiB resident world. Standard builds convert the project WAVs to 24 kHz mono IMA ADPCM, about one quarter of the PCM size for music. The game streams small blocks as needed. Copies with identical audio edits share the same stream even with different loop points or fades. Project WAVs remain available for editing.
 
 For standalone playback put your own DSP firmware at `/3ds/dspfirm.cdc` on the system or Azahar SD card. With a verified Rev 2 image attached in a cartridge project, **Assets → Music & cries → Set up SD audio** can copy it to the SD card root you select. Existing firmware stays intact. No firmware ships in the editor. The game shows a warning and continues silently when audio initialization fails.
 
@@ -412,15 +412,29 @@ A legacy standalone record that relies on actual trading, Beauty, affection, con
 5. Choose **Build → Build .cia…** and pick a new filename. Studio compiles the tables and artwork and packages the ARM game with your title, icon, publisher, product code and title ID. Install the CIA in an isolated Azahar profile. Open it in a dual-screen layout.
 6. **Save checkpoint** includes the six tables, identity, assigned images and models, and referenced converted libraries. Use **Asset backups…** to include original Blender and OBJ sources. **Restore checkpoint** creates an editable copy with the same identity. Rebuilding a project preserves its identity. Use **Change installation ID…** before installing a separate fork alongside it.
 
+### Check standalone memory
+
+Save the project and open **Build → Memory Usage Monitor…**. It compiles a report without writing a CIA. Hover over a size for its exact byte count. Reopen the monitor after saving changes.
+
+| View | What to look for |
+| --- | --- |
+| Overview | The **20 MiB** resident budget covers the project header, database, battle rules, evolution conditions, map settings, event references and asset and audio indexes. The bar turns amber at 85% and red above the limit. |
+| Maps | The largest caches appear first. A page holds the tile grid, collision, event details, dialog and encounters. The cache includes the current page and up to two distinct destinations in warp order. Art shows stored bytes. Textures and skin weights show active field memory. |
+| Build sizes | Compare compressed audio with PCM and see how much data each build streams. The estimates exclude the executable, icon, packaging and alignment. |
+
+Both builds discard distant maps. Other doors, fast travel and loading a save fetch destinations on demand. Only the current area's scenery and actors need field graphics. The game reuses shared models, releases unused textures and weights, and reads animation poses in groups of up to eight frames. For a map over the triangle budget, simplify its heaviest models or the largest battle partners.
+
+The report estimates the game's working data from the saved project. The engine also needs space for code, graphics buffers, audio playback and other runtime allocations. The monitor does not measure live emulator RAM.
+
 ### Build a standalone CIA over 4 GiB
 
 1. Open a standalone project and save your edits. Choose **Build → Build large .cia… (over 4 GiB)**.
 2. Pick a new filename on a drive with enough space for the game and temporary files. Use NTFS or exFAT on Windows. FAT32 cannot hold one file of 4 GiB or more.
 3. Wait for packaging and verification to finish. Install the **entire .cia** in Azahar and use a dual-screen layout. Back up your save or test in a separate profile. Both build options use the same title ID.
 
-The file grows with assigned content. Small projects stay small. The large option streams up to **16 GiB combined** of partner images, meshes, skin weights, battle poses and 24 kHz mono 16-bit PCM sound. PCM can take about four times the space of the standard compressed audio. The ROM includes the assigned game assets. Keep a separate backup of the editable project, especially above the 256 MiB checkpoint limit.
+The file grows with assigned content. Small projects stay small. The large option streams up to **16 GiB combined** of map pages, art, meshes, weights, poses and 24 kHz mono 16-bit PCM sound. PCM can take about four times the space of the standard compressed audio. The ROM includes the assigned game assets. Keep a separate backup of the editable project, especially above the 256 MiB checkpoint limit.
 
-Maps, trainer actions, scenery, tables and asset descriptions still share **12 MiB** in memory. The 255 resident graphics limit excludes streamed partners. The resident meshes and the seven largest partner meshes must fit within 100,000 triangles combined. Individual model and clip limits still apply.
+The standard build supports up to **1.5 GiB** of streamed data, including up to 1 GiB of compressed audio. Both modes allow 255 field and title graphics plus the separate partner library. Each map’s active meshes and the seven largest partner meshes must fit within 100,000 triangles combined. Individual model and clip limits still apply.
 
 Use **Build → Build .cia…** for the standard compressed build. **New from 3DS** keeps its existing cartridge limits. Large CIAs are unsigned homebrew for Azahar. Hardware installation is unverified.
 
@@ -480,7 +494,7 @@ To preview a shot, build the game and leave the command menu open for six second
 - The first six partners travel with you. Extra catches go to storage. Select a healthy partner at a terminal to exchange it with your lead. Healing events restore the traveling party and PP. In Party, R shows known moves, PP, effort and capture details. X toggles Exp. Share and Y opens the field guide. Left and Right browse seen species. Catch a species to reveal its entry. A pages through long entries.
 - Battles use priority, Speed, accuracy, physical and special stats, the type chart, same-type bonuses, critical hits, status, PP and experience yield. Held effects include passive healing, single-use HP or status recovery, a full-HP survival effect and physical or special power bonuses.
 - General-purpose game scripts and direct imports of retail animation containers remain outside this version. The in-game font is designed for English.
-- Limits include 64 maps of up to 256 × 256 cells, 256 events and 128 encounter entries per map, 512 species, 1,024 moves, 128 items, 512 trainers, 512 total party and stored creatures, 255 resident graphics and 12 MiB of resident data. Standard builds allow 100,000 total triangles. See [large builds](#build-a-standalone-cia-over-4-gib) for the streamed partner allowance.
+- Limits include 64 maps of up to 256 × 256 cells, 256 events and 128 encounter entries per map, 512 species, 1,024 moves, 128 items, 512 trainers, 512 total party and stored creatures, 255 field and title graphics and 20 MiB of resident data. See [standalone memory](#check-standalone-memory) for the active map, partner and triangle budgets.
 - Every new project generates a five-digit ID between E0000 and EFFFF. Check the displayed title ID before installing, since independently generated IDs can collide. Save files on the emulated SD card use the installation and project identifiers. Keep table and event order stable for compatible updates. The standard CIA uses a test signature. Hardware installation is unverified.
 
 For a source build compile misc/ctr/standalone with GNU Make. Put the resulting mte.elf and makerom together in a trusted directory and set MTE_CTR_HOME to its absolute path. The packaged editor already includes these tools. From the Fieldkit folder, the equivalent command-line operations are

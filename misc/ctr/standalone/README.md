@@ -15,7 +15,21 @@ godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- new /
 godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- cia /tmp/cove/project.mteproj /tmp/cove.cia
 ```
 
-The standard compiler reads the active project's six data tables and referenced art. It constructs an SMDH with the project title, publisher and icon, an application descriptor and a one-file RomFS. The ARM code parses the versioned world in memory. Lengths, strings and mesh buffers are four-byte aligned. Update the magic in both game.c and independent_build.gd when changing that layout. The 12 MiB limit covers the compiled world. MTE6 prefixes each map with ten words for permissions, environment, pins, encounter rate, transition actions and return destination, followed by group, entry and exit text. Map conditions and each species’ evolution paths follow the map table. It stores texture pixels in RGB565 with zero reserved for transparency. Meshes keep their three coordinates, UVs and face lighting. Rebuild earlier standalone checkpoints with a matched compiler and runtime.
+The standard compiler reads the active project's six data tables and referenced art. It constructs an SMDH with the project title, publisher and icon, an application descriptor and a one-file RomFS. The ARM code parses the versioned world in memory. Lengths, strings and mesh buffers are four-byte aligned. Update the magic in both game.c and independent_build.gd when changing that layout. The 20 MiB limit covers the resident prefix. MTE6 prefixes each map with ten words for permissions, environment, pins, encounter rate, transition actions and return destination, followed by group, entry and exit text. Map conditions and each species’ evolution paths follow the map table. It stores texture pixels in RGB565 with zero reserved for transparency. Meshes keep their three coordinates, UVs and face lighting. Rebuild earlier standalone checkpoints with a matched compiler and runtime.
+
+### Streaming and memory checks
+
+Both CIA modes use the little-endian MTEZ header. Its 36 bytes contain the magic, eight-byte build ID, 64-bit stream and audio lengths, 32-bit resident length and 32-bit storage mode. Mode 0 appends the stream to world.bin in a single RomFS, up to 1.5 GiB including 1 GiB of IMA audio. Mode 1 uses secondary NCCHs and PCM. The runtime also recognizes earlier unpaged worlds and MTEL.
+
+The resident prefix includes battle tables, map metadata, event kinds and references, evolution rules and indexes. The stream contains audio, partners, field art, map pages and trainer weights and poses, in order. The ARM reader checks the final offset and validates page contents when fetched. The three-page cache keeps the current map and the first two unique outgoing warp targets. The renderer keeps current terrain and actor meshes, reuses shared resources on transitions, and reads at most eight pose samples per window.
+
+**Build → Memory Usage Monitor…** measures the same compiler output without rendering audio or packaging a CIA. The CLI prints the report as JSON on the last line. Page sizes exclude allocator overhead. Texture estimates include power-of-two rounding and exclude the engine's fixed buffers.
+
+```sh
+godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- memory /tmp/cove/project.mteproj
+```
+
+For an ARM diagnostic, run `make -C misc/ctr/standalone stream-checks`, put makerom next to the resulting `build/stream-checks/mte.elf` and point `MTE_CTR_HOME` there for the test build only. Build either CIA with a project containing at least four linked maps and different scenery and trainers. Install in a separate Azahar profile. The diagnostic visits every map forward and backward, verifies page eviction, texture and weight residency and vertex counts, then displays the peak page bytes for comparison with the monitor.
 
 ### Large standalone CIA
 
@@ -27,11 +41,9 @@ godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- large
 
 Install the complete file in Azahar. This is an unsigned homebrew CIA with the same project and title IDs as the standard build. Use a separate profile when testing. A single file of 4 GiB or more will not fit on FAT32. No retail keys or source images are required.
 
-The first NCCH contains the executable and the resident world. The little-endian MTEL header holds an eight-byte build identifier and two 64-bit lengths for the full stream and its audio prefix. Partner descriptors follow the resident artwork. The 12 MiB world limit and existing map, trainer and per-model limits apply. Models, textures and weights load for the current party portrait and battle participants. Pose data uses an eight-frame cache per battle lane.
+The first NCCH contains the executable and resident world. Secondary NCCHs contain consecutive 128 MiB slices of 24 kHz mono 16-bit PCM and streamed game data, up to 128 slices (16 GiB). Each RomFS has a single stream.bin with an MTEP identifier, build ID, one-based index and payload length. The runtime checks the identity and length before using each archive. Only offsets inside a slice are narrowed to 32 bits. The editor stages one slice at a time with makerom, joins the contents with bounded memory and writes the CIA size, TMD content hashes and hash tree. The TMD signature is cleared after replacing placeholders. Content hashes check data integrity independently of signatures.
 
-Secondary NCCHs contain consecutive 128 MiB slices of 24 kHz mono 16-bit PCM and partner data, up to 128 slices (16 GiB). Each RomFS has a single stream.bin with an MTEP identifier, build ID, one-based index and payload length. The runtime checks the identity and length before using each archive. Only offsets inside a slice are narrowed to 32 bits. The editor stages one slice at a time with makerom, joins the contents with bounded memory and writes the CIA size, TMD content hashes and hash tree. The TMD signature is cleared after replacing placeholders. Content hashes check data integrity independently of signatures.
-
-Run the first test for a 128 MiB boundary. The second puts a sprite across 4 GiB and can use up to 9 GiB of temporary disk space. Both tests use generated data and verify the complete stream against the inputs. The last command checks an existing multi-content output.
+Run the first test for a 128 MiB boundary. The second puts a sprite across 4 GiB and can use up to 9 GiB of temporary disk space. Both tests use generated data, check the monitor against the packed header, verify the audio and split sprite against the inputs and check every content hash. The last command checks either kind of existing CIA.
 
 ```sh
 python3 misc/ctr/standalone/tests/large_cia.py
@@ -280,7 +292,7 @@ Use observed inputs and screen output for comparisons. Keep the standalone build
 
 Both framebuffers are required. The runtime streams assigned music and mixes cries and effects from the project image at 24 kHz. A project with no audio needs no DSP firmware. For audio setup and assignments see [the sound guide](../fieldkit/mte/README.md#add-a-cry-or-music).
 
-The MUA2 audio extension assigns one-based clip IDs by bank. Music uses 1–2,048, cries use 2,049–6,144, effects use 6,145–10,240 and fanfares use 10,241–11,264. Zero denotes an empty reference. The compiler stores each assigned clip's playback parameters and either a new stream or an earlier clip with the same rendered samples. In the standard build the world length and MUA2 magic in the footer separate the metadata from up to 1 GiB of audio. The large format stores the byte count in MTEL instead.
+The MUA2 audio extension assigns one-based clip IDs by bank. Music uses 1–2,048, cries use 2,049–6,144, effects use 6,145–10,240 and fanfares use 10,241–11,264. Zero denotes an empty reference. The compiler stores each assigned clip's playback parameters and either a new stream or an earlier clip with the same rendered samples. MTEZ stores the byte count for both audio formats. Legacy standard builds use an MUA2 footer and legacy large builds use MTEL.
 
 Each IMA ADPCM block has a signed little-endian initial sample, a step index, a zero byte and up to 508 bytes of low-nibble-first codes. Full blocks hold 1,017 samples. The final block omits padding. Each of four voices caches two decoded blocks for arbitrary loop points. The mixer feeds four 1,024-sample buffers to NDSP. Use the matching compiler and runtime together.
 
@@ -300,7 +312,7 @@ Standalone player slots 12–14 hold the Surf versions of cast, wait and bite. S
 
 ### Standalone partner motion
 
-Assign embedded clips from [Game artwork](../fieldkit/mte/README.md#test-battle-artwork). The compiler writes the same skin block for trainer P3A and partner GLB actions. Only an enabled `species:` binding sets the `animated` flag in the project. Art IDs are role-specific. A partner requires slot 1, accepts the listed battle slots and cannot contain a rod track. Older projects leave this flag unset and keep their existing world layout. Rebuild with the matching runtime.
+Assign embedded clips from [Game artwork](../fieldkit/mte/README.md#test-battle-artwork). The compiler writes the same skin block for trainer P3A and partner GLB actions. Only an enabled `species:` binding sets the `animated` flag in the project. Art IDs are role-specific. A partner requires slot 1, accepts the listed battle slots and cannot contain a rod track. Older projects leave this flag unset. Rebuild with the matching runtime.
 
 To repeat the reference measurements, install Unicorn 2 and point the following command at your own decompressed USA Rev 2 ExeFS code, battle module and model GARC. The script reads one compressed bank at a time.
 

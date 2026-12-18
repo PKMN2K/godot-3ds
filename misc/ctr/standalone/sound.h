@@ -90,7 +90,7 @@ static int read_audio(void) {
 	if (!sound_file && !sound_size) {
 		return cursor == end_data;
 	}
-	if (word() != AUDIO_MAGIC || (!large_build && sound_size > MAX_SOUND_BYTES)) {
+	if (word() != AUDIO_MAGIC || (!pcm_sound && sound_size > MAX_SOUND_BYTES)) {
 		return 0;
 	}
 	int count = bounded(1, MAX_CLIPS);
@@ -117,7 +117,7 @@ static int read_audio(void) {
 			}
 			c->start = clips[source].start;
 		} else {
-			unsigned bytes = large_build ? 2 * c->size : compressed_size(c->size);
+			unsigned bytes = pcm_sound ? 2 * c->size : compressed_size(c->size);
 			if (bytes > sound_size - pos) {
 				return 0;
 			}
@@ -201,7 +201,7 @@ static const int16_t *audio_block(Voice *v, const Clip *c, unsigned first) {
 		2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630,
 		9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767 };
 	static const int8_t adjust[] = { -1, -1, -1, -1, 2, 4, 6, 8 };
-	uint64_t offset = c->start + (large_build ? first * 2 : first / IMA_SAMPLES * IMA_BYTES);
+	uint64_t offset = c->start + (pcm_sound ? first * 2 : first / IMA_SAMPLES * IMA_BYTES);
 	for (int i = 0; i < 2; i++) {
 		if (v->cache[i].offset == offset + 1) {
 			return v->cache[i].samples;
@@ -212,7 +212,7 @@ static const int16_t *audio_block(Voice *v, const Clip *c, unsigned first) {
 		n = IMA_SAMPLES;
 	}
 	AudioBlock *block = &v->cache[v->next];
-	if (large_build) {
+	if (pcm_sound) {
 		if (!stream_read(offset, block->samples, 2 * n)) {
 			return NULL;
 		}
@@ -221,7 +221,8 @@ static const int16_t *audio_block(Voice *v, const Clip *c, unsigned first) {
 		return block->samples;
 	}
 	uint8_t data[IMA_BYTES];
-	if (!read_all(sound_file, offset, data, 4 + n / 2) || data[2] > 88 || data[3]) {
+	bool ok = paged_world ? stream_read(offset, data, 4 + n / 2) : read_all(sound_file, offset, data, 4 + n / 2);
+	if (!ok || data[2] > 88 || data[3]) {
 		return NULL;
 	}
 	v->next ^= 1;

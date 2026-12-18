@@ -48,7 +48,7 @@ static const float *pose_window(int id, int slot, int first) {
 	if (clip->matrices) {
 		return clip->matrices + first * stride;
 	}
-	if (id <= art_count || !rig->weights) {
+	if ((!paged_world && id <= art_count) || !rig->weights) {
 		return NULL;
 	}
 	int second = min2(clip->samples - 1, first + 1);

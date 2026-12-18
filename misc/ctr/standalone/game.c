@@ -244,9 +244,24 @@ static int open_world(void) {
 	uint32_t header[10], record[6];
 	int ok = read_all(h, 0, header, sizeof(header)) && header[0] == 40 && header[7] < 4096 && header[9] < 4096 &&
 			read_all(h, header[7], record, sizeof(record)) && !record[2] && !record[3] && !record[5] &&
-			record[4] > 32 && record[4] <= MAX_SOUND_BYTES + 12 * 1024 * 1024 + 8;
+			record[4] > 32 && record[4] <= INLINE_LIMIT + WORLD_LIMIT;
+	uint32_t intro_words[9];
+	if (ok && !read_all(h, header[9], intro_words, sizeof intro_words)) {
+		ok = 0;
+	}
+	bool zones = ok && intro_words[0] == ZONE_MAGIC;
+	if (zones && !intro_words[8]) {
+		if (intro_words[7] < sizeof intro_words || intro_words[7] >= record[4]) {
+			ok = 0;
+		} else {
+			inline_base = header[9] + intro_words[7];
+			inline_length = record[4] - intro_words[7];
+			inline_file = h;
+			record[4] = intro_words[7];
+		}
+	}
 	uint32_t footer[2];
-	if (ok && read_all(h, header[9] + record[4] - 8, footer, 8) && footer[1] == AUDIO_MAGIC) {
+	if (ok && !zones && read_all(h, header[9] + record[4] - 8, footer, 8) && footer[1] == AUDIO_MAGIC) {
 		if (footer[0] < 32 || footer[0] > record[4] - 8) {
 			ok = 0;
 		} else {
@@ -256,7 +271,7 @@ static int open_world(void) {
 			record[4] = footer[0];
 		}
 	}
-	ok = ok && record[4] <= 12 * 1024 * 1024;
+	ok = ok && record[4] <= WORLD_LIMIT;
 	if (ok) {
 		void *data = malloc(record[4]);
 		ok = data && read_all(h, header[9], data, record[4]);
@@ -267,8 +282,9 @@ static int open_world(void) {
 			free(data);
 		}
 	}
-	if (!ok || !sound_file) {
+	if (!ok || (!sound_file && !inline_file)) {
 		FSFILE_Close(h);
+		inline_file = 0;
 		sound_file = 0;
 	}
 	return ok;
@@ -276,7 +292,13 @@ static int open_world(void) {
 static int in_map(int id, int x, int y) {
 	return id >= 0 && id < num_maps && x >= 0 && y >= 0 && x < maps[id].w && y < maps[id].h;
 }
+static bool fetch_map(int id);
 static const Cell *cell(const Map *m, int x, int y) {
+	// Save validation can query a map outside the current neighborhood.
+	static const Cell blocked = { 1, 0, 1, 0 };
+	if (!m->cells && !fetch_map((int)(m - maps))) {
+		return &blocked;
+	}
 	return m->cells + y * m->w + x;
 }
 // These are movement attributes, never art indices. Arrows in the editor
@@ -338,9 +360,12 @@ static bool read_tactics(Trainer *t, uint32_t layout) {
 	}
 	return !failures && (!t->pairs || t->n >= 2);
 }
+#include "world_pages.h"
 static int load_world(void) {
 	uint32_t format = open_world() ? word() : 0;
-	large_build = format == LARGE_MAGIC;
+	paged_world = format == ZONE_MAGIC;
+	large_build = paged_world || format == LARGE_MAGIC;
+	pcm_sound = large_build;
 	if (large_build) {
 		if (sound_file) {
 			return 0;
@@ -351,6 +376,14 @@ static int load_world(void) {
 		sound_size = wide_word();
 		if (stream_size > STREAM_LIMIT || sound_size > stream_size) {
 			return 0;
+		}
+		if (paged_world) {
+			unsigned resident = word();
+			pcm_sound = bounded(0, 1);
+			if (resident != (unsigned)(end_data - cursor) + 36 || pcm_sound == !!inline_file ||
+					(inline_file && stream_size != inline_length)) {
+				return 0;
+			}
 		}
 		format = word();
 	}
@@ -388,6 +421,9 @@ static int load_world(void) {
 			}
 			impact_art[category] = i;
 		}
+		if (paged_world) {
+			continue;
+		}
 		a->pixels = take((a->w * a->h * 2 + 3) & ~3);
 		a->faces = take(a->count * sizeof(Face));
 	}
@@ -398,6 +434,11 @@ static int load_world(void) {
 	player = bounded(0, art_count);
 	cover = bounded(0, art_count);
 	game.coins = bounded(0, 9999999);
+	if (paged_world) {
+		for (int i = 1; i <= art_count; i++) {
+			partner_data[i].start = stream_range(pixel_bytes(art + i) + art[i].count * sizeof(Face));
+		}
+	}
 	game.id = bounded(0, MAX_SPECIES - 1);
 	home = bounded(0, MAX_MAPS - 1);
 	num_types = bounded(18, MAX_TYPES);
@@ -621,59 +662,24 @@ static int load_world(void) {
 		m->h = bounded(1, 256);
 		m->x = bounded(0, m->w - 1);
 		m->y = bounded(0, m->h - 1);
-		m->cells = take(m->w * m->h * sizeof(Cell));
-		if (!m->cells) {
+		if (paged_world) {
+			if (!map_directory(i, modern)) {
+				return 0;
+			}
+		} else if (!read_page(m, modern)) {
 			return 0;
-		}
-		for (int j = 0; j < m->w * m->h; j++) {
-			const Cell *c = m->cells + j;
-			bool track = rail(c->detail) || slope(c->detail);
-			if (track && (c->wall || c->reserved || c->ground == 5 || !(m->flags & BIKE_OK) || j == m->y * m->w + m->x)) {
-				return 0;
-			}
-			if (c->ground < 1 || c->ground > 6 || (!track && c->detail && (c->detail < 7 || c->detail > 11))) {
-				return 0;
-			}
-		}
-		m->n = bounded(0, MAX_EVENTS);
-		for (int j = 0; j < m->n; j++) {
-			Event *v = m->events + j;
-			v->kind = bounded(TALK, STORAGE);
-			v->x = bounded(0, m->w - 1);
-			v->y = bounded(0, m->h - 1);
-			v->ref = bounded(0, MAX_TRAINERS - 1);
-			v->dx = bounded(0, 999999);
-			v->dy = bounded(0, 255);
-			v->art = bounded(0, art_count);
-			v->sx = bounded(-1, 1);
-			v->sy = bounded(-1, 1);
-			v->range = bounded(0, 256);
-			v->name = text();
-			v->text = text();
-			if (cell(m, v->x, v->y)->detail >= SLIP_E) {
-				return 0;
-			}
-			if ((v->kind == TRAINER && v->ref >= num_trainers) || (v->kind == PICKUP && v->ref >= num_items)) {
-				return 0;
-			}
-		}
-		m->ne = bounded(0, 128);
-		m->wild = take(m->ne * sizeof(Encounter));
-		m->methods = modern ? take(m->ne * sizeof(int)) : NULL;
-		if (!m->wild || (modern && !m->methods)) {
-			return 0;
-		}
-		for (int j = 0; j < m->ne; j++) {
-			const Encounter *e = m->wild + j;
-			if (!valid_habitat(m, j, advanced) || e->id < 0 || e->id >= num_species || e->weight < 1 || e->weight > 9999 || e->lo < 1 || e->hi > 100 || e->hi < e->lo) {
-				return 0;
-			}
 		}
 	}
 	if (failures || !read_evolutions() || ((format == MOTION_MAGIC || (modern && bounded(0, 1))) && !read_motions()) || !read_audio() || cursor != end_data) {
 		return 0;
 	}
-	for (int i = 0; i < num_maps; i++) {
+	if (large_build) {
+		uint8_t last;
+		if (stream_position != stream_size || (stream_size && (!stream_read(0, &last, 1) || !stream_read(stream_size - 1, &last, 1)))) {
+			return 0;
+		}
+	}
+	for (int i = 0; !paged_world && i < num_maps; i++) {
 		for (int j = 0; j < maps[i].n; j++) {
 			Event *v = maps[i].events + j;
 			if (v->kind == WARP && (!in_map(v->ref, v->dx, v->dy) || cell(maps + v->ref, v->dx, v->dy)->wall || cell(maps + v->ref, v->dx, v->dy)->detail >= SLIP_E)) {
@@ -682,6 +688,9 @@ static int load_world(void) {
 		}
 	}
 	game.map = home;
+	if (!activate_region(home)) {
+		return 0;
+	}
 	game.x = maps[home].x;
 	game.y = maps[home].y;
 	game.level = game.seen[game.id] = 5;
@@ -804,7 +813,7 @@ static void blit(Pixel *dst, int id, int x, int y, int w, int h) {
 }
 static float depth[400 * 240];
 static void rasterize(Pixel *dst, int id, int x, int y, int scale, int dir) {
-	if (!id || (id > art_count && !load_partner(id))) {
+	if (!id || (id > art_count && !load_art(id))) {
 		return;
 	}
 	const Art *a = art + id;
@@ -1165,6 +1174,9 @@ static void interact(void) {
 	}
 }
 static void locate(void) {
+	if (!activate_region(game.map)) {
+		return;
+	}
 	break_cast_chain();
 	reset_pace();
 	const Map *m = &maps[game.map];
@@ -1185,6 +1197,10 @@ static void locate(void) {
 	}
 }
 static void enter_map(int id, int x, int y, bool first) {
+	if (!in_map(id, x, y) || !fetch_map(id) || cell(maps + id, x, y)->wall || cell(maps + id, x, y)->detail >= SLIP_E) {
+		stream_error = true;
+		return;
+	}
 	reset_search(true);
 	const Map *from = &maps[game.map], *to = &maps[id];
 	game.map = id;
@@ -1957,7 +1973,9 @@ static void shore_menu(void) {
 static void landing(void) {
 	if (cover) {
 		rect(top, 0, 0, 400, 240, NIGHT);
-		blit(top, cover, 0, 0, 400, 240);
+		if (!paged_world || load_art(cover)) {
+			blit(top, cover, 0, 0, 400, 240);
+		}
 	} else {
 		field();
 	}
@@ -2055,7 +2073,7 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 		rect(top, 0, 0, 400, 240, NIGHT);
 		rect(bottom, 0, 0, 320, 240, NIGHT);
 		center(top, 200, 110, stream_error ? "Missing game data" : "Invalid project data", 2, WHITE, 31);
-		center(bottom, 160, 110, stream_error ? "Reinstall the complete large CIA." : "Rebuild with the matching editor.", 1, GOLD, 48);
+		center(bottom, 160, 110, stream_error ? "Reinstall the complete CIA." : "Rebuild with the matching editor.", 1, GOLD, 48);
 		if (held & KEY_START) {
 			audio_finish();
 			return 1;
@@ -2068,6 +2086,9 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	rng += held;
 	int previous_mode = mode;
 	input(held, tx, ty);
+	if (stream_error) {
+		return 0;
+	}
 	if (mode != BATTLE || phase != READY || menu != COMMAND || held) {
 		command_start = clock_ms;
 	}
@@ -2103,6 +2124,10 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 		pump_sound();
 	}
 	begin_scene();
+	if (stream_error) {
+		C3D_FrameEnd(0);
+		return 0;
+	}
 	if (mode == TITLE) {
 		landing();
 		if (sound_state < 0) {

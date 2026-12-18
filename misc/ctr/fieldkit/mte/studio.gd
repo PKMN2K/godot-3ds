@@ -172,7 +172,7 @@ func _opening(section: int) -> void:
 
 func _can_leave() -> bool:
 	if large_job.is_started():
-		status.text = "Wait for the large CIA build to finish."
+		status.text = "Wait for the standalone compiler to finish."
 		return false
 	if is_instance_valid(zones) and zones.dirty:
 		status.text = "Save or revert your map changes first."
@@ -359,7 +359,7 @@ func _guide() -> void:
 	guide.dialog_text = "1. Save your changes and choose Playtest → Validate project.\n"
 	if mode=="standalone":
 		guide.dialog_text += "2. Choose Build → Build .cia or Build large .cia. Install the whole CIA in Azahar.\n"
-		guide.dialog_text += "Large builds stream partner art, actions and audio. Save files over 4 GiB on NTFS or exFAT.\n"
+		guide.dialog_text += "Both builds stream maps, artwork and actions. Check Build → Memory Usage Monitor. Save files over 4 GiB on NTFS or exFAT.\n"
 	elif mode=="card":
 		guide.dialog_text += "2. Choose Build → Build .3ds and open the new image in Azahar.\n"
 	else:
@@ -394,6 +394,7 @@ func _navigate(command: String) -> void:
 			_reset_session()
 		"save": _save_current()
 		"validate": _validate()
+		"memory": _measure_world()
 		"guide": _guide()
 		"motion":
 			if _can_leave():
@@ -480,16 +481,13 @@ func _report_large(message: String) -> void:
 	if is_instance_valid(large_progress):
 		large_progress.dialog_text = message
 
-func _build_large(path: String) -> void:
-	if mode!="standalone" or not _can_leave(): return
-	var native := NativeBuild.new()
-	var notify := func(message): _report_large.call_deferred(message)
-	if large_job.start(native.build.bind(path,true,notify))!=OK:
-		status.text = "Could not start the large CIA build."
-		return
+func _run_compiler(job: Callable, caption: String) -> bool:
+	if large_job.start(job)!=OK:
+		status.text = "Could not start the standalone compiler."
+		return false
 	_refresh()
 	large_progress = AcceptDialog.new()
-	large_progress.title = "Building large CIA"
+	large_progress.title = caption
 	large_progress.dialog_text = "Compiling maps and preparing streamed assets…"
 	large_progress.get_ok_button().hide()
 	large_progress.dialog_close_on_escape = false
@@ -504,13 +502,28 @@ func _build_large(path: String) -> void:
 	large_progress.queue_free()
 	large_progress = null
 	_refresh()
-	if result:
+	return result == true
+
+func _measure_world() -> void:
+	if mode!="standalone" or not _can_leave(): return
+	var native := NativeBuild.new()
+	if await _run_compiler(native.measure,"Measuring the saved project"):
+		preload("memory_monitor.gd").new().present(self,native.usage)
+		status.text = "Measured %s of 20 MiB resident." % String.humanize_size(native.usage.bytes)
+	else:
+		status.text = native.error if native.error else "Could not measure this project."
+
+func _build_native(path: String, big: bool) -> void:
+	if mode!="standalone" or not _can_leave(): return
+	var native := NativeBuild.new()
+	var notify := func(message): _report_large.call_deferred(message)
+	if await _run_compiler(native.build.bind(path,big,notify),"Building large CIA" if big else "Building CIA"):
 		_built(path)
 		var file := FileAccess.open(path,FileAccess.READ)
 		var size := String.humanize_size(file.get_length()) if file else ""
 		status.text = "Built %s   ·   %s   ·   Install the complete CIA in Azahar." % [path,size]
 	else:
-		status.text = native.error if native.error else "The large CIA could not be built."
+		status.text = native.error if native.error else "The CIA could not be built."
 
 func _exit_tree() -> void:
 	if large_job.is_started(): large_job.wait_to_finish()
@@ -518,16 +531,8 @@ func _exit_tree() -> void:
 func _selected(path: String) -> void:
 	var ok := false
 	match action:
-		"large_cia":
-			_build_large(path)
-			return
-		"build":
-			var native := NativeBuild.new()
-			if native.build(path):
-				_built(path)
-				status.text = "Built "+path+"   ·   Install the .cia in Azahar to playtest."
-			else:
-				status.text = native.error
+		"build","large_cia":
+			_build_native(path,action=="large_cia")
 			return
 		"source":
 			zip_path = ""

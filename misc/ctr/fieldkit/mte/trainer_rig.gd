@@ -7,7 +7,7 @@ const Context = preload("context.gd")
 # The handheld places a 1.54-tile trainer 0.245 tiles above the road.
 const BIKE_CENTER := Vector3(0,0.776-0.245,0.31)/1.54
 const ROD_TRACK := 0x100
-const WORLD_LIMIT := 12*1024*1024
+const WORLD_LIMIT := 20*1024*1024
 var error := ""
 var names := PackedStringArray()
 var parents := PackedInt32Array()
@@ -221,7 +221,7 @@ func write(buffer: StreamPeerBuffer, model: Dictionary, id: int, files: Array, s
 		var bike := not battle and id_slot in [5,6,8] and left>=0 and right>=0
 		var fishing := not battle and id_slot>=9 and id_slot<=14 and rod>=0
 		var extra := samples*12 if fishing else 0
-		if not stream and buffer.get_size()+samples*names.size()*48+8+extra>WORLD_LIMIT: return _fail("Shorten the clips to fit the 12 MiB world limit.")
+		if not stream and buffer.get_size()+samples*names.size()*48+8+extra>WORLD_LIMIT: return _fail("Shorten the clips to fit the 20 MiB world limit.")
 		buffer.put_u32(id_slot | (ROD_TRACK if fishing else 0))
 		buffer.put_u32(samples)
 		var frames := StreamPeerBuffer.new() if stream else buffer

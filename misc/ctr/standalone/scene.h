@@ -158,6 +158,9 @@ static C3D_Tex *sheet(int id) {
 	return tex;
 }
 static int prepare_meshes(void);
+static int visible_map = -1;
+static int previous[LANES];
+static void drop_partners(void);
 static int graphics_init(void) {
 	if (!C3D_Init(0x80000)) {
 		return 0;
@@ -204,7 +207,7 @@ static int graphics_init(void) {
 	C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
 	C3D_CullFace(GPU_CULL_NONE);
 	C3D_AlphaTest(true, GPU_GREATER, 10);
-	return prepare_meshes();
+	return paged_world || prepare_meshes();
 }
 static inline void uniform(int id, float x, float y, float z, float w) {
 	C3D_FVUnifSet(GPU_VERTEX_SHADER, id, x, y, z, w);
@@ -258,8 +261,19 @@ static void sendBatch(int first, C3D_Tex *tex) {
 }
 static void begin_scene(void) {
 	C3D_FrameBegin(0);
-	if (mode != BATTLE) {
-		partners_ready = false;
+	// FrameBegin waits for the previous draw before recycling GPU textures.
+	if (mode != BATTLE && partners_ready) {
+		drop_partners();
+	}
+	if (paged_world && (mode != TITLE || !cover) && visible_map != game.map) {
+		if (partners_ready) {
+			drop_partners();
+		}
+		if (!prepare_meshes()) {
+			stream_error = true;
+			return;
+		}
+		visible_map = game.map;
 	}
 	const Map *m = maps + game.map;
 	bool interior = mode == BATTLE ? (m->backdrop == 2 || m->backdrop == 3) : !!(m->flags & INDOORS);
@@ -342,10 +356,76 @@ static int prepare_mesh(int id) {
 	return 1;
 }
 
+static void release_mesh(int id) {
+	if (texture[id].data) {
+		C3D_TexDelete(texture + id);
+	}
+	texture[id] = (C3D_Tex){ 0 };
+	meshes[id] = (Mesh){ 0 };
+}
+
 static int prepare_meshes(void) {
+	bool used[256] = { false };
+	if (paged_world) {
+		const Map *map = &maps[game.map];
+		used[player] = true;
+		used[5] = true; // The out-of-bounds water surface.
+		used[impact_art[0]] = used[impact_art[1]] = true;
+		for (int i = 0; i < map->w * map->h; i++) {
+			const Cell *c = map->cells + i;
+			used[c->ground] = true;
+			if (c->detail >= 7 && c->detail <= 11) {
+				used[c->detail] = true;
+			}
+		}
+		for (int i = 0; i < map->n; i++) {
+			used[map->events[i].art] = true;
+		}
+		// Shared textures and weights survive a warp. Repack shared vertices
+		// in their original memory order before loading any new geometry.
+		for (int id = 1; id <= art_count; id++) {
+			if (!used[id]) {
+				release_mesh(id);
+				free((void *)motions[id].weights);
+				motions[id].weights = NULL;
+			}
+		}
+		cursor3d = 0;
+		int start = 0;
+		for (;;) {
+			Mesh *next = NULL;
+			for (int id = 1; id <= art_count; id++) {
+				Mesh *m = meshes + id;
+				if (m->n && m->start >= start && (!next || m->start < next->start)) {
+					next = m;
+				}
+			}
+			if (!next) {
+				break;
+			}
+			start = next->start + next->n;
+			memmove(stream + cursor3d, stream + next->start, next->n * sizeof(*stream));
+			next->start = cursor3d;
+			cursor3d += next->n;
+		}
+	}
 	for (int id = 1; id <= art_count; id++) {
-		if (id != cover && !prepare_mesh(id)) {
+		if (id == cover || (paged_world && (!used[id] || meshes[id].tex))) {
+			continue;
+		}
+		if ((paged_world && !load_art(id)) || !prepare_mesh(id)) {
 			return 0;
+		}
+		TrainerMotion *rig = motions + id;
+		if (paged_world && rig->bones) {
+			unsigned vertices = 3 * art[id].count;
+			unsigned bytes = vertices * sizeof(Influence);
+			Influence *active = malloc(bytes);
+			if (!active || !stream_read(partner_data[id].weights, active, bytes) || !valid_weights(active, vertices, rig->bones)) {
+				free(active);
+				return 0;
+			}
+			rig->weights = active;
 		}
 	}
 	staticEnd = cursor3d;
@@ -703,8 +783,24 @@ static float fishing_sample(int slot, int n) {
 }
 static Point rod_grip(const TrainerClip *clip, float sample) {
 	int first = min2((int)sample, clip->samples - 1);
-	const float *a = clip->grip + first * 3;
-	const float *b = clip->grip + min2(first + 1, clip->samples - 1) * 3;
+	float points[6];
+	const float *a;
+	if (clip->grip_at) {
+		int n = first + 1 < clip->samples ? 6 : 3;
+		if (!stream_read(clip->grip_at + first * 3 * sizeof(float), points, n * sizeof(float))) {
+			return pt(0, 0, 0);
+		}
+		for (int i = 0; i < n; i++) {
+			if (!(points[i] >= -100000 && points[i] <= 100000)) {
+				stream_error = true;
+				return pt(0, 0, 0);
+			}
+		}
+		a = points;
+	} else {
+		a = clip->grip + first * 3;
+	}
+	const float *b = a + (first + 1 < clip->samples ? 3 : 0);
 	float t = sample - first;
 	return pt((a[0] + (b[0] - a[0]) * t) * TRAINER_SCALE,
 			(a[1] + (b[1] - a[1]) * t) * TRAINER_SCALE, (a[2] + (b[2] - a[2]) * t) * TRAINER_SCALE);
@@ -756,9 +852,15 @@ static inline float base_y(int ground) {
 }
 static float mesh_height(int id, float u, float v) {
 	float result = 0;
-	const Art *a = art + id;
-	for (int i = 0; i < a->count; i++) {
-		const Vertex *p = a->faces[i].vertices;
+	// Reuse the mesh in GPU-visible linear memory for height tests. The raw
+	// CPU copy was already released after preparing the texture.
+	const Mesh *mesh = meshes + id;
+	for (int i = 0; i < mesh->n; i += 3) {
+		Point p[3];
+		for (int j = 0; j < 3; j++) {
+			Point v = stream[mesh->start + i + j].p;
+			p[j] = pt(v.x * 1024.f, v.y * 1024.f, v.z * 1024.f);
+		}
 		float ax = p[1].x - p[0].x, az = p[1].z - p[0].z;
 		float bx = p[2].x - p[0].x, bz = p[2].z - p[0].z;
 		float dx = u * 1024 - p[0].x, dz = v * 1024 - p[0].z, det = ax * bz - az * bx;
@@ -1107,7 +1209,7 @@ static void fishing_gear(const Map *m, float x, float height, float z) {
 	const TrainerMotion *rig = motions + player;
 	const int slot = field_clip(rig, true, false);
 	const TrainerClip *clip = rig->slot + slot;
-	if (clip->grip) {
+	if (clip->grip || clip->grip_at) {
 		grip = rod_grip(clip, fishing_sample(slot, clip->samples));
 	}
 	Point last = grip;
@@ -1387,10 +1489,21 @@ static void impact(float a, Point from, Point to, float height) {
 	}
 }
 #include "arena_scene.h"
+static void drop_partners(void) {
+	for (int i = 0; i < LANES; i++) {
+		int id = previous[i];
+		if (id) {
+			release_mesh(id);
+			motions[id].weights = NULL;
+			previous[i] = 0;
+		}
+	}
+	partners_ready = false;
+}
 // Reserve the immutable field geometry. Reuse the next range until the
 // combatants change or a field frame uses that range for scenery.
 static bool prepare_partners(bool group, int near_id, int far_id) {
-	static int previous[LANES], end;
+	static int end;
 	static Influence *weights;
 	int ids[LANES] = { 0 };
 	if (group) {
@@ -1415,15 +1528,7 @@ static bool prepare_partners(bool group, int near_id, int far_id) {
 		cursor3d = end;
 		return true;
 	}
-	for (int i = 0; i < LANES; i++) {
-		int id = previous[i];
-		if (id) {
-			C3D_TexDelete(texture + id);
-			texture[id] = (C3D_Tex){ 0 };
-			meshes[id] = (Mesh){ 0 };
-			motions[id].weights = NULL;
-		}
-	}
+	drop_partners();
 	if (!weights) {
 		weights = malloc(LANES * 3 * 8192 * sizeof(Influence));
 		if (!weights) {
@@ -1436,7 +1541,7 @@ static bool prepare_partners(bool group, int near_id, int far_id) {
 		if (!id) {
 			continue;
 		}
-		if (id <= art_count || !load_partner(id) || !prepare_mesh(id)) {
+		if (id <= art_count || !load_art(id) || !prepare_mesh(id)) {
 			return false;
 		}
 		TrainerMotion *rig = motions + id;

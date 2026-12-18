@@ -2,7 +2,7 @@
 
 Uses the same Godot and MTE_CTR_HOME as the editor. The default needs about
 300 MiB. --over-4-gib exercises a 64-bit stream position and needs 9 GiB free.
---verify checks an already built large CIA without modifying the file.
+--verify checks an already built standalone CIA without modifying the file.
 """
 
 import argparse
@@ -24,7 +24,7 @@ def aligned(n):
     return (n + 63) & ~63
 
 
-def check_file(f, expected=None):
+def check_file(f, expected=None, usage=None):
     # Parse the header and hash tree independently of the GDScript writer.
     header = f.read(0x2020)
     hsize, _, _, cert, ticket, tmd_size, meta, total = struct.unpack_from("<IHHIIIIQ", header)
@@ -33,13 +33,14 @@ def check_file(f, expected=None):
     f.seek(tmd_at)
     tmd = f.read(tmd_size)
     count = int.from_bytes(tmd[0x1DE:0x1E0], "big")
-    assert 2 <= count <= 129 and len(tmd) == 0xB04 + count * 48
+    assert 1 <= count <= 129 and len(tmd) == 0xB04 + count * 48
     assert struct.unpack_from(">HH", tmd, 0x204) == (0, count)
     assert hashlib.sha256(tmd[0x204:0xB04]).digest() == tmd[0x1E4:0x204]
     assert hashlib.sha256(tmd[0xB04:]).digest() == tmd[0x208:0x228]
     start = pos = tmd_at + aligned(tmd_size)
     assert start + total + meta == f.seek(0, 2)
     stream = hashlib.sha256()
+    hashed = 0
     for index in range(count):
         _, slot, flags, length, digest = struct.unpack_from(">IHHQ32s", tmd, 0xB04 + 48 * index)
         assert (slot, flags) == (index, 0) and header[32 + index // 8] & (128 >> (index % 8))
@@ -52,7 +53,18 @@ def check_file(f, expected=None):
         f.seek(data_at)
         if index == 0:
             magic, key, size, audio = struct.unpack("<4s8sQQ", f.read(28))
-            assert magic == b"MTEL" and audio <= size and (size + BANK - 1) // BANK == count - 1
+            assert magic in {b"MTEL", b"MTEZ"} and audio <= size
+            if magic == b"MTEZ":
+                resident, external = struct.unpack("<II", f.read(8))
+                assert 36 <= resident <= 20 << 20 and external == int(count > 1)
+                assert data_at + resident + (0 if external else size) <= pos + length
+                if usage:
+                    assert usage["bytes"] == resident == sum(usage["resident"].values())
+                    assert usage["pcm" if external else "ima"] == audio and usage["data"] + audio == size
+            else:
+                assert not usage and count > 1
+            if count > 1:
+                assert (size + BANK - 1) // BANK == count - 1
         else:
             n = min(BANK, size - (index - 1) * BANK)
             assert struct.unpack("<4s8sII", f.read(20)) == (b"MTEP", key, index, n)
@@ -64,17 +76,22 @@ def check_file(f, expected=None):
             block = f.read(min(4 << 20, pos + length - at))
             assert block
             content.update(block)
-            if index:
+            if index and expected and hashed < expected[1]:
+                # The partner follows the audio and crosses the boundary.
+                # Maps and scenery follow it and are covered by the full TMD hashes.
                 a = max(0, data_at + 20 - at)
-                b = min(len(block), data_at + 20 + n - at)
+                b = min(len(block), data_at + 20 + n - at, a + expected[1] - hashed)
                 if b > a:
                     stream.update(memoryview(block)[a:b])
+                    hashed += b - a
         assert content.digest() == digest, f"Content {index} failed verification"
         pos += length
     assert pos == start + total
     if expected:
-        assert (audio, size, stream.digest()) == expected
-    print(f"Verified {count} contents, {audio} sound bytes, {size - audio} partner bytes, {pos + meta} bytes total")
+        assert (audio, hashed, stream.digest()) == expected
+    print(
+        f"Verified {count} contents, {audio} sound bytes, {size - audio} other streamed bytes, {pos + meta} bytes total"
+    )
 
 
 def fixture(project, sound_bytes):
@@ -156,6 +173,15 @@ def main():
         project = Path(tmp).resolve() / "Studio"
         subprocess.run([*cli, "new", project, "Studio"], check=True)
         expected = fixture(project, (4 << 30 if args.over_4_gib else BANK) - 1024)
+        result = subprocess.check_output([*cli, "memory", project / "project.mteproj"])
+        usage = json.loads(result.splitlines()[-1])
+        assert usage["limit"] == 20 << 20 and usage["pages"] == sum(m["page"] for m in usage["maps"])
+        assert usage["data"] == sum(usage[k] for k in ("pages", "scenery", "actors", "motion", "partners", "title"))
+        if not args.over_4_gib:
+            standard = project.parent / "Standard.cia"
+            subprocess.run([*cli, "cia", project / "project.mteproj", standard], check=True)
+            with standard.open("rb") as f:
+                check_file(f, usage=usage)
         image = project.parent / "Stream test.cia"
         build = [*cli, "large-cia", project / "project.mteproj", image]
         subprocess.run(build, check=True)
@@ -163,7 +189,7 @@ def main():
         retry = subprocess.run(build, capture_output=True)
         assert retry.returncode != 0 and b"never replaced" in retry.stdout + retry.stderr
         with image.open("rb") as f:
-            check_file(f, expected)
+            check_file(f, expected, usage)
 
 
 if __name__ == "__main__":

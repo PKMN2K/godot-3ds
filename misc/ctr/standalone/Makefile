@@ -18,7 +18,7 @@ OBJECTS := $(addprefix build/c3d-,$(addsuffix .o,$(MODULES))) \
 PLAY_SOURCE := game.c
 APP_DIR := build
 
-.PHONY: all clean sdk ability-checks field-checks multi-checks
+.PHONY: all clean sdk ability-checks field-checks multi-checks stream-checks
 all: sdk build/field.shbin
 	$(MAKE) build/renderer.a
 	$(MAKE) -C $(DUAL) build/app.elf PLAY=../standalone/$(PLAY_SOURCE) \
@@ -38,6 +38,10 @@ field-checks:
 multi-checks:
 	mkdir -p build/multi-checks
 	$(MAKE) all PLAY_SOURCE=tests/multi_checks.c APP_DIR=build/multi-checks
+
+stream-checks:
+	mkdir -p build/stream-checks
+	$(MAKE) all PLAY_SOURCE=tests/stream_checks.c APP_DIR=build/stream-checks
 
 sdk: $(C3D)/include/citro3d.h
 	$(MAKE) -C $(DUAL) build/libctru/.ready
@@ -83,4 +87,4 @@ build/renderer.a: $(OBJECTS)
 
 clean:
 	$(MAKE) -C $(DUAL) clean
-	rm -f build/*.o build/renderer.a build/assembler build/field.shbin build/mte.elf build/checks/mte.elf
+	rm -f build/*.o build/renderer.a build/assembler build/field.shbin build/mte.elf build/checks/mte.elf build/stream-checks/mte.elf

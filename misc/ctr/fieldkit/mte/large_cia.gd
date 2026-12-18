@@ -4,7 +4,10 @@ extends RefCounted
 const BANK := 128 * 1024 * 1024
 const MAX_BANKS := 128
 const LIMIT := BANK * MAX_BANKS
-const MAGIC := 0x4c45544d # MTEL
+const MAGIC := 0x5a45544d # MTEZ
+const INLINE_LIMIT := 1536 * 1024 * 1024
+var inline_data := false
+var counting := false
 const PART := 0x5045544d # MTEP
 const BLOCK := 4 * 1024 * 1024
 const INFO := 0x204
@@ -63,12 +66,22 @@ func _seal() -> bool:
 	return true
 
 func check_size(bytes: int) -> bool:
+	if counting: return true
+	if inline_data and bytes>INLINE_LIMIT: return _fail("Use Build large .cia for more than 1.5 GiB of streamed data.")
 	if bytes>LIMIT: return _fail("The large build supports up to 16 GiB of streamed assets.")
 	if fat and bytes>=(1<<32): return _fail("A file this large exceeds the FAT32 limit. Choose NTFS or exFAT.")
 	return true
 
 func append(data: PackedByteArray) -> bool:
 	if not check_size(size+data.size()): return false
+	if counting:
+		size += data.size()
+		return true
+	if inline_data:
+		if not file: file = FileAccess.open(root.path_join("stream.bin"),FileAccess.WRITE)
+		if not file or not file.store_buffer(data): return _fail(FULL)
+		size += data.size()
+		return true
 	var pos := 0
 	while pos<data.size():
 		if not file:
@@ -81,6 +94,25 @@ func append(data: PackedByteArray) -> bool:
 		size += n
 		pos += n
 		if size%BANK==0 and not _seal(): return false
+	return true
+
+# A standard CIA keeps its single RomFS. Only the prefix is read at boot.
+func attach(path: String) -> bool:
+	if not file: return _fail("Missing world data.")
+	file.flush()
+	if file.get_error()!=OK or file.get_length()!=size: return _fail(FULL)
+	file.close()
+	file = null
+	var src := FileAccess.open(root.path_join("stream.bin"),FileAccess.READ)
+	var dst := FileAccess.open(path,FileAccess.READ_WRITE)
+	if not src or not dst: return _fail(FULL)
+	dst.seek_end()
+	var expected := dst.get_position()+size
+	if _copy(src,dst,size).size()!=32: return _fail(FULL)
+	dst.flush()
+	if dst.get_error()!=OK or dst.get_length()!=expected: return _fail(FULL)
+	dst.close()
+	src.close()
 	return true
 
 func finish(args: Array) -> bool:

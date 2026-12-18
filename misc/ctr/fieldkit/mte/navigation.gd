@@ -34,13 +34,13 @@ const SECTIONS := {
 	"Presentation": {"title":"Game title", "icon":"Launcher icon", "cover":"Title screen", "intro":"Introduction"},
 	"Game Settings": {"settings":"General", "start":"Starting conditions", "bag":"Starting bag", "link":"Select original .3ds…"},
 	"Playtest": {"validate":"Validate project", "check":"Check map", "guide":"Testing in Azahar…"},
-	"Build": {"build":"Build game…", "large_cia":"Build large .cia…  (over 4 GiB)", "output":"Open build folder"}
+	"Build": {"memory":"Memory Usage Monitor…","build":"Build game…", "large_cia":"Build large .cia…  (over 4 GiB)", "output":"Open build folder"}
 }
 const SHORTCUTS := {"open":KEY_MASK_CTRL | KEY_O, "save":KEY_MASK_CTRL | KEY_S}
 const PROJECT_FREE := ["standalone","source","open","restore","backups","guide"]
 const OFFLINE := ["validate","pack","close","settings","link","output"]
 const LOCAL_EVENTS := ["trainer","pickup","shop","heal","storage","spawn"]
-const STANDALONE := ["large_cia","art","start","bag","hero","rival","icon"]
+const STANDALONE := ["memory","large_cia","art","start","bag","hero","rival","icon"]
 
 var groups := {}
 var entries := {}
@@ -183,8 +183,10 @@ func configure(kind: String, path: String, attached: bool, busy: bool, built: bo
 		menu.set_item_text(item.index,name_text)
 		menu.set_item_disabled(item.index,not available(command))
 		var tip := reason(command)
-		if command=="large_cia" and tip.is_empty():
-			tip = "Stream partner models, battle animations and audio. Install the entire CIA in Azahar. Use NTFS or exFAT for large files."
+		if command=="memory" and tip.is_empty():
+			tip = "Measure resident data, map caches, graphics and both build sizes for the saved project."
+		elif command=="large_cia" and tip.is_empty():
+			tip = "Stream maps, artwork, actions and PCM audio. Install the entire CIA in Azahar. Use NTFS or exFAT for large files."
 		menu.set_item_tooltip(item.index,tip)
 	mark(active)
 

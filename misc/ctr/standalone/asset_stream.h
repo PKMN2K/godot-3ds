@@ -34,6 +34,13 @@
 // large_cia.gd writes a single logical byte stream in 128 MiB RomFS files.
 // Only per-file positions are narrowed. Keep four recent archives open so
 // background music and battle art can come from different parts of a title.
+#define ZONE_MAGIC 0x5a45544du
+#define WORLD_LIMIT (20u << 20)
+#define INLINE_LIMIT (1536u << 20)
+static Handle inline_file;
+static unsigned inline_base, inline_length;
+static bool paged_world, pcm_sound;
+static uint64_t stream_position;
 #define LARGE_MAGIC 0x4c45544du
 #define PART_MAGIC 0x5045544du
 #define BANK_BYTES (128u << 20)
@@ -48,6 +55,10 @@ static uint64_t stream_size;
 static bool large_build, stream_error;
 
 static void close_stream(void) {
+	if (inline_file) {
+		FSFILE_Close(inline_file);
+		inline_file = 0;
+	}
 	for (int i = 0; i < 4; i++) {
 		if (banks[i].handle) {
 			FSFILE_Close(banks[i].handle);
@@ -96,6 +107,13 @@ static bool stream_read(uint64_t at, void *dst, unsigned size) {
 		stream_error = true;
 		return false;
 	}
+	if (inline_file) {
+		if (!read_all(inline_file, inline_base + (unsigned)at, dst, size)) {
+			stream_error = true;
+			return false;
+		}
+		return true;
+	}
 	while (size) {
 		unsigned offset = at % BANK_BYTES;
 		unsigned take_bytes = BANK_BYTES - offset;
@@ -113,6 +131,18 @@ static bool stream_read(uint64_t at, void *dst, unsigned size) {
 	}
 	return true;
 }
+// The directory is serialized in payload order. Validate each range before
+// advancing and require the final end to match the declared stream length.
+static uint64_t stream_range(unsigned bytes) {
+	uint64_t start = stream_position;
+	if (start > stream_size || bytes > stream_size - start) {
+		failures = 1;
+		return 0;
+	}
+	stream_position += bytes;
+	return start;
+}
+
 static uint64_t wide_word(void) {
 	uint64_t low = word();
 	return low | ((uint64_t)word() << 32);

@@ -94,6 +94,7 @@ func run() -> void:
 	blocked("pokemon")
 	blocked("build")
 	blocked("large_cia")
+	blocked("memory")
 	await shortcut(KEY_O)
 	check(studio.dialog.visible and studio.action=="open","Open shortcut")
 	studio.dialog.hide()
@@ -116,7 +117,8 @@ func run() -> void:
 	choose("close")
 	choose("build")
 	choose("large_cia")
-	check(studio.workspace==settings and settings.dirty() and not studio.dialog.visible,"Dirty settings guard")
+	choose("memory")
+	check(not studio.large_job.is_started() and studio.workspace==settings and settings.dirty() and not studio.dialog.visible,"Dirty settings guard")
 	await shortcut(KEY_S)
 	check(not settings.dirty() and Context.read_table("adventure").funds==14,"Global save shortcut")
 	if settings.dirty():
@@ -155,6 +157,22 @@ func run() -> void:
 		await layout(table)
 	choose("validate")
 	check(studio.status.text.contains("validated"),"Validate via menu")
+	choose("memory")
+	check(nav.locked and not studio._can_leave(),"Measuring protects project")
+	while studio.large_job.is_started(): await process_frame
+	var monitor = studio.get_node_or_null("MemoryMonitor")
+	check(not nav.locked and monitor!=null,"Monitor opens without a build")
+	if monitor:
+		await process_frame
+		var report: Dictionary = monitor.report
+		var total := 0
+		for bytes in report.resident.values(): total += bytes
+		check(total==report.bytes and total>0 and report.limit==20<<20,"Resident breakdown")
+		check(report.pages+report.scenery+report.actors+report.motion+report.partners+report.title==report.data,"Stream breakdown")
+		check(monitor.tabs.get_tab_count()==3 and monitor.maps.get_root().get_child_count()==Context.read_table("maps").size(),"Map breakdown")
+		check(studio.last_build.is_empty() and not nav.available("output"),"Measuring never publishes a build")
+		monitor.queue_free()
+		await process_frame
 	choose("large_cia")
 	check(studio.dialog.visible and studio.dialog.current_file.ends_with("-large.cia"),"Large standalone target")
 	studio.dialog.hide()
@@ -169,9 +187,10 @@ func run() -> void:
 	studio.dialog.hide()
 	var args := OS.get_cmdline_user_args()
 	check(args.size() in [0,3],"Expected optional image, checkpoint and output directory")
-	if args.size()==3:
-		var image := args[2].path_join("Headland.cia")
+	if args.size()==3 or OS.has_environment("MTE_CTR_HOME"):
+		var image: String = (args[2] if args.size()==3 else base).path_join("Headland.cia")
 		studio._selected(image)
+		while studio.large_job.is_started(): await process_frame
 		check(FileAccess.file_exists(image) and nav.available("output"),"Build CIA through menu")
 	choose("close")
 	await layout("")
@@ -180,7 +199,7 @@ func run() -> void:
 	check(store.create_card(base.path_join("Cove"),draft),"Create cartridge project")
 	studio._opened_project("")
 	await layout("settings")
-	for command in ["pokemon","pokedex","maps","motion","build","large_cia","output"]:
+	for command in ["pokemon","pokedex","maps","motion","build","large_cia","memory","output"]:
 		blocked(command)
 	choose("link")
 	check(studio.workspace.dialog.visible,"Select source")
@@ -200,6 +219,7 @@ func run() -> void:
 	check(studio.workspace.tab==2,"Legacy presentation")
 	blocked("build")
 	blocked("large_cia")
+	blocked("memory")
 	choose("close")
 	studio.free()
 	store._clean(base)

@@ -68,6 +68,7 @@ typedef struct {
 typedef struct {
 	int samples;
 	const float *matrices, *grip;
+	uint64_t grip_at;
 } TrainerClip;
 typedef struct {
 	int bones;
@@ -125,14 +126,16 @@ static int read_partners(void) {
 			return 0;
 		}
 	}
-	if (failures || pos != stream_size) {
+	stream_position = pos;
+	if (failures || pos > stream_size) {
 		return 0;
 	}
-	uint8_t last;
-	return !pos || (stream_read(0, &last, 1) && stream_read(pos - 1, &last, 1));
+	return true;
 }
 
-static bool load_partner(int id) {
+// The CPU only needs one raw mesh at a time. The renderer copies vertices
+// and textures into GPU memory before this scratch buffer can be reused.
+static bool load_art(int id) {
 	static int loaded;
 	static uint8_t *buffer;
 	if (loaded == id) {
@@ -199,9 +202,13 @@ static int read_motions(void) {
 														  : 3;
 		int clips = bounded(1, max_slot);
 		int vertices = art[id].count * 3;
-		rig->weights = take(vertices * sizeof(Influence));
-		if (!rig->weights || !valid_weights(rig->weights, vertices, rig->bones)) {
-			return 0;
+		if (paged_world) {
+			partner_data[id].weights = stream_range(vertices * sizeof(Influence));
+		} else {
+			rig->weights = take(vertices * sizeof(Influence));
+			if (!rig->weights || !valid_weights(rig->weights, vertices, rig->bones)) {
+				return 0;
+			}
 		}
 		for (int j = 0; j < clips; j++) {
 			int tag = bounded(1, ROD_TRACK + max_slot);
@@ -216,6 +223,13 @@ static int read_motions(void) {
 			clip->samples = bounded(2, 301);
 			int floats = clip->samples * rig->bones * 12;
 			int values = floats + ((tag & ROD_TRACK) ? clip->samples * 3 : 0);
+			if (paged_world) {
+				partner_data[id].clip[slot] = stream_range(floats * sizeof(float));
+				if (tag & ROD_TRACK) {
+					clip->grip_at = stream_range(clip->samples * 3 * sizeof(float));
+				}
+				continue;
+			}
 			clip->matrices = take(values * sizeof(float));
 			if (!clip->matrices) {
 				return 0;

@@ -1118,6 +1118,32 @@ static void check_partner_animation(void) {
 	}
 	block[27] = 0x40000000;
 	TrainerMotion *rig = &motions[id];
+	// The in-memory fixture below exercises the older interleaved layout.
+	// First verify the equivalent streamed index, including a truncated range.
+	bool saved_paging = paged_world;
+	uint64_t saved_size = stream_size, saved_position = stream_position;
+	PartnerData saved_data = partner_data[id];
+	const uint32_t index[] = { 1, id, 1, 1, PET_IDLE, 2 };
+	paged_world = true;
+	uint64_t start = (1ull << 32) - 8;
+	for (int i = 0; i < 2; i++) {
+		memset(rig, 0, sizeof *rig);
+		failures = 0;
+		cursor = (const uint8_t *)index;
+		end_data = cursor + sizeof index;
+		stream_position = start;
+		stream_size = start + 3 * sizeof(Influence) + 24 * sizeof(float) - i;
+		REQUIRE(read_motions() == (i == 0));
+		if (!i) {
+			REQUIRE(cursor == end_data && stream_position == stream_size);
+			REQUIRE(partner_data[id].weights == start && partner_data[id].clip[PET_IDLE] == start + 3 * sizeof(Influence));
+			REQUIRE(!rig->weights && !rig->slot[PET_IDLE].matrices && rig->slot[PET_IDLE].samples == 2);
+		}
+	}
+	stream_size = saved_size;
+	stream_position = saved_position;
+	partner_data[id] = saved_data;
+	paged_world = false;
 	const int tags[] = { 3, ROD_TRACK | PET_PHYSICAL, PET_HIT, PET_IDLE, PET_IDLE };
 	for (int i = 0; i < 5; i++) {
 		memset(rig, 0, sizeof *rig);
@@ -1128,6 +1154,7 @@ static void check_partner_animation(void) {
 		REQUIRE(read_motions() == (i == 4));
 	}
 	REQUIRE(cursor == end_data);
+	paged_world = saved_paging;
 	cursor = old_cursor;
 	end_data = old_end;
 	failures = 0;
