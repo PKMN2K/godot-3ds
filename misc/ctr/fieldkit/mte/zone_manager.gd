@@ -355,6 +355,11 @@ func _maps(except := "") -> Dictionary:
 		if id!=except: choices[id] = _title(id)
 	return choices
 
+func _show_pacing(enabled: bool) -> void:
+	fields.rate.get_parent().visible = not enabled
+	for k in ["grass_curve","cave_curve","surf_curve","horde_rate"]:
+		fields[k].get_parent().visible = enabled
+
 func _properties(r: Dictionary) -> void:
 	_tools()
 	_section("Location")
@@ -389,7 +394,16 @@ func _properties(r: Dictionary) -> void:
 			if rows.has(key) and key!=current:
 				_button(links,"Link to "+_title(key),_landmark_link.bind(key))
 	else:
-		_spin(_row(form,"Encounter chance"),"rate","% per wild step",r.rate,100)
+		_section("Wild encounters")
+		var adaptive := _check(_row(form),"adaptive","Raise the encounter chance with each step",r.adaptive)
+		_spin(_row(form,"Fixed chance"),"rate","% per wild step",r.rate,100)
+		_choice("grass_curve","Tall grass",Z.CURVES,int(r.grass_curve))
+		_choice("cave_curve","Cave floor",Z.CURVES,int(r.cave_curve))
+		_choice("surf_curve","Open water",Z.CURVES,int(r.surf_curve))
+		_spin(_row(form,"Horde chance"),"horde_rate","% of mixed land encounters",r.horde_rate,100)
+		adaptive.toggled.connect(_show_pacing)
+		_show_pacing(r.adaptive)
+		_hint("Step-based odds start at 1% before movement and ability effects. Safe steps apply after battle. Rods use separate bite rolls.")
 	_section("Travel")
 	var permissions := _row(form)
 	for k in ["cycle","run","surf","fly","escape"]:

@@ -65,7 +65,7 @@ static void pending_evolutions(void) {
 }
 static void end_match(bool win) {
 	finish_search(win || captured);
-	grace_steps = 3;
+	after_battle_pace();
 	if (lead.condition == BAD_POISON) {
 		lead.turns = 0;
 	}
@@ -115,7 +115,7 @@ static void defeat(void) {
 		journey.partners[i].pending = 0;
 	}
 	evolution_pending = 0;
-	grace_steps = 3;
+	after_battle_pace();
 	say("Out of partners", "Your team returned home to recover.", FIELD);
 }
 static void replace_lead(void) {

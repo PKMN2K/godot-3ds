@@ -15,6 +15,40 @@ func check(ok: bool, description: String) -> void:
 		printerr("FAIL ",description)
 		failures += 1
 
+func verify_pools(zone: Dictionary) -> void:
+	var dialog = preload("res://addons/map_painter/placements.gd").new()
+	root.add_child(dialog)
+	var rows := []
+	for index in 12:
+		rows.append({"id":"dew","weight":7,"levels":[3,5]})
+	for index in 3:
+		rows.append({"id":"moss","weight":7,"levels":[2,3],"formation":"horde"})
+	for index in 5:
+		rows.append({"method":"surf","id":"dew","weight":7,"levels":[4,6]})
+	for index in 3:
+		rows.append({"method":"fish","id":"moss","weight":7,"levels":[1,3]})
+	rows.append({"method":"super_rod","id":"dew","weight":7,"levels":[5,7]})
+	var sample := zone.duplicate(true)
+	sample.encounters=rows
+	sample.world={"adaptive":true,"horde_rate":10}
+	dialog.encounters({"pool":sample},"pool")
+	dialog._apply_weights()
+	var ui: Array=dialog._rows
+	check(ui[0].chance.text=="9.0%" and ui[11].chance.text=="0.9%","Land slot weights after horde split")
+	check(ui[12].chance.text=="6.0%" and ui[14].chance.text=="0.5%","Horde slots")
+	check(ui[15].chance.text=="50.0%" and ui[19].chance.text=="1.0%","Surf slots")
+	check(ui[20].chance.text=="60.0%" and ui[22].chance.text=="5.0%","Old Rod slots")
+	check(ui[23].weight.value==7 and ui[23].chance.text=="100.0%","Preserve incomplete tables")
+	sample.world.horde_rate=0
+	dialog._chances()
+	check(ui[12].chance.text=="0.0%" and ui[0].chance.text=="10.0%","Disable mixed hordes")
+	sample.world.adaptive=false
+	dialog._chances()
+	check(ui[0].chance.text=="5.0%" and ui[12].chance.text=="30.0%","Legacy shared pool")
+	check(rows[0].weight==7,"Draft weights only until applied")
+	dialog._dialog.hide()
+	dialog.queue_free()
+
 func run() -> void:
 	var base := ProjectSettings.globalize_path("user://zones "+Crypto.new().generate_random_bytes(8).hex_encode())
 	DirAccess.make_dir_recursive_absolute(base)
@@ -45,6 +79,15 @@ func run() -> void:
 	check(Z.connect_pair(maps,"start",Vector2i(2,3),hall,Vector2i(7,5))!="" and maps==before,"Reject half link")
 	check(Z.connect_pair(maps,"start",Vector2i(1,17),hall,Vector2i(3,3))!="" and maps==before,"Require clear return space")
 	check(Z.validate({"camera":4},maps)!="" and Z.validate({"landing":4},maps)!="" and Z.validate({"rate":101},maps)!="","Check options")
+	verify_pools(maps.start)
+	check(Z.encounter_word(Z.properties({"world":{"rate":26}},0))==26,"Fixed rates in existing maps")
+	check(Z.encounter_word(Z.properties(maps.start,0))==(138 | (2<<11) | (4<<14)),"New project step pacing")
+	check(Z.validate({"adaptive":1},maps)!="" and Z.validate({"horde_rate":101},maps)!="","Reject bad encounter mode and split")
+	for k in ["grass_curve","cave_curve","surf_curve"]:
+		check(Z.validate({k:5},maps)!="" and Z.validate({k:-1},maps)!="","Reject out-of-range curve")
+	check(panel.fields.adaptive.button_pressed and not panel.fields.rate.get_parent().visible,"New map step pacing")
+	panel.fields.adaptive.button_pressed=false
+	check(panel.fields.rate.get_parent().visible and not panel.fields.horde_rate.get_parent().visible,"Fixed mode")
 	panel.fields.entry.select(3)
 	panel.save()
 	check(panel.info.text.contains("message"),"Require entry text")
@@ -65,6 +108,8 @@ func run() -> void:
 	panel.save()
 	panel._follow("start")
 	studio._navigate("properties")
+	panel.fields.grass_curve.select(3)
+	panel.fields.horde_rate.value=25
 	panel.fields.weather.select(1)
 	panel.fields.landing.button_pressed = true
 	panel.fields.group.text = "Cedar Valley"
@@ -107,6 +152,8 @@ func run() -> void:
 	painter._save()
 	studio._navigate("zones")
 	panel = studio.zones
+	check(panel.rows.start.grass_curve==3 and panel.rows.start.horde_rate==25,"Store per-habitat settings")
+	check(not panel.rows[hall].adaptive and panel.rows[hall].rate==42,"Save fixed rate")
 	check(panel.rows.size()==2 and panel.rows[hall].indoor and panel.rows[hall].x==74 and panel.rows[hall].landmark==2 and panel.rows[hall].entry==3,"Saved properties")
 	studio._navigate("connections")
 	panel.fields.ax.value = 9

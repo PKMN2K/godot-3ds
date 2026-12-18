@@ -42,7 +42,7 @@ static func template(title: String) -> Dictionary:
 	adventure.standalone.battle = Battle.defaults(partners)
 	return {
 		"adventure":adventure,
-		"maps":{"start":{"name":"First clearing","bounds":[0,0,24,18],"spawn":[12.5,9.5],"events":[],"encounters":[]}},
+		"maps":{"start":{"name":"First clearing","world":{"adaptive":true},"bounds":[0,0,24,18],"spawn":[12.5,9.5],"events":[],"encounters":[]}},
 		"moves":{"nudge":{"name":"Nudge","type":"normal","category":"physical","contact":true,"power":40,"accuracy":100,"pp":30},
 			"splash":{"name":"Ripple","type":"water","category":"special","power":55,"accuracy":95,"pp":20}},
 		"species":partners,

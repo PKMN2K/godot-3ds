@@ -96,7 +96,10 @@ func encounters(maps: Dictionary, id: String) -> void:
 	_dialog.ok_button_text = "Apply encounters"
 	_catalog = _table("species")
 	_hint("%s   •   Wild encounters" % maps[id].get("name", id))
-	_hint("Each habitat and rod has its own weights. Add a row for each rod you want available here.")
+	if _adaptive():
+		_hint("Mixed land encounters reserve %d%% for hordes. Each rod has its own table." % _horde_rate())
+	else:
+		_hint("Each habitat and rod has its own weights. Add a row for each rod you want available here.")
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(804, 240) * _scale
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -110,7 +113,14 @@ func encounters(maps: Dictionary, id: String) -> void:
 	add.text = "+ Add species"
 	add.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	add.pressed.connect(_add_row)
-	_body.add_child(add)
+	var tools := HBoxContainer.new()
+	_body.add_child(tools)
+	tools.add_child(add)
+	var weights := Button.new()
+	weights.text = "Apply Gen 6 weights"
+	weights.tooltip_text = "Set weights in row order for complete tables only. Land uses 12 rows, Surf 5, rods and separate hordes 3."
+	weights.pressed.connect(_apply_weights)
+	tools.add_child(weights)
 	_chances()
 	_show(_save_rows)
 
@@ -515,6 +525,7 @@ func _add_row(existing: Dictionary = {}) -> void:
 	entry.remove.pressed.connect(_remove_row.bind(entry.remove))
 	entry.weight.value_changed.connect(_chances)
 	entry.method.item_selected.connect(_chances)
+	entry.formation.item_selected.connect(_chances)
 	for key in ["species", "method", "formation", "guest", "low", "high", "weight", "chance", "remove"]:
 		_form.add_child(entry[key])
 	if existing.is_empty():
@@ -535,14 +546,51 @@ func _remove_row(button: Button) -> void:
 	_chances()
 
 
+func _adaptive() -> bool:
+	return _maps[_id].get("world",{}).get("adaptive",false)
+
+
+func _horde_rate() -> int:
+	return int(_maps[_id].get("world",{}).get("horde_rate",10))
+
+
+func _pool(row: Dictionary) -> String:
+	var method := _value(row.method)
+	if _adaptive() and method in ["grass","cave"] and _value(row.formation)=="horde":
+		return method+"_horde"
+	return method
+
+
+func _apply_weights() -> void:
+	var groups := {}
+	for row in _rows:
+		var key := _pool(row)
+		if not groups.has(key): groups[key] = []
+		groups[key].append(row)
+	var count := 0
+	for key in groups:
+		var weights := FieldRules.slot_weights(key)
+		if weights.size()!=groups[key].size(): continue
+		for i in weights.size():
+			groups[key][i].weight.set_value_no_signal(weights[i])
+		count+=1
+	_chances()
+	_notice.text = ("Updated %d complete tables in row order. Other weights are unchanged." % count) if count else "Use 12 land rows, 5 Surf rows, or 3 rows per rod or separate horde table."
+
+
 func _chances(_v := 0.0) -> void:
 	var total := {}
 	for row in _rows:
-		var key := _value(row.method)
+		var key := _pool(row)
 		total[key] = total.get(key,0.0) + row.weight.value
 	for row in _rows:
-		var percent: float = 100.0 * row.weight.value / total[_value(row.method)]
-		row.chance.text = "<0.1%" if percent < 0.1 else "%.1f%%" % percent
+		var method := _value(row.method)
+		var key := _pool(row)
+		var share := 100
+		if total.has(method) and total.has(method+"_horde"):
+			share = _horde_rate() if key!=method else 100-_horde_rate()
+		var percent: float = share * row.weight.value / total[key]
+		row.chance.text = "<0.1%" if percent>0 and percent<0.1 else "%.1f%%" % percent
 
 
 func _save_rows() -> void:

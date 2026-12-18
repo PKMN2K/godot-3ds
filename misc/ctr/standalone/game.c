@@ -146,6 +146,8 @@ typedef struct {
 	Text name, group, greeting, farewell;
 	int flags, lighting, camera, backdrop, pin_x, pin_y, chance, entry, exit, return_map;
 	int w, h, x, y, n, ne;
+	bool adaptive;
+	uint8_t curves[3], horde_rate;
 	const Cell *cells;
 	Event events[MAX_EVENTS];
 	const Encounter *wild;
@@ -539,7 +541,9 @@ static int load_world(void) {
 		m->backdrop = bounded(0, 4);
 		m->pin_x = bounded(0, 100);
 		m->pin_y = bounded(0, 100);
-		m->chance = bounded(0, 100);
+		if (!read_pacing(m, word())) {
+			return 0;
+		}
 		m->entry = bounded(0, 3);
 		m->exit = bounded(0, 3);
 		m->return_map = bounded(0, num_maps - 1);
@@ -1095,7 +1099,11 @@ static void interact(void) {
 }
 static void locate(void) {
 	break_cast_chain();
+	reset_pace();
 	const Map *m = &maps[game.map];
+	if (m->adaptive) {
+		grace_steps = 0;
+	}
 	visited |= UINT64_C(1) << game.map;
 	viewPreset = m->camera;
 	orbit = 0;

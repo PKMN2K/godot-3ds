@@ -598,6 +598,7 @@ func _create() -> void:
 				break
 	doc.begin(board.id)
 	doc.maps[id] = Brush.make_map(title_text, int(w_entry.value), int(h_entry.value), layout_picker.selected, encounters)
+	doc.maps[id].world = {"adaptive":true}
 	doc.finish()
 	creation.hide()
 	_set_tab(false)

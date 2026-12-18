@@ -83,7 +83,7 @@ These are editing previews. Build a game and use both 3DS displays to check the 
 | Setting | Standalone | New from 3DS |
 |---|---|---|
 | Environment | Choose a lighting and camera preset and a battle backdrop. Weather affects the field, battles and evolution conditions. | Choose an existing camera and lighting source. Lighting edits separate shared area data. Indoor controls the skybox. Battle scenes, transitions and weather use the game's own settings. |
-| Encounters | Set the chance per eligible step. In Wild encounters, set species, levels and weights for each habitat. | Open the selected map’s native encounter tables in the workshop. |
+| Encounters | Choose fixed or step-based odds and a horde share. In Wild encounters, set species, levels and weights. | Open the selected map’s native encounter tables in the workshop. |
 | Arrival and departure | Show a message, heal the party or combine both on a map change. | In Map Connections, add a sign-style message on a walkable tile near a door. It runs when stepped on from either direction. The warp itself can skip the landing tile. For an entrance message choose a tile the player walks across after landing. |
 | Travel | Set cycling, running, Surf, Fly departure and landing, and the Escape Rope destination. A Fly landing must have been visited. | Set native cycling, running, Fly departure and Escape Rope permissions. Existing story requirements still apply. Disabling Surf blocks supported water tiles in this zone. Re-enable to restore unchanged tiles. Reapply the setting after painting new water. |
 | Pins and landmarks | Pins appear on the lower screen. Evolution landmarks are active whole-map conditions. | Town map groups affect the native map. Free pin positions and landmark tags are project notes. The built-in evolution sites stay in place. Use the shortcuts to connect a route to the original areas. |
@@ -111,6 +111,28 @@ Enable **Bicycle** in **Map Properties**. In **World → Maps & terrain**, use t
 | Slope N, S, W or E | The arrows point uphill. Keep the bottom clear. Ride a Mach Bike up the arrows and keep steering until you reach the top. Approaching on foot or on an Acro Bike sends you sliding down. |
 
 Rails and slopes have no random wild encounters. A save on a rail resumes on the Acro Bike. The game completes a slide before accepting menu input.
+
+### Tune wild encounters in standalone
+
+In **Map Properties → Wild encounters**, new maps start with **Raise the encounter chance with each step** enabled. Choose a curve for tall grass, cave floor and open water. The base chance begins at 1% when entering a habitat. In grass, for example, the first five steps give 1%, 4%, 7%, 10% and 13%. A battle on that grass protects the next two steps. The third step has a 4% base chance.
+
+| Curve | Increase in percentage points | Base maximum | Safe steps after battle |
+| --- | --- | --- | --- |
+| Grass | 3 every step | 13% | 2 |
+| Deep grass | 3 every step | 13% | 1 |
+| Cave | 2 every 18 steps | 7% | 8 |
+| Trail | 2 every 10 steps | 11% | 4 |
+| Surf | 1 every 12 steps | 7% | 3 |
+
+Changing habitat, leaving encounter tiles, changing maps or loading a save resets the counter. Cycling scales the chance to 80%. Surf uses 30% with normal input or 20% with a light Circle Pad tilt. Each calculation rounds down, so the first few steps can have zero chance. Rods use their own bite rolls.
+
+Existing maps keep their fixed chance and three safe steps. Clear the checkbox to use a fixed rate on any map. Set the fixed rate to zero to turn off random encounters while keeping fishing available.
+
+**Wild encounters** shows the chance of each row once an encounter starts. With step-based odds, grass and cave tables containing both ordinary and horde rows start with a 10% horde share. Change **Horde chance** in Map Properties. Singles and doubles share the balance. A habitat with only one pool uses it for all encounters.
+
+**Apply Gen 6 weights** fills complete tables in row order. It leaves partial tables unchanged. A full land table has 12 rows, Surf has five, and each rod or separate horde pool has three. With a 10% horde share, the first of three horde rows has a 60% share of hordes, or 6% of that habitat’s encounters. Edit individual weights to customize the distribution.
+
+Use **Abilities → Advanced rules** to add the Illuminate, Arena Trap and No Guard preset to double encounter odds, or the Stench, White Smoke and Quick Feet preset to halve them. Select **Cleanse Tag / Pure Incense** as an item’s held effect to use two thirds of the base rate in place of the ability adjustment. These rules apply to the lead partner.
 
 ### Set up fishing in standalone
 

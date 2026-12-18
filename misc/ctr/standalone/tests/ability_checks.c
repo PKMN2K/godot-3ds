@@ -147,6 +147,35 @@ static void verify_rules(void) {
 		rng = seed;
 		REQUIRE(ability_event(0, AE_ENCOUNTER, NULL, 0, false, 80) == (wanted == 29 ? 100 : 80));
 	}
+	static const uint8_t illuminate[] = {
+		AE_ENCOUNTER, 100, 0, 0, 33, 0, 1, 0, AA_RATE, 200, 0, 0
+	};
+	static const uint8_t quiet[] = {
+		AE_ENCOUNTER, 100, 0, 0, 33, 0, 1, 0, AA_RATE, 50, 0, 0
+	};
+	int prev_travel = travel, prev_item = journey.partners[0].held;
+	bool adaptive = maps[game.map].adaptive;
+	maps[game.map].adaptive = true;
+	Item original = items[0];
+	journey.partners[0].held = 0;
+	travel = 3;
+	a->rules = illuminate;
+	REQUIRE(modified_rate(13) == 20);
+	REQUIRE(ability_event(0, AE_FISHING, NULL, 0, false, 49) == 49);
+	items[0].effect = HOLD;
+	items[0].param = CLEANSE_TAG;
+	journey.partners[0].held = 1;
+	REQUIRE(modified_rate(13) == 6);
+	a->rules = quiet;
+	REQUIRE(modified_rate(13) == 6);
+	journey.partners[0].held = 0;
+	REQUIRE(modified_rate(13) == 4);
+	travel = 0;
+	REQUIRE(modified_rate(13) == 6);
+	travel = prev_travel;
+	journey.partners[0].held = prev_item;
+	items[0] = original;
+	maps[game.map].adaptive = adaptive;
 	static const uint8_t suction[] = {
 		AE_FISHING, 100, 0, 0, 33, 0, 1, 0, AA_RATE, 200, 0, 0
 	};

@@ -56,7 +56,7 @@ typedef struct {
 	float course, speed, lean;
 	float start_x, start_z, start_angle;
 	int trick;
-	bool crossing, slipping, repel_expired;
+	bool crossing, slipping, repel_expired, slow_water;
 	int dx, dz, turn, align;
 	bool moving;
 } Walker;
@@ -122,6 +122,7 @@ static void set_travel(int next, bool acro) {
 	}
 	acro_bike = travel == 3 && acro;
 	walk.speed = walk.lean = 0;
+	walk.slow_water = false;
 	walk.course = walk.heading;
 	walk.turn = 0;
 	running = false;
@@ -264,6 +265,7 @@ static float slow_surf(float speed, float pressure) {
 }
 static void ride_step(float dx, float dz, float pressure) {
 	bool bike = travel == 3;
+	walk.slow_water = !bike && pressure > 0 && pressure < .56f;
 	int tag = terrain_here();
 	if (rail(tag)) {
 		// Field rail constraints remove the transverse component before

@@ -1,5 +1,6 @@
 extends SceneTree
 ## A small playable route. Pass output checkpoint and CIA paths to build it.
+const Zone = preload("res://mte/zone_data.gd")
 const FieldRules = preload("res://mte/field_rules.gd")
 const AbilityRules = preload("res://mte/ability_rules.gd")
 const Brush = preload("res://addons/map_painter/brush.gd")
@@ -23,6 +24,56 @@ func check(test: bool, label: String) -> bool:
 
 func write(key: String, value: Dictionary) -> void:
 	check(store._json(Context.table_path(key),value),"Write "+key)
+
+func paced_route() -> void:
+	var maps := Context.read_table("maps")
+	var field: Dictionary = maps.start
+	field.name="Fernbank Trail"
+	field.world={"adaptive":true,"battle":1,"horde_rate":10}
+	field.events=[]
+	Brush.rectangle(field,"detail",Vector2i(1,1),Vector2i(22,16),".")
+	Brush.rectangle(field,"ground",Vector2i(1,1),Vector2i(22,16),"g")
+	Brush.rectangle(field,"detail",Vector2i(1,4),Vector2i(11,14),"h")
+	Brush.rectangle(field,"detail",Vector2i(14,4),Vector2i(22,9),"h")
+	Brush.rectangle(field,"ground",Vector2i(12,3),Vector2i(13,9),"p")
+	Brush.rectangle(field,"ground",Vector2i(12,10),Vector2i(22,15),"w")
+	for x in [2,4,6,8,10,11,14,15,17,20]:
+		Brush.line(field,"detail",Vector2i(x,2),Vector2i(x,2),"t",1)
+	for x in [2,5,10,19,21]:
+		Brush.line(field,"detail",Vector2i(x,15),Vector2i(x,15),"r",1)
+	field.encounters=[]
+	for key in ["grass","grass_horde","surf","fish","good_rod","super_rod"]:
+		var weights := FieldRules.slot_weights(key)
+		for i in weights.size():
+			var horde: bool = key=="grass_horde"
+			var level := 2 if horde else (3+i%3)
+			var row := {"id":"moss" if i%3==0 else "dew","levels":[level,level+1],"weight":weights[i],"method":"grass" if horde else key}
+			if horde:
+				row.formation="horde"
+				if i==1: row.guest="moss"
+			field.encounters.append(row)
+	var cave := Zone.create(maps,"Echo Cavern",24,18,"Fernbank",true)
+	var room: Dictionary = maps[cave]
+	room.world.light=3
+	room.world.battle=2
+	room.world.escape=true
+	room.encounters=[{"id":"moss","levels":[4,6],"weight":3,"method":"cave"},{"id":"dew","levels":[3,5],"weight":1,"method":"cave"}]
+	for x in [2,5,7,17,20]:
+		Brush.rectangle(room,"detail",Vector2i(x,4),Vector2i(x+1,6),"r")
+		Brush.rectangle(room,"detail",Vector2i(x,11),Vector2i(x+1,12),"r")
+	check(Zone.connect_pair(maps,"start",Vector2i(12,3),cave,Vector2i(12,2)).is_empty(),"Connect trail to cavern")
+	write("maps",maps)
+	var config := Context.read_table("adventure")
+	var book: Dictionary = config.standalone.battle
+	book.abilities.Ripple.rules=AbilityRules.parse(AbilityRules.PRESETS["Illuminate / Arena Trap / No Guard"],book.types).rules
+	book.abilities.Ripple.description="Doubles the chance of a wild encounter."
+	book.abilities.Canopy.rules=AbilityRules.parse(AbilityRules.PRESETS["Stench / White Smoke / Quick Feet"],book.types).rules
+	book.abilities.Canopy.description="Halves the chance of a wild encounter."
+	var items := Context.read_table("items")
+	items.charm={"name":"Trail charm","price":150,"description":"Hold to reduce random encounters.","effect":"hold","held":"cleanse"}
+	config.inventory.charm=1
+	write("items",items)
+	write("adventure",config)
 
 func route() -> void:
 	var maps := Context.read_table("maps")
@@ -131,6 +182,8 @@ func run() -> void:
 		check(not build.compile_world(),"Invalid Surf pace rejected")
 		paced.moss.surf_pace=3
 		write("species",paced)
+		if "--pacing" in args:
+			paced_route()
 		if "--fishing" in args:
 			var pond := Context.read_table("maps")
 			pond.start.name="Reedwater Pier"
@@ -160,13 +213,14 @@ func run() -> void:
 			write("maps",demo)
 		check(build.compile_world(),build.error)
 		bytes=build.buffer.data_array
-		check(bytes.decode_u32(0)==0x4345544d and bytes.decode_u32(4)==0x3945544d,"Surf pace preserves field format")
+		check(bytes.decode_u32(0)==0x4345544d and bytes.decode_u32(4)==(0x4145544d if "--pacing" in args else 0x3945544d),"Surf pace preserves battle format")
 		var path := args[0] if args.size()>=2 else dir.path_join("trail.mtepack")
 		if check(store.pack(path),store.error) and check(store.restore(path,dir.path_join("restored")),store.error):
 			check(build.compile_world() and bytes==build.buffer.data_array,"Checkpoint preserves gameplay data")
 			if args.size()>=2 and not failures: check(build.build(args[1]),build.error)
 		var maps := Context.read_table("maps")
-		maps.start.encounters[0].method="cave"
+		for row in maps.start.encounters:
+			if row.get("method","grass")=="grass": row.method="cave"
 		write("maps",maps)
 		check(not build.compile_world(),"Cave table cannot fill painted grass")
 		maps.start.encounters.append({"id":"moss","levels":[4,5],"weight":1})

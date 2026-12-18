@@ -51,11 +51,122 @@ enum { TONIC,
 	REVIVER };
 static FieldSave saved;
 
-static void fishing_ticket(int ticket) {
+static void set_ticket(int ticket) {
 	uint32_t seed = 0;
 	do {
 		rng = ++seed;
 	} while (roll(100) != ticket);
+	rng = seed;
+}
+static void check_encounter_pacing(void) {
+	Map *m = maps + game.map;
+	static Map saved_map;
+	saved_map = *m;
+	uint32_t seed = rng;
+	int old_grace = grace_steps, old_travel = travel;
+	bool slow = walk.slow_water;
+	int old_held = journey.partners[0].held;
+	REQUIRE(!m->adaptive && step_rate(m, GRASS) == 100);
+	REQUIRE(!read_pacing(m, 101) && !read_pacing(m, 128 + 101));
+	for (int i = 0; i < 3; i++) {
+		REQUIRE(!read_pacing(m, 128 | (5 << (8 + 3 * i))));
+	}
+	REQUIRE(!read_pacing(m, 128 | (1 << 17)) && !read_pacing(m, UINT32_MAX));
+	REQUIRE(read_pacing(m, 138 | (2 << 11) | (4 << 14)) && m->adaptive && m->horde_rate == 10);
+	REQUIRE(m->curves[GRASS] == 0 && m->curves[CAVE] == 2 && m->curves[SURF] == 4);
+	const int expected[][4] = { { 3, 1, 13, 2 }, { 3, 1, 13, 1 }, { 2, 18, 7, 8 }, { 2, 10, 11, 4 }, { 1, 12, 7, 3 } };
+	for (int i = 0; i < 5; i++) {
+		m->curves[GRASS] = i;
+		for (int post = 0; post <= 1; post++) {
+			reset_pace();
+			if (post) {
+				pacing.method = GRASS;
+				pacing.post = true;
+			}
+			for (int step_number = 1; step_number <= 100; step_number++) {
+				int age = step_number - (post ? expected[i][3] : 1);
+				int want = post && age <= 0 ? 0 : min2(expected[i][2], 1 + expected[i][0] * (age / expected[i][1]));
+				REQUIRE(step_rate(m, GRASS) == want);
+			}
+		}
+	}
+	m->curves[GRASS] = 0;
+	REQUIRE(step_rate(m, CAVE) == 1 && step_rate(m, GRASS) == 1 && step_rate(m, GRASS) == 4);
+	pacing.steps = 65535;
+	REQUIRE(step_rate(m, GRASS) == 13 && pacing.steps == 65535);
+	travel = 0;
+	journey.partners[0].held = 0;
+	REQUIRE(modified_rate(13) == 13);
+	travel = 3;
+	REQUIRE(modified_rate(13) == 10 && modified_rate(1) == 0);
+	travel = 4;
+	walk.slow_water = false;
+	REQUIRE(modified_rate(7) == 2 && modified_rate(3) == 0);
+	walk.slow_water = true;
+	REQUIRE(modified_rate(7) == 1 && modified_rate(4) == 0);
+	Item original = items[CORD];
+	items[CORD].effect = HOLD;
+	items[CORD].param = CLEANSE_TAG;
+	journey.partners[0].held = CORD + 1;
+	travel = 0;
+	REQUIRE(item_valid(items + CORD) && modified_rate(13) == 8);
+	items[CORD].param++;
+	REQUIRE(!item_valid(items + CORD));
+	items[CORD] = original;
+	journey.partners[0].held = old_held;
+
+	int methods[] = { GRASS, GRASS | 8, GRASS | 4, GRASS | 8, CAVE, SURF | 8 };
+	const Encounter wild[] = { { 0, 2, 2, 3 }, { 1, 4, 2, 3 }, { 1, 3, 2, 3 }, { 0, 1, 2, 3 }, { 0, 2, 2, 3 }, { 0, 7, 2, 3 } };
+	m->ne = 6;
+	m->methods = methods;
+	m->wild = wild;
+	REQUIRE(pool_weight(m, GRASS, ORDINARY_ROWS) == 5 && pool_weight(m, GRASS, HORDE_ROWS) == 5);
+	REQUIRE(pick_row(m, GRASS, HORDE_ROWS, 3) == 1 && pick_row(m, GRASS, HORDE_ROWS, 4) == 3);
+	REQUIRE(pick_row(m, GRASS, ORDINARY_ROWS, 2) == 2 && pick_row(m, GRASS, ORDINARY_ROWS, 5) == -1);
+	for (int t = 0; t < 100; t++) {
+		set_ticket(t);
+		int row = wild_row(m, GRASS);
+		REQUIRE(t < 10 ? row == 1 || row == 3 : row == 0 || row == 2);
+	}
+	m->horde_rate = 0;
+	set_ticket(0);
+	REQUIRE(in_pool(m, wild_row(m, GRASS), GRASS, ORDINARY_ROWS));
+	methods[0] = methods[2] = CAVE;
+	REQUIRE(in_pool(m, wild_row(m, GRASS), GRASS, HORDE_ROWS));
+	methods[0] = GRASS;
+	m->horde_rate = 100;
+	set_ticket(99);
+	REQUIRE(in_pool(m, wild_row(m, GRASS), GRASS, HORDE_ROWS));
+	REQUIRE(wild_row(m, SURF) == 5 && wild_row(m, FISH) == -1);
+	int x = game.x, y = game.y;
+	game.x = 11;
+	game.y = 9;
+	grace_steps = 3;
+	locate();
+	REQUIRE(!grace_steps && pacing.method == -1);
+	after_battle_pace();
+	REQUIRE(!grace_steps && pacing.post && pacing.method == GRASS);
+	uint32_t prior_roll = rng;
+	check_wild(false);
+	check_wild(false);
+	REQUIRE(rng == prior_roll && pacing.steps == 2);
+	set_ticket(99);
+	check_wild(false);
+	REQUIRE(pacing.steps == 3 && mode != BATTLE);
+	// Repel still rejects the only eligible levels without starting a battle.
+	set_ticket(0);
+	check_wild(true);
+	REQUIRE(pacing.steps == 4 && mode != BATTLE);
+	m->ne = 0;
+	check_wild(false);
+	REQUIRE(pacing.method == -1 && !pacing.steps);
+	game.x = x;
+	game.y = y;
+	*m = saved_map;
+	reset_pace();
+	grace_steps = old_grace;
+	travel = old_travel;
+	walk.slow_water = slow;
 	rng = seed;
 }
 static void check_fishing(void) {
@@ -113,12 +224,12 @@ static void check_fishing(void) {
 	REQUIRE(mode == MESSAGE && !fishing.chain && strstr(note, "Too soon"));
 	// Seed just the bite roll to keep the test independent of the RTC.
 	REQUIRE(cast_line());
-	fishing_ticket(99);
+	set_ticket(99);
 	motion_clock += (uint64_t)(CAST_TICKS + fishing.wait) * SYSCLOCK_ARM11;
 	reel(0);
 	REQUIRE(mode == MESSAGE && strstr(note, "nibble") && !fishing.chain);
 	REQUIRE(cast_line());
-	fishing_ticket(0);
+	set_ticket(0);
 	motion_clock += (uint64_t)(CAST_TICKS + fishing.wait) * SYSCLOCK_ARM11;
 	reel(0);
 	REQUIRE(mode == FISHING && fishing.bite && field_clip(&pose, true, false) == FISH_BITE);
@@ -180,7 +291,7 @@ static void check_field(void) {
 	for (int i = 1; i <= 2; ++i) {
 		REQUIRE(cast_line() && mode == FISHING);
 		motion_clock += (uint64_t)(CAST_TICKS + fishing.wait) * SYSCLOCK_ARM11;
-		fishing_ticket(0);
+		set_ticket(0);
 		reel(0);
 		REQUIRE(fishing.bite && fishing.chain == i - 1);
 		motion_clock += (uint64_t)(fishing.window - 1) * SYSCLOCK_ARM11;
@@ -849,6 +960,7 @@ static void verify_field(void) {
 	train(&p, species + 1);
 	train(&p, species + 1);
 	REQUIRE(p.training.ev[1] == 252);
+	check_encounter_pacing();
 	check_fishing();
 	check_field();
 	check_catches();

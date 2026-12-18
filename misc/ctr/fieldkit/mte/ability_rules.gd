@@ -53,6 +53,8 @@ const PRESETS := {
 	"Rain Caller":"on enter 100 every all\ndo weather rain",
 	"Rain Recovery":"on end 100 every all\nif weather rain\ndo heal self 6",
 	"Grass Power":"on outgoing 100 every all\nif terrain grassy\nif move grass\ndo boost 50",
+	"Illuminate / Arena Trap / No Guard":"on encounter 100 every all\ndo rate 200",
+	"Stench / White Smoke / Quick Feet":"on encounter 100 every all\ndo rate 50",
 	"Quiet Steps":"on encounter 100 every all\ndo rate 50",
 	"Suction Cups / Sticky Hold":"on fishing 100 every all\ndo rate 200"
 }

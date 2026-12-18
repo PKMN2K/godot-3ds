@@ -63,7 +63,8 @@ enum { UNHELD,
 	LUM,
 	BAND,
 	GLASSES,
-	SASH };
+	SASH,
+	CLEANSE_TAG };
 enum { REGULAR,
 	SWIFT,
 	HIGH_CRIT,
@@ -76,6 +77,28 @@ enum { REGULAR,
 	SUN,
 	SAND,
 	HAIL };
+// See ZoneData.encounter_word. Old 0..100 map words retain fixed odds.
+enum { CURVE_COUNT = 5 };
+static bool read_pacing(Map *m, uint32_t code) {
+	if (code <= 100) {
+		m->adaptive = false;
+		m->chance = code;
+		return true;
+	}
+	if (!(code & 128) || (code & 127) > 100 || code >> 17) {
+		return false;
+	}
+	for (int i = 0; i < 3; ++i) {
+		int value = (code >> (8 + 3 * i)) & 7;
+		if (value >= CURVE_COUNT) {
+			return false;
+		}
+		m->curves[i] = value;
+	}
+	m->horde_rate = code & 127;
+	m->adaptive = true;
+	return true;
+}
 static int habitat(const Map *map, int index) {
 	int code = map->methods ? map->methods[index] : 0;
 	return (code & 3) + (code >> 16);
@@ -102,7 +125,7 @@ static bool item_valid(const Item *item) {
 		case CAPSULE:
 			return param >= 0 && param <= HEAL_BALL;
 		case HOLD:
-			return param >= 0 && param <= SASH;
+			return param >= 0 && param <= CLEANSE_TAG;
 		case CURE:
 			return param >= 0 && param <= 5;
 	}

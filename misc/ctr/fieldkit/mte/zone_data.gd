@@ -8,10 +8,20 @@ const LIGHT := ["Daylight","Sunset","Moonlight","Cavern","Warm interior"]
 const CAMERA := ["Standard","Close","High","Overhead"]
 const BATTLE := ["Meadow","Beach","Cavern","Indoor","Snowfield"]
 const ACTION := ["None","Show message","Heal party","Heal and show message"]
+# Wire order matches curves[] in standalone/encounters.h.
+const CURVES := [
+	"Grass  ·  +3 every step, max 13%, 2 safe steps",
+	"Deep grass  ·  +3 every step, max 13%, 1 safe step",
+	"Cave  ·  +2 every 18 steps, max 7%, 8 safe steps",
+	"Trail  ·  +2 every 10 steps, max 11%, 4 safe steps",
+	"Surf  ·  +1 every 12 steps, max 7%, 3 safe steps"
+]
 const DEFAULT := {"group":"","indoor":false,"light":0,"camera":0,"battle":0,"cycle":true,"surf":true,
 	"run":true,"fly":false,"landing":false,"escape":false,"return_map":"","x":50,"y":50,
-	"entry":0,"exit":0,"entry_text":"","exit_text":"","rate":20}
-const LIMITS := {"x":100,"y":100,"entry":3,"exit":3,"rate":100,"light":4,"camera":3,"battle":4}
+	"entry":0,"exit":0,"entry_text":"","exit_text":"","rate":20,
+	"adaptive":false,"grass_curve":0,"cave_curve":2,"surf_curve":4,"horde_rate":10}
+const LIMITS := {"x":100,"y":100,"entry":3,"exit":3,"rate":100,"horde_rate":100,
+	"grass_curve":4,"cave_curve":4,"surf_curve":4,"light":4,"camera":3,"battle":4}
 const FLAGS := ["indoor","cycle","surf","run","fly","landing","escape"]
 
 static func properties(row: Dictionary, index: int) -> Dictionary:
@@ -31,7 +41,7 @@ static func validate(value, maps: Dictionary) -> String:
 		if key in LIMITS:
 			if not Rules.whole(v,0,LIMITS[key]):
 				return "Check "+key+" in Map Properties."
-		elif key in FLAGS:
+		elif key in FLAGS or key=="adaptive":
 			if not v is bool:
 				return "Invalid permission "+key
 		elif not v is String or v.length()>(240 if key.ends_with("_text") else 63):
@@ -43,13 +53,19 @@ static func validate(value, maps: Dictionary) -> String:
 			return "Enter a message for the "+key+" event."
 	return ""
 
+# The fixed-rate encoding remains 0..100. Adaptive maps set bit 7, use
+# the low seven bits for mixed land hordes and three bits per curve.
+static func encounter_word(p: Dictionary) -> int:
+	if not p.adaptive: return int(p.rate)
+	return 128 | int(p.horde_rate) | (int(p.grass_curve)<<8) | (int(p.cave_curve)<<11) | (int(p.surf_curve)<<14)
+
 static func write(out: StreamPeerBuffer, row: Dictionary, maps: Array, index: int, home: int, put_text: Callable) -> void:
 	var p := properties(row,index)
 	var flags := 0
 	for i in FLAGS.size():
 		if p[FLAGS[i]]:
 			flags |= 1<<i
-	for n in [flags,p.light,p.camera,p.battle,p.x,p.y,p.rate,p.entry,p.exit,maps.find(p.return_map) if p.return_map else home]:
+	for n in [flags,p.light,p.camera,p.battle,p.x,p.y,encounter_word(p),p.entry,p.exit,maps.find(p.return_map) if p.return_map else home]:
 		out.put_u32(int(n))
 	for key in ["group","entry_text","exit_text"]:
 		put_text.call(p[key])
@@ -62,7 +78,7 @@ static func create(maps: Dictionary, title: String, width: int, height: int, gro
 		n += 1
 	var id := "zone_"+str(n)
 	var row := Brush.make_map(title.strip_edges(),width,height,0,[])
-	row.world = {"group":group,"indoor":indoor,"cycle":not indoor,"surf":not indoor,"light":4 if indoor else 0,"battle":3 if indoor else 0}
+	row.world = {"adaptive":true,"group":group,"indoor":indoor,"cycle":not indoor,"surf":not indoor,"light":4 if indoor else 0,"battle":3 if indoor else 0}
 	if indoor:
 		row.paint = {"ground":[]}
 		for y in height:

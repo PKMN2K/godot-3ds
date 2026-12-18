@@ -70,6 +70,30 @@ The saved cell determines whether the player is on water. Field save version 1 c
 
 The runtime does not execute retail map scripts, replicate every horde camera condition or reproduce every battle animation. Encounter, battle and capture calculations are independent implementations.
 
+### Wild encounter pacing
+
+The standalone runtime measures distance in completed eligible tile entries. New maps start with step-based encounters. Each habitat has a selectable curve in [Map Properties](../fieldkit/mte/README.md#tune-wild-encounters-in-standalone). Old maps keep their fixed percentage and three protected steps. Neither the counter nor the current habitat is part of a save.
+
+| Omega Ruby USA Rev 2 reference | Measured behavior |
+| --- | --- |
+| DllField.cro 0x7dfe8, 0xf308c | Attributes and zone header indices select the gain, period, cap and protected step count. Five distinct curves cover the observed land and Surf entries. |
+| .code 0x302770, 0x302834, 0x30298c and 0x3e4778 | A fresh surface starts at 1. Progress on step n is n minus 1. After battle, suppress steps through the grace count, then use n minus that count. Add one gain per full period and clamp to the cap. |
+| DllField.cro 0x9a86c and 0x7dcb4–0x7ddc8 | Lead abilities 35, 71 and 99 double the base. Abilities 1, 73 and 95 halve it. Held item 224 or 320 takes two thirds of the unmodified base. The command multiplier then truncates to an integer. Bike commands 1 and 2 use 80%, Surf commands 4, 13, 14 and 15 use 30% or 20% according to the movement query at 0x7c030. |
+| DllField.cro 0x8b4a0–0x8b4f4 and archive a/0/1/3 | All 74 horde-enabled zone records have a horde rate of 10. A separate flag can add 10. The branch selects the horde pool on rolls strictly below the threshold. |
+| DllField.cro 0x7dba4, 0x9aa88 and 0xf37f0 | Land weights are nine 10s, then 5, 4, 1. Water uses 50, 30, 15, 4, 1. Each rod and the horde table use 60, 35, 5. |
+
+From the repository root, run the measurement with Python and Unicorn 2. The zone archive is optional. All inputs are local, read-only and digest checked. The probe executes the ARM branches with controlled tile, movement, lead, held item and random inputs.
+
+~~~sh
+python3 misc/ctr/standalone/tests/encounter_reference.py /path/to/decompressed.code /path/to/DllField.cro /path/to/a/0/1/3
+~~~
+
+Standalone maps use their painted habitat boundaries and map transitions in place of retail tile flags. The curve labels and default assignments are editor choices. Light Surf input selects the reduced command multiplier. Map authors control the horde rate directly, including any desired bonus. The runtime uses its existing generator and does not model every retail story, weather or external power modifier. DexNav, door and trainer triggers keep priority. Fishing bypasses the step counter.
+
+The map word at the fixed-rate position keeps 0 through 100 for older maps. With bit 7 set, bits 0–6 encode the horde share and bits 8–10, 11–13 and 14–16 select grass, cave and Surf curves respectively. Reject invalid rates, unknown curve indices and reserved high bits. The current runtime reads both encodings. Use the updated runtime to build projects with the new settings.
+
+Pass `--pacing` after both output paths to the production field test for Fernbank Trail. Go left into grass, north to Echo Cavern, or south to Surf. Dewling’s Ripple doubles encounter rates. Mosskit’s Canopy halves them. The Trail charm uses the held-item rule. To exercise the horde boundary, set the trail’s horde chance to 100 in a copy and compare with zero.
+
 ### Fishing
 
 The standalone build uses a separate weighted table per rod. Legacy `fish` rows select the Old Rod. The other keys are `good_rod` and `super_rod`. Bits 16–17 of the encounter word select the rod (0, 1 or 2) when the low two bits are 3. Bits 2–3 still encode formation and bits 4–15 encode the optional guest. Fishing remains a single habitat for battle and capture effects.
