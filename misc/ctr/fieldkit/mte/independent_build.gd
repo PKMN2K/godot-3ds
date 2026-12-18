@@ -6,6 +6,9 @@ const Project = preload("independent.gd")
 const Store = preload("project_store.gd")
 const Art = preload("independent_art.gd")
 const Tiles = preload("res://addons/map_painter/tiles.gd")
+const Records = preload("res://addons/field_guide/records.gd")
+const CONDITIONS := ["","sleep","paralysis","freeze","burn","poison"]
+const STAGES := ["","atk","def","spa","spd","spe"]
 const KINDS := ["talk","heal","pickup","warp","trainer","shop","storage"]
 const LIMIT := 12 * 1024 * 1024
 const RSF := """BasicInfo:
@@ -33,6 +36,7 @@ var art := Art.new()
 var buffer := StreamPeerBuffer.new()
 var asset_ids := {}
 var icon: Image
+var world_triangles := 0
 
 func _fail(message: String) -> bool:
 	error = message
@@ -85,12 +89,10 @@ func _smdh(title: String, publisher: String) -> PackedByteArray:
 				bytes.encode_u16(offset+2*pixel,rgb565(Color("173940").blend(img.get_pixel(x,y))))
 	return bytes
 
-func _sprite(entry: Dictionary, ground: bool, cover: bool) -> bool:
+func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool) -> bool:
 	var tex: Image = entry.tex
-	var mesh := entry.has("faces") and not ground
-	if ground:
-		tex = Art.thumbnail(entry,true,32)
-	elif not mesh:
+	var mesh := entry.has("faces")
+	if not mesh:
 		tex = tex.duplicate() as Image
 		if cover:
 			tex.resize(400,240,Image.INTERPOLATE_LANCZOS)
@@ -101,11 +103,15 @@ func _sprite(entry: Dictionary, ground: bool, cover: bool) -> bool:
 	var height := tex.get_height()
 	var total := width*height
 	var count: int = entry.faces.size()/16 if mesh else 0
+	world_triangles += count
+	if world_triangles > 100000:
+		return _fail("Reduce the combined asset library to 100,000 triangles for the 3DS.")
 	if buffer.get_size()+total*2+count*32+16 > LIMIT:
 		return _fail("Native art budget exceeded. Reduce the number of distinct models or texture pages.")
 	_word(width)
 	_word(height)
 	_word(count)
+	_word(int(custom))
 	var pixels := PackedByteArray()
 	pixels.resize((total*2+3)&~3)
 	for y in height:
@@ -116,12 +122,18 @@ func _sprite(entry: Dictionary, ground: bool, cover: bool) -> bool:
 	if mesh:
 		var size: Vector3 = entry.size
 		var scale := 1024.0 / maxf(0.00001,maxf(size.x,maxf(size.y,size.z)))
+		if ground:
+			if minf(size.x,size.z) <= 0.00001 or size.y > 2.0*maxf(size.x,size.z):
+				return _fail("Ground needs an XZ footprint and a height of two tiles or less.")
+			scale = 1024.0/maxf(size.x,size.z)
+		var sx := 1024.0/size.x if ground else scale
+		var sz := 1024.0/size.z if ground else scale
 		var p: PackedFloat32Array = entry.faces
 		for i in range(0,p.size(),16):
 			for j in [i,i+5,i+10]:
-				buffer.put_16(roundi((p[j]-size.x*0.5)*scale))
+				buffer.put_16(roundi((p[j]-size.x*0.5)*sx))
 				buffer.put_16(roundi(p[j+1]*scale))
-				buffer.put_16(roundi((p[j+2]-size.z*0.5)*scale))
+				buffer.put_16(roundi((p[j+2]-size.z*0.5)*sz))
 				buffer.put_u16(clampi(int(p[j+3]*width),0,width-1))
 				buffer.put_u16(clampi(int(p[j+4]*height),0,height-1))
 			buffer.put_u16(roundi(p[i+15]*256))
@@ -154,7 +166,7 @@ func _art(data: Dictionary,species: Dictionary) -> bool:
 				return _fail(slot+": "+art.error)
 		else:
 			entry = {"tex":Tiles._build(slot.right(1),0).get_image()}
-		if not _sprite(entry,slot.begins_with("tile:") and slot.right(1) in "gpscwb",slot=="cover"):
+		if not _sprite(entry,slot.begins_with("tile:") and slot.right(1) in "gpscwb",slot=="cover",data.assets.has(slot)):
 			return false
 	return true
 
@@ -231,9 +243,26 @@ func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: 
 			_word(value)
 	return true
 
+func _moves(moves: Dictionary) -> void:
+	# Half units keep the chart exact, including dual-type immunities.
+	for attack in Records.TYPES:
+		_text(attack.capitalize())
+		for defense in Records.TYPES:
+			buffer.put_u8(roundi(Records.CHART[attack].get(defense,1.0)*2))
+		buffer.put_u16(0)
+	_word(moves.size())
+	for move in moves.values():
+		_text(move.name)
+		for value in [move.power,move.accuracy,move.pp,["physical","special","status"].find(move.category),
+				Records.TYPES.find(move.type),move.get("priority",0),CONDITIONS.find(move.get("status","")),
+				move.get("chance",100),STAGES.find(move.get("stage","")),move.get("change",0),int(move.get("self",false)),
+				roundi(move.get("recoil",0.0)*4096.0),roundi(move.get("drain",0.0)*4096.0)]:
+			_word(value)
+
 func compile_world() -> bool:
 	error = ""
 	asset_ids.clear()
+	world_triangles = 0
 	buffer = StreamPeerBuffer.new()
 	art = Art.new()
 	var store := Store.new()
@@ -248,7 +277,7 @@ func compile_world() -> bool:
 	var trainers := Context.read_table("trainers")
 	if maps.size()>64 or species.size()>512 or moves.size()>1024 or items.size()>128 or trainers.size()>512:
 		return _fail("Native limits are 64 maps, 512 species, 1,024 moves, 128 items and 512 trainers.")
-	_word(0x3245544d)
+	_word(0x3345544d)
 	_word(data.uid.hex_to_int())
 	_word(Context.project_id.sha256_text().left(8).hex_to_int())
 	_text(cfg.title)
@@ -259,11 +288,7 @@ func compile_world() -> bool:
 	var starter := species.keys().find(cfg.starters[0])
 	for value in [asset_ids.get("hero",0),asset_ids.get("cover",0),cfg.funds,starter,maps.keys().find(cfg.home)]:
 		_word(value)
-	_word(moves.size())
-	for move in moves.values():
-		_text(move.name)
-		for value in [move.power,move.accuracy,move.pp,int(move.category=="special")]:
-			_word(value)
+	_moves(moves)
 	_word(species.size())
 	for id in species:
 		var s: Dictionary = species[id]
@@ -272,7 +297,9 @@ func compile_world() -> bool:
 		_text(s.name)
 		_text(" / ".join(s.types))
 		_text(s.ability)
-		for value in [asset_ids.get("species:"+id,0),s.base.hp,s.base.atk,s.base.def,s.base.spa,s.base.spd,s.base.spe,s.catch_rate,s.learn.size()]:
+		for value in [asset_ids.get("species:"+id,0),s.base.hp,s.base.atk,s.base.def,s.base.spa,s.base.spd,s.base.spe,s.catch_rate,
+				Records.TYPES.find(s.types[0]),Records.TYPES.find(s.types[1]) if s.types.size()>1 else -1,
+				s["yield"],s.learn.size()]:
 			_word(value)
 		for move in s.learn:
 			_word(move[0])

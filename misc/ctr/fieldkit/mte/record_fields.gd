@@ -37,11 +37,11 @@ func _text(caption: String, key: String) -> void:
 	)
 	_add(caption,input)
 
-func _number(target, key, low: int, high: int) -> SpinBox:
+func _number(target, key, low: int, high: int, fallback := 0) -> SpinBox:
 	var input := SpinBox.new()
 	input.min_value = low
 	input.max_value = high
-	input.value = target[key]
+	input.value = target.get(key,fallback) if target is Dictionary else target[key]
 	input.update_on_text_changed = true
 	input.value_changed.connect(func(value):
 		target[key] = int(value)
@@ -152,6 +152,15 @@ func _draw_fields() -> void:
 			_add("Power",_number(row,"power",0,999))
 			_add("Accuracy",_number(row,"accuracy",1,100))
 			_add("PP",_number(row,"pp",1,100))
+			_add("Priority",_number(row,"priority",-7,7))
+			var effects := {"":"None","sleep":"Sleep","paralysis":"Paralysis","freeze":"Freeze","burn":"Burn","poison":"Poison"}
+			_add("Condition",_pick(effects,row.get("status",""),func(value):
+				if value == "":
+					row.erase("status")
+				else:
+					row.status = value
+			))
+			_add("Effect chance (%)",_number(row,"chance",1,100,100))
 		"trainers":
 			_add("Reward",_number(row,"reward",0,999999))
 			_text("Before battle","before")

@@ -6,7 +6,9 @@ MTE-OR offers standalone games and edits to an existing Omega Ruby Rev 2 game. S
 
 Extract the editor into a fresh folder and run **Open-MTE-OR.cmd**. Choose **New standalone** for a blank map and editable records. Use **Game, assets & CIA** to choose your title and assign artwork. Use **Database** for species, moves, trainers and items. In **Maps & events**, paint the map and place NPCs and exits. Save your changes, then use **Game, assets & CIA → Build .cia…**. Install the test build in Azahar and show both screens.
 
-To edit a sample, use **Restore checkpoint** with its .mtepack file. A restored project keeps its title ID. Choose **Change installation ID…** if you want a separate installation. The [Studio guide](fieldkit/mte/README.md#build-a-standalone-game) covers asset formats, controls and limits. The native runtime supports basic battles and static meshes. It is an early game engine with its own rules.
+To edit a sample, use **Restore checkpoint** with its .mtepack file. A restored project keeps its title ID. Choose **Change installation ID…** if you want a separate installation. The [Studio guide](fieldkit/mte/README.md#build-a-standalone-game) covers asset formats, controls and limits. The upper screen renders maps and battles in 3D. Assign models for solid characters and terrain. PNG and JPEG artwork stays flat. The lower screen shows the map, portraits and touch controls.
+
+Hold L or R to rotate the view or drag across the map. Press Select or tap the portrait to cycle camera angles. Press L and R together to reset north. Short taps on L and R open the party and bag. Hold B while moving to run. In battle choose Fight, Bag, Party or Run. Use B to return from move selection. Back up your save before updating an installation.
 
 ## Nintendo 3DS cartridge projects
 
@@ -86,7 +88,7 @@ Designs can span up to 8 × 8 regions. An object must fit inside one region. Who
 
 ## Build from source
 
-From misc/ctr, install Arm GNU Embedded with newlib and C++ headers for the standalone game. Use Python 3.10+ and a full JDK 17 or 21 with java on PATH. Supply the original Porymap3D-0.5-Windows-x64.zip and Godot-CTR-0.3-Windows-x64.zip packages. The script checks the SHA-256 values pinned in build.py. It patches the bundled Java sources, compiles the companion for Java 17 and retains the original sources, licenses and notices. No game files are required for packaging.
+From misc/ctr, install Arm GNU Embedded with newlib and C++ headers, a host C++14 compiler, Make, Git, curl, sha256sum and tar for the standalone game. Use Python 3.10+ and a full JDK 17 or 21 with java on PATH. Supply the original Porymap3D-0.5-Windows-x64.zip and Godot-CTR-0.3-Windows-x64.zip packages. The script checks the SHA-256 values pinned in build.py. It patches the bundled Java sources, compiles the companion for Java 17 and retains the original sources, licenses and notices. No game files are required for packaging.
 
 ```sh
 make -j2 -C standalone

@@ -277,6 +277,7 @@ def package(pory, godot, output, jar, runtime):
                     continue
                 out.write(f, "MTE-OR/" + prefix + "/" + rel.as_posix())
         out.writestr("MTE-OR/Open-MTE-OR.cmd", '@echo off\r\ncall "%~dp0fieldkit\\Open-MTE-OR.cmd"\r\n')
+        out.write(ROOT.parent / "standalone" / "citro3d.txt", "MTE-OR/notices/citro3d.txt")
         out.writestr("MTE-OR/START-HERE.md", (ROOT / "README.md").read_bytes())
 
 

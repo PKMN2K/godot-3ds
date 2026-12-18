@@ -1,0 +1,910 @@
+/**************************************************************************/
+/*  scene.h                                                               */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#ifndef SCENE_H
+#define SCENE_H
+#include <citro3d.h>
+
+// The stock dual-screen startup reserves 4 MiB of GPU-visible linear memory.
+// Request a larger share for this application only, before the SDK splits it.
+extern u32 __ctru_linear_heap_size;
+extern void __real___system_allocateHeaps(void);
+void __wrap___system_allocateHeaps(void) {
+	__ctru_linear_heap_size = 28 << 20;
+	__real___system_allocateHeaps();
+}
+
+extern u32 _binary_build_field_shbin_start[], _binary_build_field_shbin_end[];
+typedef struct {
+	float x, y, z;
+} Point;
+typedef struct {
+	Point p;
+	float u, v;
+	uint32_t rgba;
+} WorldVertex;
+typedef struct {
+	int start, n;
+	C3D_Tex *tex;
+} Mesh;
+
+static C3D_RenderTarget *screen;
+static shaderProgram_s shader;
+static int locModel, locCamera, locTint;
+static WorldVertex *stream;
+static int cursor3d, staticEnd, vertexLimit;
+static C3D_Tex paper, overlay, texture[256];
+static Mesh meshes[256];
+static bool showHud;
+static Pixel hud[400 * 240];
+static float camX, camY, camZ, camRight, camSin, camCos, camElev, camDist;
+#define CAPACITY 390000
+#define TAU 6.28318530718f
+static inline Point pt(float x, float y, float z) {
+	return (Point){ x, y, z };
+}
+static inline uint32_t ink(uint32_t rgb) {
+	return 0xff000000u | ((rgb & 255) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 255);
+}
+static inline uint32_t light(uint32_t rgb, float f) {
+	int r = (int)((rgb >> 16 & 255) * f), g = (int)((rgb >> 8 & 255) * f), b = (int)((rgb & 255) * f);
+	return 0xff000000u | (uint32_t)(min2(255, b) << 16) | (min2(255, g) << 8) | min2(255, r);
+}
+static inline void vertex(Point p, float u, float v, uint32_t color) {
+	stream[cursor3d++] = (WorldVertex){ p, u, v, color };
+}
+static inline void tri(Point p, Point q, Point r, uint32_t color) {
+	if (cursor3d + 3 > vertexLimit) {
+		return;
+	}
+	vertex(p, 0, 0, color);
+	vertex(q, 0, 0, color);
+	vertex(r, 0, 0, color);
+}
+static inline void quad(Point p, Point q, Point r, Point s, uint32_t color) {
+	tri(p, q, r, color);
+	tri(p, r, s, color);
+}
+static void textured(Point p, Point q, Point r, Point s, float u, float v, uint32_t color) {
+	if (cursor3d + 6 > vertexLimit) {
+		return;
+	}
+	vertex(p, 0, 0, color);
+	vertex(q, u, 0, color);
+	vertex(r, u, v, color);
+	vertex(p, 0, 0, color);
+	vertex(r, u, v, color);
+	vertex(s, 0, v, color);
+}
+
+// PICA texture memory uses 8x8 Morton-ordered tiles.
+static unsigned tileOffset(unsigned x, unsigned y, unsigned w) {
+	return ((y & ~7u) * w) + ((x & ~7u) << 3) + (x & 1) + 2 * (y & 1) + 2 * (x & 2) + 4 * (y & 2) + 4 * (x & 4) + 8 * (y & 4);
+}
+static inline u16 rgba5551(Pixel c) {
+	return c ? ((c & 0xffc0) | ((c & 31) << 1) | 1) : 0;
+}
+static int textureInit(C3D_Tex *tex, int w, int h, int smooth) {
+	if (!C3D_TexInit(tex, w, h, GPU_RGBA5551)) {
+		return 0;
+	}
+	C3D_TexSetFilter(tex, smooth ? GPU_LINEAR : GPU_NEAREST, GPU_LINEAR);
+	C3D_TexSetWrap(tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+	return 1;
+}
+static C3D_Tex *sheet(int id) {
+	if (!id) {
+		return &paper;
+	}
+	C3D_Tex *tex = texture + id;
+	if (tex->data) {
+		return tex;
+	}
+	const Art *a = art + id;
+	int w = 8, h = 8;
+	while (w < a->w) {
+		w *= 2;
+	}
+	while (h < a->h) {
+		h *= 2;
+	}
+	if (!textureInit(tex, w, h, 1)) {
+		return NULL;
+	}
+	u16 *data = tex->data;
+	for (int j = 0; j < h; j++) {
+		for (int i = 0; i < w; i++) {
+			Pixel c = a->pixels[(j * a->h / h) * a->w + (i * a->w / w)];
+			data[tileOffset(i, h - 1 - j, w)] = rgba5551(c);
+		}
+	}
+	C3D_TexFlush(tex);
+	return tex;
+}
+static int prepare_meshes(void);
+static int graphics_init(void) {
+	if (!C3D_Init(0x80000)) {
+		return 0;
+	}
+	screen = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24);
+	if (!screen) {
+		return 0;
+	}
+	DVLB_s *program = DVLB_ParseFile(_binary_build_field_shbin_start, (uintptr_t)_binary_build_field_shbin_end - (uintptr_t)_binary_build_field_shbin_start);
+	if (!program || !program->numDVLE) {
+		return 0;
+	}
+	shaderProgramInit(&shader);
+	if (R_FAILED(shaderProgramSetVsh(&shader, &program->DVLE[0]))) {
+		return 0;
+	}
+	C3D_BindProgram(&shader);
+	locModel = shaderInstanceGetUniformLocation(shader.vertexShader, "model");
+	locCamera = shaderInstanceGetUniformLocation(shader.vertexShader, "camera");
+	locTint = shaderInstanceGetUniformLocation(shader.vertexShader, "tint");
+	if (locModel < 0 || locCamera < 0 || locTint < 0) {
+		return 0;
+	}
+	stream = linearAlloc(CAPACITY * sizeof(WorldVertex));
+	if (!stream || !textureInit(&paper, 8, 8, 0) || !textureInit(&overlay, 512, 256, 0)) {
+		return 0;
+	}
+	memset(paper.data, 255, 8 * 8 * 2);
+	memset(overlay.data, 0, 512 * 256 * 2);
+	C3D_TexFlush(&paper);
+	C3D_AttrInfo *attr = C3D_GetAttrInfo();
+	AttrInfo_Init(attr);
+	AttrInfo_AddLoader(attr, 0, GPU_FLOAT, 3);
+	AttrInfo_AddLoader(attr, 1, GPU_FLOAT, 2);
+	AttrInfo_AddLoader(attr, 2, GPU_UNSIGNED_BYTE, 4);
+	C3D_BufInfo *buf = C3D_GetBufInfo();
+	BufInfo_Init(buf);
+	if (BufInfo_Add(buf, stream, sizeof(WorldVertex), 3, 0x210) < 0) {
+		return 0;
+	}
+	C3D_TexEnv *env = C3D_GetTexEnv(0);
+	C3D_TexEnvInit(env);
+	C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
+	C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
+	C3D_CullFace(GPU_CULL_NONE);
+	C3D_AlphaTest(true, GPU_GREATER, 10);
+	return prepare_meshes();
+}
+static inline void uniform(int id, float x, float y, float z, float w) {
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, id, x, y, z, w);
+}
+static void transform(float x, float y, float z, float angle, float size) {
+	float c = size * cosf(angle), s = size * sinf(angle);
+	uniform(locModel, c, 0, s, x);
+	uniform(locModel + 1, 0, size, 0, y);
+	uniform(locModel + 2, -s, 0, c, z);
+}
+static void pose(float x, float y, float z, float yaw, float pitch, float distance, float lens) {
+	camX = x;
+	camY = y;
+	camZ = z;
+	float s = sinf(yaw), c = cosf(yaw), e = sinf(pitch), h = cosf(pitch);
+	camRight = c;
+	camSin = s;
+	camElev = e;
+	camCos = h;
+	camDist = distance;
+	float a = lens, b = -lens * 0.6f;
+	float dx = -s * h, dy = -e, dz = -c * h, dw = distance - dx * x - dy * y - dz * z;
+	const float close = 0.23f, far = 65.0f, depth = close / (far - close);
+	uniform(locCamera, -s * e * a, h * a, -c * e * a, (s * e * x - h * y + c * e * z) * a);
+	uniform(locCamera + 1, c * b, 0, -s * b, (s * z - c * x) * b);
+	uniform(locCamera + 2, depth * dx, depth * dy, depth * dz, depth * (dw - far));
+	uniform(locCamera + 3, dx, dy, dz, dw);
+}
+static void flatCamera(void) {
+	uniform(locCamera, 0, -1, 0, 0);
+	uniform(locCamera + 1, -1, 0, 0, 0);
+	uniform(locCamera + 2, 0, 0, 0, -0.5f);
+	uniform(locCamera + 3, 0, 0, 0, 1);
+	transform(0, 0, 0, 0, 1);
+}
+static void draw(int start, int n, C3D_Tex *tex) {
+	if (n <= 0) {
+		return;
+	}
+	C3D_TexBind(0, tex);
+	C3D_DrawArrays(GPU_TRIANGLES, start, n);
+}
+static void sendBatch(int first, C3D_Tex *tex) {
+	draw(first, cursor3d - first, tex);
+}
+static void begin_scene(void) {
+	C3D_FrameBegin(0);
+	C3D_RenderTargetClear(screen, C3D_CLEAR_ALL, 0x9adceaff, 0);
+	C3D_FrameDrawOn(screen);
+	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+	uniform(locTint, 1, 1, 1, 1);
+	transform(0, 0, 0, 0, 1);
+	cursor3d = staticEnd;
+	vertexLimit = CAPACITY - 6;
+	showHud = true;
+	memset(hud, 0, sizeof hud);
+	top = hud;
+}
+static void end_scene(Pixel *lcd) {
+	if (showHud) {
+		vertexLimit = CAPACITY;
+		u16 *dst = overlay.data;
+		for (int x = 0; x < 400; x++) {
+			for (int y = 0; y < 240; y++) {
+				dst[tileOffset(x, 255 - y, 512)] = rgba5551(hud[lcd_index(x, y)]);
+			}
+		}
+		C3D_TexFlush(&overlay);
+		flatCamera();
+		uniform(locTint, 1, 1, 1, 1);
+		C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+		int start = cursor3d;
+		textured(pt(-1, -1, 0), pt(1, -1, 0), pt(1, 1, 0), pt(-1, 1, 0), 400.f / 512, 240.f / 256, 0xffffffff);
+		sendBatch(start, &overlay);
+	}
+	GSPGPU_FlushDataCache(stream + staticEnd, (cursor3d - staticEnd) * sizeof(WorldVertex));
+	C3D_FrameEnd(GX_CMDLIST_FLUSH);
+	C3D_SyncDisplayTransfer(screen->frameBuf.colorBuf, GX_BUFFER_DIM(240, 400), (u32 *)lcd, GX_BUFFER_DIM(240, 400), GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB565));
+	top = lcd;
+}
+
+// Native meshes share one vertex stream. A reusable object changes only its
+// transform and color, even when the player walks all the way around it.
+static int prepare_meshes(void) {
+	for (int id = 1; id <= art_count; id++) {
+		const Art *a = art + id;
+		if (id == cover) {
+			continue;
+		}
+		Mesh *m = meshes + id;
+		m->tex = sheet(id);
+		if (!m->tex || cursor3d + 3 * a->count > 300000) {
+			return 0;
+		}
+		m->start = cursor3d;
+		for (int k = 0; k < a->count; k++) {
+			const Face *f = a->faces + k;
+			float bright = f->light / 256.f;
+			uint32_t color = light(0xffffff, bright);
+			for (int i = 0; i < 3; i++) {
+				const Vertex *v = f->vertices + i;
+				vertex(pt(v->x / 1024.f, v->y / 1024.f, v->z / 1024.f), (v->u + .5f) / a->w, (v->v + .5f) / a->h, color);
+			}
+		}
+		m->n = cursor3d - m->start;
+	}
+	staticEnd = cursor3d;
+	if (staticEnd) {
+		GSPGPU_FlushDataCache(stream, staticEnd * sizeof(WorldVertex));
+	}
+	return 1;
+}
+static inline float view_depth(float x, float y, float z) {
+	return camDist - (x - camX) * camSin * camCos - (y - camY) * camElev - (z - camZ) * camRight * camCos;
+}
+static inline int visible(float x, float z, float radius) {
+	float d = view_depth(x, 0, z);
+	if (d < .4f - radius || d > 23 + radius) {
+		return 0;
+	}
+	float h = (x - camX) * camRight - (z - camZ) * camSin;
+	float v = -((x - camX) * camSin + (z - camZ) * camRight) * camElev - camY * camCos;
+	return fabsf(h) < d * .86f + radius && v < d * .55f + radius && v > -d * .55f - radius * 1.7f;
+}
+static void place_mesh(int id, float x, float y, float z, float angle, float size) {
+	const Mesh *m = meshes + id;
+	if (m->n) {
+		transform(x, y, z, angle, size);
+		draw(m->start, m->n, m->tex);
+	} else {
+		// A deliberately assigned 2D portrait is an upright cutout in the scene.
+		float w = art[id].w, h = art[id].h, scale = size / fmaxf(w, h);
+		float r = w * scale * .5f;
+		h *= scale;
+		int start = cursor3d;
+		transform(x, y, z, atan2f(camSin, camRight), 1);
+		textured(pt(-r, h, 0), pt(r, h, 0), pt(r, 0, 0), pt(-r, 0, 0), 1, 1, 0xffffffff);
+		sendBatch(start, m->tex);
+	}
+}
+
+#define SIDES 12
+static const float circleX[13] = { 1, .8660254f, .5f, 0, -.5f, -.8660254f, -1, -.8660254f, -.5f, 0, .5f, .8660254f, 1 };
+static const float circleZ[13] = { 0, .5f, .8660254f, 1, .8660254f, .5f, 0, -.5f, -.8660254f, -1, -.8660254f, -.5f, 0 };
+
+static void box(float x, float y, float z, float w, float h, float d, uint32_t c) {
+	w *= .5f;
+	d *= .5f;
+	Point a = pt(x - w, y, z - d), b = pt(x + w, y, z - d), g = pt(x + w, y, z + d), l = pt(x - w, y, z + d);
+	Point A = pt(x - w, y + h, z - d), B = pt(x + w, y + h, z - d), G = pt(x + w, y + h, z + d), L = pt(x - w, y + h, z + d);
+	quad(a, b, B, A, light(c, .68f));
+	quad(b, g, G, B, light(c, .7f));
+	quad(g, l, L, G, light(c, .88f));
+	quad(l, a, A, L, light(c, .94f));
+	quad(A, B, G, L, ink(c));
+	quad(a, b, g, l, light(c, .55f));
+}
+static void disc(float x, float y, float z, float w, float d, uint32_t rgba) {
+	Point mid = pt(x, y, z), p = pt(x + w, y, z);
+	for (int i = 1; i <= SIDES; i++) {
+		Point q = pt(x + circleX[i] * w, y, z + circleZ[i] * d);
+		tri(mid, p, q, rgba);
+		p = q;
+	}
+}
+static void ring(float x, float y, float z, float w, float d, float x2, float y2, float z2, float w2, float d2, uint32_t color, float value, int stride) {
+	Point a = pt(x + w, y, z), b = pt(x2 + w2, y2, z2);
+	for (int i = stride; i <= SIDES; i += stride) {
+		Point q = pt(x + circleX[i] * w, y, z + circleZ[i] * d), r = pt(x2 + circleX[i] * w2, y2, z2 + circleZ[i] * d2);
+		float shade = value * (.92f + .038f * (circleZ[i] + circleZ[i - stride]) - .065f * (circleX[i] + circleX[i - stride]));
+		uint32_t col = light(color, shade);
+		if (w > 0) {
+			tri(a, q, r, col);
+		}
+		if (w2 > 0) {
+			tri(a, r, b, col);
+		}
+		a = q;
+		b = r;
+	}
+}
+static void taper(float x, float y, float z, float w, float d, float h, float topWidth, uint32_t c) {
+	ring(x, y, z, w, d, x, y + h, z, topWidth, w ? d * topWidth / w : 0, c, 1, 1);
+	if (topWidth > 0) {
+		disc(x, y + h, z, topWidth, d * topWidth / w, ink(c));
+	}
+}
+static void puff(float x, float y, float z, float w, float h, float d, uint32_t c, int stride) {
+	ring(x, y - h, z, 0, 0, x, y - h * .59f, z, w * .78f, d * .78f, c, .68f, stride);
+	ring(x, y - h * .59f, z, w * .78f, d * .78f, x, y, z, w, d, c, .94f, stride);
+	ring(x, y, z, w, d, x, y + h * .65f, z, w * .78f, d * .78f, c, 1.06f, stride);
+	ring(x, y + h * .65f, z, w * .78f, d * .78f, x, y + h, z, 0, 0, c, 1.13f, stride);
+}
+static void shadow(float x, float y, float z, float radius) {
+	disc(x + radius * .22f, y + .008f, z - radius * .14f, radius * 1.1f, radius * .77f, 0x33332016);
+	disc(x, y + .012f, z, radius * .78f, radius * .54f, 0x3a3b221a);
+}
+static void pine(float x, float y, float z, float h) {
+	float r = h * .26f;
+	taper(x, y, z, r * .20f, r * .2f, h * .56f, r * .13f, 0x865131);
+	taper(x, y + h * .14f, z, r, r, h * .52f, .01f, 0x128164);
+	taper(x, y + h * .34f, z, r * .87f, r * .87f, h * .46f, .01f, 0x3da552);
+	taper(x, y + h * .55f, z, r * .64f, r * .64f, h * .45f, 0, 0x82cd54);
+}
+static void detail_shape(int kind, float x, float y, float z) {
+	if (kind == 7) {
+		pine(x, y, z, 2.5f);
+	} else if (kind == 8) {
+		puff(x, y + .30f, z, .45f, .40f, .4f, 0x94abac, 2);
+		puff(x - .27f, y + .15f, z + .2f, .22f, .18f, .21f, 0x7a8e90, 2);
+	} else if (kind == 9) {
+		box(x - .38f, y, z, .13f, .74f, .13f, 0x986038);
+		box(x + .38f, y, z, .13f, .74f, .13f, 0x986038);
+		box(x, y + .23f, z, 1, .11f, .09f, 0xd98847);
+		box(x, y + .5f, z, 1, .14f, .09f, 0xf4b35a);
+	} else if (kind == 10) {
+		for (int j = -1; j <= 1; j++) {
+			float xx = x + j * .25f, zz = z + (j == 0 ? .16f : -.13f);
+			taper(xx, y, zz, .09f, .09f, .22f, .04f, 0x54a339);
+			puff(xx, y + .23f, zz, .126f, .113f, .123f, j == 0 ? 0xffc433 : 0xff78a0, 3);
+		}
+	} else if (kind == 11) {
+		for (int j = 0; j < 12; j++) {
+			float xx = x - .37f + (j % 4) * .24f, zz = z - .36f + (j / 4) * .33f;
+			float wave = .08f * sinf(frame * .085f + x + z);
+			Point base = pt(xx, y, zz);
+			tri(pt(xx - .18f, y, zz), pt(xx + .22f, y, zz), pt(xx + .13f + wave, y + .43f, zz - .12f), ink(j % 2 ? 0x459646 : 0x227346));
+			tri(base, pt(xx, y, zz + .28f), pt(xx - .1f + wave, y + .32f, zz + .2f), ink(0x7cca46));
+		}
+	}
+}
+
+// Built-in field characters have articulated feet and arms. Everything is
+// generated in local space so the same geometry works from any viewpoint.
+static void traveler(int style, float gait, float lift) {
+	bool hero = style == 0;
+	bool bun = style == 1 || style == 3;
+	uint32_t coat = hero ? 0xffaa25 : style == 2 ? 0x3497ab
+			: style == 3						 ? 0xefece3
+												 : 0xe86f78;
+	uint32_t band = hero ? 0x098898 : style == 2 ? 0xf24f40
+												 : 0x5e499b;
+	uint32_t hair = hero ? 0x353151 : bun ? 0x883f40
+										  : 0x614137;
+	uint32_t skin = 0xffc496, trouser = 0x334865, boot = 0x343655;
+	float bounce = lift * .046f, sway = gait * .022f;
+	for (int side = -1; side <= 1; side += 2) {
+		float x = side * .102f, phase = side * gait;
+		float heel = fmaxf(0, phase);
+		float rise = lift * heel * .088f, foot = phase * .2f, knee = .04f + phase * .1f;
+		ring(x, rise + .10f, foot, .078f, .084f, x, .28f + rise * .6f, knee, .069f, .073f, trouser, .9f, 2);
+		ring(x, .28f + rise * .6f, knee, .07f, .075f, x, .49f + bounce, 0, .09f, .093f, trouser, 1, 2);
+		taper(x, .018f + rise, foot + .031f, .10f, .147f, .04f, .10f, 0xf7deaa);
+		ring(x, .058f + rise, foot + .035f, .104f, .147f, x, .126f + rise, foot, .084f, .103f, boot, 1.03f, 2);
+		taper(x, .12f + rise, foot, .086f, .108f, .05f, .087f, hero ? 0xb06031 : band);
+	}
+	float waist = .41f + bounce, neck = .829f + bounce;
+	taper(0, waist - .015f, 0, .196f, .142f, .368f, .158f, coat);
+	taper(0, waist + .003f, 0, .2f, .15f, .045f, .203f, band);
+	if (bun) {
+		taper(0, waist - .089f, 0, .252f, .199f, .25f, .16f, band);
+	}
+	for (int i = -1; i <= 1; i += 2) {
+		float x = i * .209f, z = -gait * i * .122f;
+		ring(x * 1.18f, .516f + bounce, z, .07f, .078f, x, .727f + bounce, 0, .086f, .096f, coat, 1, 2);
+		puff(x, .724f + bounce, 0, .09f, .095f, .095f, coat, 2);
+		taper(x * 1.18f, .505f + bounce, z, .073f, .08f, .049f, .077f, band);
+		puff(x * 1.21f, .479f + bounce, z + .013f, .062f, .075f, .065f, skin, 2);
+	}
+	if (hero || style == 2) {
+		box(0, waist + .035f, -.156f, .335f, .332f, .169f, 0x784030);
+		box(0, waist + .188f, -.185f, .356f, .135f, .164f, 0xc96539);
+		box(0, waist + .142f, -.28f, .064f, .073f, .022f, 0xffcb62);
+		for (int j = -1; j <= 1; j += 2) {
+			box(j * .117f, waist + .127f, .102f, .047f, .229f, .055f, 0x934a30);
+		}
+	}
+	box(0, waist + .063f, .137f, .026f, .256f, .028f, 0xffde9f);
+	puff(0, neck - .052f, 0, .233f, .075f, .194f, band, 1);
+	tri(pt(-.11f, neck - .064f, .165f), pt(.11f, neck - .064f, .165f), pt(.05f, neck - .206f, .17f), ink(band));
+
+	float y = neck + .238f;
+	puff(sway, y + .055f, -.053f, .354f, .344f, .31f, hair, 1);
+	if (bun) {
+		puff(sway - .14f, y + .333f, -.143f, .173f, .153f, .165f, hair, 1);
+		puff(sway - .207f, y + .294f, -.02f, .096f, .077f, .074f, 0xffb74c, 2);
+	} else if (!hero) {
+		puff(sway + .08f, y + .315f, 0, .217f, .126f, .16f, hair, 1);
+	}
+	for (int side = -1; side <= 1; side += 2) {
+		puff(sway + side * .30f, y - .02f, .018f, .057f, .079f, .07f, skin, 2);
+	}
+	puff(sway, y - .012f, .049f, .307f, .28f, .285f, skin, 1);
+	for (int side = -1; side <= 1; side += 2) {
+		float x = sway + side * .125f;
+		puff(sway + side * .272f, y + .104f, .156f, .065f, .148f, .07f, hair, 2);
+		puff(sway + side * .151f, y + .202f, .188f, .165f, .125f, .134f, hair, 1);
+		bool blink = (frame + style * 97) % 209 < 4;
+		puff(x, y - .009f, .301f, .042f, blink ? .012f : .075f, .029f, 0x27213a, 2);
+		if (!blink) {
+			puff(x, y - .033f, .318f, .032f, .037f, .016f, hero ? 0x137683 : 0x65334a, 2);
+			puff(x - .012f, y + .019f, .33f, .014f, .021f, .007f, 0xfff9e8, 2);
+		}
+		puff(sway + side * .193f, y - .075f, .247f, .048f, .022f, .018f, 0xff8a75, 2);
+	}
+	puff(sway, y - .105f, .299f, .036f, .011f, .011f, 0x8a3d39, 2);
+	if (hero) {
+		puff(sway, y + .277f, -.038f, .366f, .222f, .367f, 0xeb7125, 1);
+		taper(sway, y + .25f, -.041f, .37f, .366f, .077f, .363f, 0xffba2b);
+		puff(sway, y + .233f, .185f, .352f, .055f, .258f, 0xffba2b, 1);
+		puff(sway, y + .364f, .283f, .078f, .075f, .036f, 0xffefbc, 1);
+		puff(sway, y + .369f, .314f, .041f, .049f, .02f, 0x197c84, 2);
+	} else {
+		puff(sway - .056f, y + .16f, .228f, .129f, .108f, .092f, hair, 1);
+	}
+}
+static void draw_person(int id, int style, float x, float y, float z, float facing, float gait, float swing) {
+	if (id) {
+		place_mesh(id, x, y + swing * .042f, z, facing, 1.54f);
+		return;
+	}
+	int start = cursor3d;
+	traveler(style, gait, swing);
+	transform(x, y, z, facing, 1);
+	sendBatch(start, &paper);
+}
+
+static inline int land(const Map *m, int x, int z) {
+	if (x < 0 || z < 0 || x >= m->w || z >= m->h) {
+		return 5;
+	}
+	return cell(m, x, z)->ground;
+}
+static inline float base_y(int ground) {
+	return ground == 5 ? -.39f : ground == 6 ? .045f
+											 : 0;
+}
+static float mesh_height(int id, float u, float v) {
+	float result = 0;
+	const Art *a = art + id;
+	for (int i = 0; i < a->count; i++) {
+		const Vertex *p = a->faces[i].vertices;
+		float ax = p[1].x - p[0].x, az = p[1].z - p[0].z;
+		float bx = p[2].x - p[0].x, bz = p[2].z - p[0].z;
+		float dx = u * 1024 - p[0].x, dz = v * 1024 - p[0].z, det = ax * bz - az * bx;
+		if (fabsf(det) < .01f) {
+			continue;
+		}
+		float b = (dx * bz - dz * bx) / det, c = (dz * ax - dx * az) / det;
+		if (b >= -.001f && c >= -.001f && b + c <= 1.001f) {
+			float y = p[0].y + (p[1].y - p[0].y) * b + (p[2].y - p[0].y) * c;
+			result = fmaxf(result, y / 1024.f);
+		}
+	}
+	return base_y(id) + result;
+}
+static float surface(int id, float u, float v) {
+	// One world is loaded per process. All repeated props share the same
+	// tile-center height, even when the author imports a dense terrain mesh.
+	static bool sampled[7];
+	static float centers[7];
+	if (u != 0 || v != 0) {
+		return mesh_height(id, u, v);
+	}
+	if (!sampled[id]) {
+		centers[id] = mesh_height(id, 0, 0);
+		sampled[id] = true;
+	}
+	return centers[id];
+}
+static float height_at(const Map *m, float x, float z) {
+	int i = floorf(x + .5f), j = floorf(z + .5f);
+	return surface(land(m, i, j), x - i, z - j);
+}
+static void shore(int x, int z, int dx, int dz, int id) {
+	float cx = x + dx * .5f, cz = z + dz * .5f;
+	float ax = cx - dz * .5f, az = cz + dx * .5f, bx = cx + dz * .5f, bz = cz - dx * .5f;
+	float brightness = .86f - .14f * dx + .08f * dz;
+	if (id != 6) {
+		uint32_t lip = id == 3 ? 0xffda91 : id == 1 ? 0x94d252
+													: 0xcf8c53;
+		quad(pt(ax, 0, az), pt(bx, 0, bz), pt(bx, -.112f, bz), pt(ax, -.112f, az), light(lip, brightness));
+		quad(pt(ax, -.112f, az), pt(bx, -.112f, bz), pt(bx, -.29f, bz), pt(ax, -.29f, az), light(0xcf8959, brightness));
+		quad(pt(ax, -.29f, az), pt(bx, -.29f, bz), pt(bx, -.62f, bz), pt(ax, -.62f, az), light(0x926751, brightness));
+		float wave = .075f + .035f * sinf(.07f * frame + cx + cz);
+		quad(pt(ax, -.372f, az), pt(bx, -.372f, bz), pt(bx + dx * wave, -.372f, bz + dz * wave), pt(ax + dx * wave, -.372f, az + dz * wave), 0xc9f4e49d);
+	} else {
+		quad(pt(ax, .045f, az), pt(bx, .045f, bz), pt(bx, -.12f, bz), pt(ax, -.12f, az), light(0x844628, brightness));
+		taper(cx, -.59f, cz, .066f, .066f, .79f, .058f, 0x825036);
+		taper(cx, .172f, cz, .068f, .068f, .03f, .068f, 0xfce6ae);
+	}
+}
+static void tile(int id, int x, int z) {
+	Mesh *m = meshes + id;
+	float y = base_y(id);
+	if (m->n) {
+		if (cursor3d + m->n > vertexLimit) {
+			return;
+		}
+		for (int i = m->start; i < m->start + m->n; i++) {
+			WorldVertex v = stream[i];
+			v.p.x += x;
+			v.p.y += y;
+			v.p.z += z;
+			stream[cursor3d++] = v;
+		}
+	} else {
+		textured(pt(x - .5f, y, z - .5f), pt(x + .5f, y, z - .5f), pt(x + .5f, y, z + .5f), pt(x - .5f, y, z + .5f), 1, 1, 0xffffffff);
+	}
+}
+static void grass_blade(float x, float y, float z, float h, float w) {
+	tri(pt(x - w, y, z), pt(x + .026f, y + h, z + .02f), pt(x + w, y, z), ink(0x619e3e));
+	tri(pt(x, y, z - w), pt(x - .066f, y + h * .65f, z), pt(x, y, z + w), ink(0x97d44a));
+}
+static void sky(void) {
+	int start = cursor3d;
+	// Far silhouettes and a graded horizon remain behind the playable island.
+	float far = 31, low = -.454f;
+	Point prev = pt(camX - 45, low, camZ - 45);
+	for (int i = 0; i <= 24; i++) {
+		float angle = i * TAU / 24.f;
+		Point p = pt(camX + far * sinf(angle), low, camZ + far * cosf(angle));
+		if (i) {
+			Point a = pt(prev.x, 15, prev.z), b = pt(p.x, 15, p.z);
+			uint32_t deep = ink(0x65bff2), pale = ink(0xfff4ca);
+			vertex(prev, 0, 0, pale);
+			vertex(p, 0, 0, pale);
+			vertex(a, 0, 0, deep);
+			vertex(a, 0, 0, deep);
+			vertex(p, 0, 0, pale);
+			vertex(b, 0, 0, deep);
+		}
+		prev = p;
+	}
+	for (int i = 0; i < 15; i++) {
+		float angle = i * TAU / 15.f + .23f;
+		float h = (i * 7 % 12) * .29f + 1.23f;
+		float x = camX + 25.5f * sinf(angle), z = camZ + 25.5f * cosf(angle);
+		if (view_depth(x, 0, z) < 5) {
+			continue;
+		}
+		ring(x, -.52f, z, 5.7f, 5.7f, x + 1.3f, h * .57f, z, 3.4f, 3.1f, 0x82bcb5, 1.07f, 2);
+		ring(x + 1.3f, h * .57f, z, 3.4f, 3.1f, x, h, z + .25f, 1.0f, .9f, 0x98c8b1, 1.07f, 2);
+		disc(x, h, z + .25f, 1, .9f, ink(0xc8df8e));
+		if (i % 3) {
+			float xx = camX + 17 * sinf(angle), zz = camZ + 17 * cosf(angle);
+			ring(xx, -.6f, zz, 3.6f, 3.2f, xx, 1.2f, zz, 1.7f, 1.8f, 0x55a191, 1.0f, 2);
+			ring(xx, 1.2f, zz, 1.7f, 1.8f, xx - .23f, h * .49f + 1.03f, zz, .13f, .1f, 0x7cb868, 1, 2);
+		}
+		float h2 = 4.8f + (i * 13 % 7) * .51f;
+		for (int j = -1; j <= 1; j++) {
+			float u = x + cosf(angle) * j * 1.78f, v = z - sinf(angle) * j * 1.78f;
+			float altitude = h2 + ((j == 0) ? .52f : 0);
+			ring(u, altitude - .56f, v, 1.4f, .7f, u, altitude, v, 2.15f, 1.75f, 0xe9f6ff, 1.22f, 2);
+			ring(u, altitude, v, 2.15f, 1.75f, u, altitude + (j == 0 ? 1.3f : .73f), v, .49f, .55f, 0xfffcfa, 1.32f, 2);
+		}
+	}
+	sendBatch(start, &paper);
+}
+static void ocean(void) {
+	int start = cursor3d;
+	// A continuous water surface extends beyond the finite map.
+	float y = -.417f;
+	for (int i = 0; i < 10; i++) {
+		float k = TAU * i / 10.f, l = TAU * (i + 1) / 10.f;
+		uint32_t deep = ink(0x539bca), lagoon = ink(0x25a8a9);
+		vertex(pt(camX, y, camZ), 0, 0, lagoon);
+		vertex(pt(camX + 29 * sinf(k), y, camZ + 29 * cosf(k)), 0, 0, deep);
+		vertex(pt(camX + 29 * sinf(l), y, camZ + 29 * cosf(l)), 0, 0, deep);
+	}
+	for (int i = 0; i < 106; i++) {
+		float x = floorf(camX) - 15 + (i * 13 % 31) + .015f * (i % 9), z = floorf(camZ) - 14 + (i * 113 % 29) + .012f * (i % 12);
+		if (view_depth(x, 0, z) < 2) {
+			continue;
+		}
+		float t = .19f + .14f * sinf(i * 7 + .047f * frame);
+		quad(pt(x - t, y + .009f, z), pt(x, y + .009f, z - .022f), pt(x + t, y + .009f, z), pt(x, y + .009f, z + .022f), 0x8ff8ffbd);
+	}
+	sendBatch(start, &paper);
+}
+// Briefly cut away scenery between the camera and the player's head.
+static bool obstructs(float x, float z, float radius, float height) {
+	float front = (x - camX) * camSin + (z - camZ) * camRight;
+	float side = (x - camX) * camRight - (z - camZ) * camSin;
+	return front > .27f && front < camDist * camCos + radius && fabsf(side) < radius + .27f && height > camY + (front - radius) * camElev / camCos;
+}
+static const float propSize[] = { 0, 0, 0, 0, 0, 0, 0, 2.53f, 1.38f, 2.78f, .86f, .61f };
+static const float propWidth[] = { 0, 0, 0, 0, 0, 0, 0, .65f, .26f, .93f, .2f, .24f };
+
+static void scenery(const Map *m) {
+	int left = max2(0, (int)camX - 21), right = min2(m->w - 1, (int)camX + 21);
+	int back = max2(0, (int)camZ - 21), front = min2(m->h - 1, (int)camZ + 21);
+	// Group tiles by material. Simple floor meshes are batched, larger meshes
+	// are instanced from immutable vertex memory, so UVs and relief survive.
+	int start = cursor3d;
+	sky();
+	ocean();
+	for (int id = 1; id <= 6; id++) {
+		start = cursor3d;
+		Mesh *mesh = meshes + id;
+		for (int z = back; z <= front; z++) {
+			for (int x = left; x <= right; x++) {
+				if (land(m, x, z) != id || !visible(x, z, 1.5f)) {
+					continue;
+				}
+				if (mesh->n <= 48) {
+					tile(id, x, z);
+				} else {
+					place_mesh(id, x, base_y(id), z, 0, 1);
+				}
+			}
+		}
+		transform(0, 0, 0, 0, 1);
+		sendBatch(start, mesh->tex);
+	}
+	start = cursor3d;
+	for (int z = back; z <= front; z++) {
+		for (int x = left; x <= right; x++) {
+			const Cell *c = cell(m, x, z);
+			if (!visible(x, z, 2.9f)) {
+				continue;
+			}
+			int id = c->ground;
+			int ord = (x * 731 + z * 73 + x * z * 11) % 19;
+			if (id != 5) {
+				if (land(m, x - 1, z) == 5) {
+					shore(x, z, -1, 0, id);
+				}
+				if (land(m, x + 1, z) == 5) {
+					shore(x, z, 1, 0, id);
+				}
+				if (land(m, x, z - 1) == 5) {
+					shore(x, z, 0, -1, id);
+				}
+				if (land(m, x, z + 1) == 5) {
+					shore(x, z, 0, 1, id);
+				}
+			} else {
+				float wave = .12f * sinf(frame * .058f + ord), px = x + ord * .031f - .27f + wave, pz = z + ord * .04f - .34f;
+				float w = .16f + wave;
+				quad(pt(px - w, -.37f, pz), pt(px, -.37f, pz - .031f), pt(px + w, -.37f, pz), pt(px, -.37f, pz + .024f), 0xabe4eed3);
+			}
+			int prop = c->detail;
+			if (prop) {
+				if (obstructs(x, z, propWidth[prop], propSize[prop])) {
+					continue;
+				}
+				float y = surface(id, 0, 0);
+				if (prop != 11) {
+					shadow(x, y, z, prop == 7 ? .66f : prop == 9 ? .81f
+									: prop == 10				 ? .25f
+																 : .28f);
+				}
+				if (!art[prop].custom) {
+					detail_shape(prop, x, y, z);
+				}
+			} else if (id == 1 && ord % 4 == 0) {
+				grass_blade(x + .16f, .001f, z - .25f, .13f, .06f);
+				grass_blade(x + .26f, .001f, z - .22f, .085f, .04f);
+			}
+		}
+	}
+	sendBatch(start, &paper);
+
+	for (int id = 7; id <= 11; id++) {
+		if (!art[id].custom) {
+			continue;
+		}
+		for (int z = back; z <= front; z++) {
+			for (int x = left; x <= right; x++) {
+				const Cell *c = cell(m, x, z);
+				if (c->detail != id || !visible(x, z, propSize[id]) || obstructs(x, z, propWidth[id], propSize[id])) {
+					continue;
+				}
+				place_mesh(id, x, surface(c->ground, 0, 0), z, 0, propSize[id]);
+			}
+		}
+	}
+	transform(0, 0, 0, 0, 1);
+}
+static void event_shapes(const Map *m) {
+	int start = cursor3d;
+	for (int j = 0; j < m->n; j++) {
+		const Event *v = m->events + j;
+		float x = v->x, z = v->y;
+		if (!visible(x, z, 1.8f)) {
+			continue;
+		}
+		float y = height_at(m, x, z);
+		if (v->kind == WARP) {
+			taper(x, y, z, .438f, .438f, .052f, .43f, 0x305672);
+			disc(x, y + .06f, z, .374f, .374f, ink(0x66efd2));
+			disc(x, y + .063f, z, .277f, .277f, ink(0x215972));
+			float k = y + .3f + .048f * sinf(frame * .08f);
+			ring(x, k - .16f, z, 0, 0, x, k, z, .103f, .103f, 0x45e7d8, .99f, 2);
+			ring(x, k, z, .103f, .103f, x, k + .16f, z, 0, 0, 0xb0ffff, 1.12f, 2);
+		} else if (v->kind == PICKUP) {
+			if (!picked(j)) {
+				shadow(x, y, z, .31f);
+				box(x, y, z, .36f, .32f, .34f, 0xff9f31);
+				box(x, y + .26f, z, .41f, .08f, .39f, 0xffd864);
+				box(x, y, z, .071f, .35f, .405f, 0xffffff);
+				box(x, y, z, .42f, .352f, .07f, 0xfffbeb);
+				puff(x, y + .372f, z, .113f, .067f, .042f, 0xee5449, 2);
+			}
+		} else {
+			shadow(x, y, z, .354f);
+		}
+	}
+	shadow(camX, height_at(m, camX, camZ), camZ, .371f);
+	sendBatch(start, &paper);
+	for (int j = 0; j < m->n; j++) {
+		const Event *v = m->events + j;
+		if (v->kind == WARP || v->kind == PICKUP || !visible(v->x, v->y, 1.74f)) {
+			continue;
+		}
+		int style = v->kind == HEAL ? 3 : (v->kind == TALK ? 1 : 2);
+		float dx = camX - v->x, dz = camZ - v->y;
+		float yaw = dx * dx + dz * dz < 2.6f ? atan2f(dx, dz) * .74f : (v->sx || v->sy ? atan2f(v->sx, v->sy) : 0);
+		if (obstructs(v->x, v->y, .24f, 1.45f)) {
+			continue;
+		}
+		draw_person(v->art, style, v->x, height_at(m, v->x, v->y), v->y, yaw, 0, 0);
+	}
+}
+static void world_view(void) {
+	const Map *m = maps + game.map;
+	float x = game.x - stepx * step / (float)stepTicks, z = game.y - stepy * step / (float)stepTicks;
+	float height = height_at(m, x, z);
+	float t = viewPreset == 0 ? .563f : viewPreset == 1 ? .23f
+														: .86f;
+	float d = viewPreset == 0 ? 6.2f : viewPreset == 1 ? 4.72f
+													   : 8.5f;
+	tilt += (t - tilt) * .15f;
+	distance += (d - distance) * .15f;
+	float yaw = mode == TITLE ? .24f + sinf(frame * .009f) * .48f : orbit;
+	pose(x, height + .77f, z, yaw, tilt, mode == TITLE ? 7.27f : distance, 2.14f);
+	// Reserve geometry for the lead and interface even on saturated maps.
+	vertexLimit = CAPACITY - 24000;
+	scenery(m);
+	vertexLimit = CAPACITY - 12500;
+	event_shapes(m);
+	vertexLimit = CAPACITY - 6;
+	float stride = step ? sinf((stepTicks - step) * TAU / (stepTicks * 2)) * (((game.x + game.y) & 1) ? 1 : -1) : 0;
+	draw_person(player, 0, x, height, z, step ? atan2f(stepx, stepy) : face * TAU * .25f, stride, fabsf(stride));
+}
+
+// Creatures without assigned art have a small procedural model of their own.
+static void companion(int index, float x, float y, float z, float angle, float size) {
+	int id = species[index].art;
+	if (id) {
+		place_mesh(id, x, y, z, angle, size);
+		return;
+	}
+	int start = cursor3d;
+	uint32_t body = index % 2 ? 0x52d19d : 0x68aff2;
+	uint32_t tip = index % 2 ? 0x199777 : 0x316baf;
+	puff(0, .39f, 0, .435f, .354f, .37f, body, 1);
+	puff(0, .33f, .21f, .346f, .252f, .19f, 0xfff3cb, 1);
+	puff(0, .21f, -.39f, .16f, .16f, .18f, tip, 1);
+	for (int k = -1; k <= 1; k += 2) {
+		float side = k;
+		puff(side * .28f, .082f, .079f, .13f, .081f, .19f, tip, 1);
+		ring(side * .215f, .58f, 0, .087f, .06f, side * .29f, .812f, -.04f, .124f, .089f, body, 1, 1);
+		ring(side * .29f, .812f, -.04f, .124f, .089f, side * .337f, 1, -.082f, 0, 0, tip, 1, 1);
+		puff(side * .153f, .443f, .341f, .039f, .069f, .026f, 0x18273b, 1);
+		puff(side * .155f, .477f, .359f, .014f, .02f, .012f, 0xfff8e4, 2);
+		puff(side * .252f, .368f, .288f, .055f, .029f, .027f, 0xf88f82, 1);
+	}
+	puff(0, .346f, .399f, .044f, .02f, .019f, 0x794a46, 2);
+	transform(x, y, z, angle, size);
+	sendBatch(start, &paper);
+}
+static float leap(int tick) {
+	return tick > 0 && tick < 9 ? sinf(tick * TAU / 18) : 0;
+}
+static void duel_scene(void) {
+	float t = frame * .095f;
+	float a = activeSide ? 0 : leap(frame - strikeFrame), b = activeSide ? leap(frame - strikeFrame) : 0;
+	float px = -1.23f + .55f * a, pz = 1.34f - .53f * a, fx = 2.05f - .69f * b, fz = -1.78f + .67f * b;
+	pose(0, .61f, 0, .045f * sinf(t * .166f), .195f, 4.95f, 2.28f);
+	sky();
+	ocean();
+	int start = cursor3d;
+	taper(0, -.50f, 0, 6.1f, 6.1f, .42f, 5.93f, 0x967758);
+	taper(0, -.08f, 0, 5.93f, 5.93f, .08f, 5.82f, 0x8cca66);
+	for (int k = 0; k < 13; k++) {
+		float ang = k * TAU / 26;
+		float x = cosf(ang) * 5.18f, z = -sinf(ang) * 5.18f;
+		if (k < 5 || k > 8) {
+			pine(x, 0, z, 1.62f + (k * 7 % 5) * .3f);
+		} else {
+			detail_shape(8, x, 0, z);
+		}
+		for (int j = 0; j < 4; j++) {
+			grass_blade(x * .84f + j * .14f, 0, z * .83f, .21f + (j % 2) * .11f, .07f);
+		}
+	}
+	for (int k = 0; k < 2; k++) {
+		float x = k ? 2.05f : -1.23f, z = k ? -1.78f : 1.34f;
+		disc(x, .003f, z, 1.41f, 1.17f, ink(0xc5e580));
+		disc(x, .006f, z, 1.33f, 1.11f, ink(0x68b65e));
+		disc(x, .009f, z, 1.10f, .91f, ink(0x78c762));
+	}
+	shadow(px, .016f, pz, .79f - .08f * a);
+	shadow(fx, .016f, fz, .83f - .08f * b);
+	sendBatch(start, &paper);
+	companion(lead.id, px, .042f + .052f * fabsf(sinf(t)) + .18f * a, pz, 1.92f + .09f * sinf(t * .7f), 1.31f);
+	companion(enemy.id, fx, .043f + .063f * fabsf(cosf(t)) + .2f * b, fz, -.79f + .12f * cosf(t * .8f), 1.72f);
+}
+
+#endif // SCENE_H

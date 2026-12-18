@@ -176,7 +176,7 @@ func _load_form() -> void:
 	kit.item_selected.connect(func(_i): _brushes())
 	brush.item_selected.connect(func(_i): _brush_preview())
 	apply = _button(right,"Assign selected object",_apply)
-	var hint := _label(right,"Import a named Blender scene, OBJ or .mtetiles library once. Choose an object for each terrain or character slot. Images and embedded GLB models can also be assigned directly. Use images for the launcher and title.")
+	var hint := _label(right,"Import a named Blender scene, OBJ or .mtetiles library once. Choose a mesh or embedded GLB for 3D terrain, characters and creatures. Assigned images stay flat. Use images for the launcher and title.")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var models := Context.root.path_join("models")
 	for path in DirAccess.get_files_at(models):

@@ -208,8 +208,7 @@ func resolve(binding: Dictionary) -> Dictionary:
 	cache[key] = entry
 	return entry
 
-# Orthographic texture bake for the floor and the small painter swatches.
-# The native renderer receives the original triangles for all 3D props and actors.
+# Orthographic swatches are editor previews. Native games receive the mesh, including the ground.
 static func thumbnail(entry: Dictionary, ground: bool, edge := 48) -> Image:
 	var tex: Image = entry.tex
 	if not entry.has("faces"):

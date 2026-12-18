@@ -39,6 +39,36 @@ func _run() -> void:
 	check(not studio._can_leave(),"Settings lost")
 	var image := Image.create(16,16,false,Image.FORMAT_RGBA8)
 	image.fill(Color("32bbac"))
+	# A thumbnail may be flat. The build must preserve relief and UVs.
+	var mesh := Build.new()
+	var tri := PackedFloat32Array([0,0,0,0,0, 1,0.25,0,1,0, 0,0,1,0,1, 1])
+	var slope := {"tex":image,"size":Vector3(1,0.25,1),"faces":tri}
+	check(mesh._sprite(slope,true,false,true),mesh.error)
+	var payload := mesh.buffer.data_array
+	var offset := 16+16*16*2
+	check(payload.size()==offset+32 and payload.decode_u32(8)==1 and payload.decode_u32(12)==1,"Terrain mesh lost")
+	check(payload.decode_s16(offset+12)==256 and payload.decode_u16(offset+16)==15,"Elevation or UV lost")
+	mesh.world_triangles = 100000
+	check(not mesh._sprite(slope,true,false,true),"Accepted oversized mesh library")
+	var rules := Build.new()
+	rules._moves({"test":{"name":"A","type":"fire","category":"special","power":45,"accuracy":95,
+		"pp":35,"priority":-2,"status":"burn","chance":25,"stage":"spe","change":-1,"recoil":0.25}})
+	var wire := rules.buffer.data_array
+	var at := 0
+	for i in 18:
+		while wire[at] != 0:
+			at += 1
+		at = (at+4)&~3
+		if i==0:
+			check(wire[at+13]==0,"Immunity lost")
+		if i==1:
+			check(wire[at+2]==1 and wire[at+4]==4,"Resistance or weakness lost")
+		at += 20
+	check(wire.decode_u32(at)==1,"Move count")
+	at += 8
+	var expected := [45,95,35,1,1,-2,4,25,5,-1,0,1024,0]
+	for i in expected.size():
+		check(wire.decode_s32(at+4*i)==expected[i],"Move field %d lost in the native build" % i)
 	var art := base.path_join("test.png")
 	check(image.save_png(art) == OK,"Fixture")
 	page.action = "asset"
@@ -71,6 +101,8 @@ func _run() -> void:
 		database.table.select(i)
 		database._load_table()
 		check(database.fields.inputs.has(["HP","Power","Reward","Price"][i]),"Missing fields")
+		if i == 1:
+			check(database.fields.inputs.has("Priority") and database.fields.inputs.has("Condition"),"Missing battle fields")
 	database._duplicate()
 	database.copy_id.text = "stone"
 	var item: LineEdit = database.fields.inputs["Name"]
@@ -84,7 +116,7 @@ func _run() -> void:
 	var native := Build.new()
 	check(native.compile_world(),native.error)
 	var bytes := native.buffer.data_array
-	check(bytes.size() > 100 and bytes.decode_u32(4)==uid.hex_to_int(),"World header")
+	check(bytes.size() > 100 and bytes.decode_u32(0)==0x3345544d and bytes.decode_u32(4)==uid.hex_to_int(),"World header")
 	var backup := base.path_join("test.mtepack")
 	check(store.pack(backup),store.error)
 	check(store.create_independent(base.path_join("second"),"New project"),store.error)
