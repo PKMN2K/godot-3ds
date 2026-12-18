@@ -4,7 +4,7 @@ extends VBoxContainer
 signal action(mode: String, args: Array)
 
 const GUIDES := {
-	"maps":"Open a map. Choose Terrain to adjust tiles or Design map to paint a layout and compile it to the zone.",
+	"maps":"Open a map. Choose Terrain to adjust tiles or Design map to paint a layout. Press F3 to preview the game model before compiling.",
 	"new_map":"Open a starting location, then choose New Map in Porymap3D to create a blank map or copy a region.",
 	"events":"Open a map, then choose Events to edit NPCs, objects, warps and triggers.",
 	"talk":"Open a map and choose Events. Select an NPC, then Commands → Show text → Compile & assign.",

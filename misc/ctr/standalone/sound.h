@@ -359,6 +359,10 @@ static void event_audio(int j) {
 		case 11:
 		case 12:
 		case 13:
+			if ((c.command == 11 && !(maps[game.map].flags & BIKE_OK)) ||
+					(c.command == 12 && !(maps[game.map].flags & SURF_OK))) {
+				break;
+			}
 			travel = c.command == 13 ? 0 : c.command - 8;
 			map_music(false);
 			break;

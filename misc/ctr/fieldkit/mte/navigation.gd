@@ -15,8 +15,10 @@ const SECTIONS := {
 		"backups":"Asset backups…", "-close":"", "close":"Close project"
 	},
 	"World": {
-		"maps":"Maps & terrain", "new_map":"New map…", "encounters":"Wild encounters",
-		"map_music":"Map properties · Music", "tiles":"Tilesets & objects", "sync":"Sync map changes"
+		"zones":"Zone Manager", "new_map":"New map…", "maps":"Maps & terrain",
+		"properties":"Map Properties", "encounters":"Wild encounters",
+		"map_music":"Map music", "tiles":"Tilesets & objects", "connections":"Map Connections",
+		"atlas":"World Map", "sync":"Sync map changes"
 	},
 	"Events": {
 		"events":"Map events", "event_audio":"Audio commands", "talk":"NPCs & dialog", "warp":"Warps", "trainer":"Trainer battles",
@@ -143,7 +145,7 @@ func reason(command: String) -> String:
 		return "Build a game in this session first."
 	if command in ["link","sync"] and mode!="card":
 		return "Available in New from 3DS projects."
-	if mode=="legacy" and command in ["music","map_music","event_audio","trainer_audio","pokedex","build","output","settings","tiles","title"]:
+	if mode=="legacy" and command in ["zones","properties","connections","atlas","music","map_music","event_audio","trainer_audio","pokedex","build","output","settings","tiles","title"]:
 		return "This tool needs a standalone or cartridge project."
 	if mode!="standalone" and command in STANDALONE and not (mode=="legacy" and command=="icon"):
 		return "Available in standalone projects."

@@ -71,6 +71,10 @@ def integrate(path, s):
         }""",
             )
         return s
+    if path == "NewMapWizard.java":
+        # Both creation and linking must use the same native tile and occupancy checks.
+        s = change(s, "private static int door(", "public static int door(")
+        return change(s, "private static void checkRegionOwners(", "public static void checkRegionOwners(")
     if path != "humaninterface/LayoutDesigner.java":
         return s
     default = 'Paths.get(System.getProperty("user.home"),"Porymap3D","Layouts")'
@@ -130,6 +134,7 @@ def compile_jar(pory, tmp):
         for name in (
             "Workspace.java",
             "CtrmapMainframe.java",
+            "NewMapWizard.java",
             "MapLayout.java",
             "MapPainter.java",
             "humaninterface/LayoutCanvas.java",
@@ -184,6 +189,10 @@ EDITOR_FILES = {
     "mte/studio.tscn",
     "mte/studio.gd",
     "mte/navigation.gd",
+    "mte/zone_data.gd",
+    "mte/zone_manager.gd",
+    "mte/zone_tiles.gd",
+    "mte/zone_preview.gd",
     "mte/audio_bank.gd",
     "mte/audio_card.gd",
     "mte/audio_editor.gd",

@@ -1,0 +1,635 @@
+extends VBoxContainer
+## One location browser for both project types. Only hold form values here.
+## Native writes go through the same transaction as the 3DS map workshop.
+signal job(operation: String, arguments: Array, keep: String, view: String)
+signal route(command: String, key: String)
+signal changed_view(view: String, key: String)
+const TilePicker = preload("zone_tiles.gd")
+const Z = preload("zone_data.gd")
+const Context = preload("context.gd")
+const Nav = preload("navigation.gd")
+const Evo = preload("pokemon_rules.gd")
+const PAGES := {"zones":"Zone Manager","new_map":"New map","properties":"Map Properties","connections":"Map Connections","atlas":"World Map"}
+const WEATHER := ["Clear","Rain","Thunderstorm","Fog","Volcanic ash","Sandstorm","Dark","Primordial rain","Primordial drought","Clear without sky"]
+var native := false
+var doc
+var rows := {}
+var fields := {}
+var tabs := {}
+var current := ""
+var page := ""
+var tree := Tree.new()
+var search := LineEdit.new()
+var heading := Label.new()
+var info := Label.new()
+var scroll := ScrollContainer.new()
+var form := VBoxContainer.new()
+var save_button: Button
+var reset: Button
+var atlas: Control
+var dirty := false
+var building := false
+var _locations := {}
+var pickers := {}
+var destination_hint := ""
+
+func open(source: Array, key: String, view: String, cartridge: bool) -> String:
+	native = cartridge
+	if native:
+		var f := FileAccess.open(Context.root.path_join("MapWork/world.tsv"),FileAccess.READ)
+		if not f: return "Reopen maps to prepare the zone list."
+		for z in source:
+			var a := f.get_line().split("\t")
+			if a.size()!=27 or a[0]!=z[0]:
+				return "The zone list has changed. Sync map changes."
+			var group := Marshalls.base64_to_utf8(a[15]) if a[15] else ""
+			rows[a[0]] = {"name":z[1],"group":group,"indoor":a[18]=="1","x":int(a[16]),"y":int(a[17]),
+				"size":Vector2i(int(a[21]),int(a[22])),"data":a,"matrix":z[2],"area":z[3],
+				"doors":a[23].split(";",false),"cycle":a[6]=="1","fly":a[7]=="1","escape":a[8]=="1",
+				"run":a[9]=="1","landmark":int(a[19]),"weather":int(a[4]),"surf":a[20]=="1"}
+	else:
+		doc = Z.Document.new(Context.table_path("maps"))
+		var issue: String = doc.load_maps()
+		if issue: return issue
+		if doc.has_draft(): return "Open Maps & terrain and save or reload the recovered draft first."
+		for id in doc.maps:
+			var row: Dictionary = doc.maps[id]
+			var error := Z.validate(row.get("world",{}),doc.maps)
+			if error: return error
+			if not Evo.whole(row.get("weather",0),0,Evo.WEATHER.size()-1) or not Evo.whole(row.get("landmark",0),0,3):
+				return "Check the weather and landmark in Maps & terrain."
+		_read_maps()
+	if rows.is_empty(): return "No maps found."
+	current = key if rows.has(key) else rows.keys()[0]
+	_layout()
+	show_page(view)
+	return ""
+
+func _read_maps() -> void:
+	rows.clear()
+	for id in doc.maps:
+		var map: Dictionary = doc.maps[id]
+		var r := Z.properties(map,rows.size())
+		r.name = map.name
+		r.size = Z.Brush.bounds(map).size
+		r.weather = int(map.get("weather",0))
+		r.landmark = int(map.get("landmark",0))
+		r.doors = []
+		for e in map.events:
+			if e.kind=="warp":
+				r.doors.append("%d,%d,%s,0" % [floor(e.at[0])-map.bounds[0],floor(e.at[1])-map.bounds[1],e.map])
+		rows[id] = r
+
+func _label(parent: Node, caption: String, color := Nav.TEXT, px := 15) -> Label:
+	var t := Label.new()
+	t.text = caption
+	t.add_theme_color_override("font_color",color)
+	t.add_theme_font_size_override("font_size",px)
+	parent.add_child(t)
+	return t
+
+func _button(parent: Node, text: String, callback: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.pressed.connect(callback)
+	b.custom_minimum_size.y = 32
+	parent.add_child(b)
+	return b
+
+func _row(parent: Node, caption := "") -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation",8)
+	parent.add_child(h)
+	if caption:
+		_label(h,caption,Nav.MUTED).custom_minimum_size.x = 174
+	return h
+
+func _layout() -> void:
+	size_flags_vertical = SIZE_EXPAND_FILL
+	var strip := _row(self)
+	for key in PAGES:
+		var b := _button(strip,PAGES[key],show_page.bind(key))
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.toggle_mode = true
+		tabs[key] = b
+	var main := _row(self)
+	main.size_flags_vertical = SIZE_EXPAND_FILL
+	var side := VBoxContainer.new()
+	side.custom_minimum_size.x = 270
+	main.add_child(side)
+	search.placeholder_text = "Find a map, group or #ID"
+	search.clear_button_enabled = true
+	search.text_changed.connect(func(_s): _tree())
+	side.add_child(search)
+	tree.hide_root = true
+	tree.size_flags_vertical = SIZE_EXPAND_FILL
+	tree.item_selected.connect(_picked)
+	side.add_child(tree)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = SIZE_EXPAND_FILL
+	main.add_child(right)
+	heading.add_theme_color_override("font_color",Nav.ACCENT)
+	heading.add_theme_font_size_override("font_size",21)
+	heading.clip_text = true
+	right.add_child(heading)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	right.add_child(scroll)
+	form.size_flags_horizontal = SIZE_EXPAND_FILL
+	form.add_theme_constant_override("separation",8)
+	scroll.add_child(form)
+	var bottom := _row(right)
+	info.size_flags_horizontal = SIZE_EXPAND_FILL
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_theme_font_size_override("font_size",14)
+	bottom.add_child(info)
+	reset = _button(bottom,"Revert",_revert)
+	save_button = _button(bottom,"Save",save)
+
+func _title(key: String) -> String:
+	if not rows.has(key): return "Missing map "+key
+	return rows[key].name+("  #"+key if native else "")
+
+func _tree() -> void:
+	building = true
+	tree.clear()
+	var root := tree.create_item()
+	var group_nodes := {}
+	var query := search.text.to_lower().strip_edges()
+	var selected: TreeItem
+	_locations.clear()
+	for id in rows:
+		var r: Dictionary = rows[id]
+		var g: String = r.group if r.group else r.name
+		_locations[g] = true
+		if query and (("#"+id!=query) if query.begins_with("#") else not query in (g+" "+_title(id)+" "+id).to_lower()):
+			continue
+		if not group_nodes.has(g):
+			var parent := tree.create_item(root)
+			parent.set_text(0,g)
+			parent.set_custom_color(0,Nav.ACCENT)
+			parent.set_selectable(0,false)
+			parent.collapsed = native and query.is_empty()
+			group_nodes[g] = parent
+		var item := tree.create_item(group_nodes[g])
+		item.set_text(0,("Inside   " if r.indoor else "Outside   ")+_title(id))
+		item.set_metadata(0,id)
+		item.set_tooltip_text(0,_title(id)+"  ·  %d × %d"%[r.size.x,r.size.y])
+		if id==current:
+			group_nodes[g].collapsed = false
+			selected = item
+	if selected:
+		selected.select(0)
+		tree.scroll_to_item(selected)
+	building = false
+
+func _picked() -> void:
+	if building or not tree.get_selected(): return
+	var key = tree.get_selected().get_metadata(0)
+	if key!=null and key!=current:
+		if dirty:
+			info.text = "Save or revert your changes before switching maps."
+			_tree.call_deferred()
+		else:
+			current = key
+			show_page(page,false)
+
+func _revert() -> void:
+	dirty = false
+	show_page(page)
+
+func _edit(_value = null) -> void:
+	if building: return
+	dirty = true
+	reset.disabled = false
+	info.text = "Unsaved changes"
+	if is_instance_valid(atlas): atlas.queue_redraw()
+
+func _hint(text: String) -> void:
+	var t := _label(form,text,Nav.MUTED,14)
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+func _section(text: String) -> void:
+	_label(form,text,Nav.ACCENT,17)
+
+func _text(key: String, caption: String, value: String, limit := 63) -> LineEdit:
+	var box := LineEdit.new()
+	box.max_length = limit
+	box.text = value
+	box.size_flags_horizontal = SIZE_EXPAND_FILL
+	box.text_changed.connect(_edit)
+	_row(form,caption).add_child(box)
+	fields[key] = box
+	return box
+
+func _spin(parent: Node, key: String, caption: String, value: int, hi: int, lo := 0) -> void:
+	if caption: _label(parent,caption,Nav.MUTED)
+	var box := SpinBox.new()
+	box.max_value = hi
+	box.min_value = lo
+	box.value = value
+	box.update_on_text_changed = true
+	box.value_changed.connect(_edit)
+	parent.add_child(box)
+	fields[key] = box
+
+func _check(parent: Node, key: String, caption: String, value: bool) -> CheckBox:
+	var box := CheckBox.new()
+	box.text = caption
+	box.button_pressed = value
+	box.toggled.connect(_edit)
+	parent.add_child(box)
+	fields[key] = box
+	return box
+
+func _choice(key: String, caption: String, choices, selected) -> OptionButton:
+	var box := OptionButton.new()
+	box.fit_to_longest_item = false
+	box.clip_text = true
+	box.size_flags_horizontal = SIZE_EXPAND_FILL
+	for index in choices:
+		var k = index if choices is Dictionary else box.item_count
+		box.add_item(choices[k])
+		box.set_item_metadata(box.item_count-1,k)
+		if k==selected: box.select(box.item_count-1)
+	box.item_selected.connect(_edit)
+	_row(form,caption).add_child(box)
+	fields[key] = box
+	return box
+
+func _get_value(key: String):
+	var field = fields[key]
+	if field is OptionButton:
+		return field.get_item_metadata(field.selected)
+	if field is SpinBox: return int(field.value)
+	if field is LineEdit: return field.text.strip_edges()
+	return field.button_pressed
+
+func _go(cmd: String, key: String) -> void:
+	if dirty:
+		info.text = "Save or revert first."
+		return
+	route.emit(cmd,key)
+
+func _tools() -> void:
+	var links := _row(form)
+	for pair in [["maps","Terrain & 3D"],["encounters","Wild encounters"],["events","Events"],["map_music","Music"],["tiles","Tilesets & objects"]]:
+		_button(links,pair[1],_go.bind(pair[0],current))
+	if native:
+		_hint("In Design map, press F3 for a 3D preview. Save and close the workshop to sync edits.")
+
+func show_page(view: String, rebuild := true) -> void:
+	if dirty:
+		for key in tabs: tabs[key].set_pressed_no_signal(key==page)
+		info.text = "Save or revert first."
+		return
+	page = view
+	for key in tabs: tabs[key].set_pressed_no_signal(key==view)
+	if rebuild: _tree()
+	building = true
+	atlas = null
+	for item in form.get_children():
+		form.remove_child(item)
+		item.queue_free()
+	fields.clear()
+	pickers.clear()
+	info.text = ""
+	reset.disabled = true
+	reset.visible = view!="zones"
+	save_button.visible = view!="zones"
+	scroll.scroll_vertical = 0
+	var r: Dictionary = rows[current]
+	heading.text = _title(current)+"    ·    %d × %d tiles"%[r.size.x,r.size.y]
+	match page:
+		"zones":
+			_section("Location")
+			_hint((r.group if r.group else r.name)+"   ·   "+("Indoor" if r.indoor else "Outdoor")+"   ·   "+str(r.doors.size())+" exits")
+			if native:
+				_hint("Map layout "+r.matrix+"   ·   Environment "+r.area+"   ·   World map group "+r.data[3])
+			else:
+				_hint("%d events   ·   %d wild encounter entries   ·   %s"%[doc.maps[current].events.size(),doc.maps[current].get("encounters",[]).size(),Evo.WEATHER[r.weather]])
+			_tools()
+			_section("Connected maps")
+			_doors(r)
+		"properties":
+			save_button.text = "Save properties"
+			_properties(r)
+		"connections":
+			save_button.text = "Connect both ways"
+			_connections(r)
+		"atlas":
+			save_button.text = "Save pin"
+			_atlas(r)
+		"new_map":
+			save_button.text = "Create map"
+			_new(r)
+	building = false
+	changed_view.emit(page,current)
+
+func _group(r: Dictionary) -> void:
+	var cell := _text("group","Location group",r.group)
+	cell.placeholder_text = "Enter a name to group interiors with their town"
+	var choices := {"":"Choose an existing group…"}
+	for g in _locations: choices[g] = g
+	var box := _choice("folder","",choices,"")
+	box.item_selected.connect(func(i): cell.text = box.get_item_metadata(i))
+
+func _pin(r: Dictionary) -> void:
+	var line := _row(form,"World map pin (%)")
+	_spin(line,"x","X",r.x,100)
+	_spin(line,"y","Y",r.y,100)
+	if native:
+		_hint("Pins and folders organize the editor. AreaNav uses the game's town map group.")
+
+func _donors(index: int, selected: int) -> Dictionary:
+	var options := {}
+	for id in rows:
+		var n := int(rows[id].data[index])
+		if not options.has(n) or id==current: options[n] = _title(id)+"  ·  "+str(n)
+	if not options.has(selected): options[selected] = "Keep "+str(selected)
+	return options
+
+func _maps(except := "") -> Dictionary:
+	var choices := {}
+	for id in rows:
+		if id!=except: choices[id] = _title(id)
+	return choices
+
+func _properties(r: Dictionary) -> void:
+	_tools()
+	_section("Location")
+	_text("name","Location name",r.name)
+	_group(r)
+	_check(_row(form),"indoor","Indoor",r.indoor)
+	_pin(r)
+	if native:
+		_choice("town","Town map group",_donors(3,int(r.data[3])),int(r.data[3]))
+	_section("Environment")
+	var weather: Array = WEATHER.duplicate() if native else Evo.WEATHER.duplicate()
+	while weather.size()<=r.weather and weather.size()<32:
+		weather.append("Original setting "+str(weather.size()))
+	_choice("weather","Weather",weather,int(r.weather))
+	if native:
+		var sources := {"-1":"Keep current settings"}
+		sources.merge(_maps(current))
+		_choice("light","Lighting from",sources,"-1")
+		_choice("camera","Camera from",sources,"-1")
+		_choice("battle","Battle scene like",_donors(5,int(r.data[5])),int(r.data[5]))
+		_choice("transition","Transition like",_donors(13,int(r.data[13])),int(r.data[13]))
+		_hint("Indoor hides the sky. Lighting copies the selected environment to this map only.")
+	else:
+		_choice("light","Lighting",Z.LIGHT,int(r.light))
+		_choice("camera","Camera",Z.CAMERA,int(r.camera))
+		_choice("battle","Battle background",Z.BATTLE,int(r.battle))
+	_choice("landmark","Evolution landmark",Evo.LANDMARKS,int(r.landmark))
+	if native:
+		_hint("A landmark tag organizes your project. To use a built-in evolution site, connect a door to its original area. The game's evolution checks stay in place.")
+		var links := _row(form)
+		for key in ["82","139","128"]:
+			if rows.has(key) and key!=current:
+				_button(links,"Link to "+_title(key),_landmark_link.bind(key))
+	else:
+		_spin(_row(form,"Encounter chance"),"rate","% per grass step",r.rate,100)
+	_section("Travel")
+	var permissions := _row(form)
+	for k in ["cycle","run","surf","fly","escape"]:
+		_check(permissions,k,{"cycle":"Bicycle","run":"Run","surf":"Surf","fly":"Fly from","escape":"Escape Rope"}[k],r[k])
+	if native:
+		_hint("Surf changes existing water collision. Reapply after painting water. Original story and item requirements still apply.")
+	else:
+		_check(_row(form),"landing","Allow Fly here after a visit",r.landing)
+		var exits := {"":"Starting map"}
+		exits.merge(_maps())
+		_choice("return_map","Escape Rope goes to",exits,r.return_map)
+	_section("Arrival and departure")
+	if native:
+		_hint("Add a doorway step message in Map Connections. For more complex events, open Events.")
+		_button(form,"Edit doorway events",show_page.bind("connections"))
+	else:
+		for k in ["entry","exit"]:
+			_choice(k,"On arrival" if k=="entry" else "On departure",Z.ACTION,int(r[k]))
+			_text(k+"_text","Message",r[k+"_text"],240)
+
+func _landmark_link(key: String) -> void:
+	if not dirty: destination_hint = key
+	show_page("connections")
+
+func _doors(r: Dictionary) -> void:
+	if r.doors.is_empty(): _hint("No doors yet. Use Map Connections to link two maps.")
+	for link in r.doors:
+		var parts = link.split(",")
+		if parts.size()<3: continue
+		var line := _row(form)
+		_label(line,"(%s, %s)  →  "%[parts[0],parts[1]])
+		if rows.has(parts[2]):
+			_button(line,_title(parts[2]),_follow.bind(parts[2]))
+		else:
+			_label(line,"Special destination "+parts[2])
+
+func _follow(id: String) -> void:
+	if dirty:
+		info.text = "Save or revert first."
+		return
+	current = id
+	search.clear()
+	show_page(page)
+
+func _coords(target: String, creating: bool) -> void:
+	_hint("Count tiles from zero at the top left. Leave the tile immediately south of each door free.")
+	for k in ["a","b"]:
+		var line := _row(form,"This door" if k=="a" else "Other door")
+		var dims := Vector2i(40,40) if not target else Vector2i(rows[target].size)
+		if k=="a": dims = rows[current].size
+		_spin(line,k+"x","X",dims.x/2,1819 if native else 255)
+		_spin(line,k+"y","Y",maxi(0,dims.y/2-2),1819 if native else 255)
+		if native and not creating: _spin(line,k+"z","Height",0,32767,-32768)
+
+	_hint("Click the left and right plans to choose the doors. Green areas are open terrain, cyan dots are existing doors and gold marks your selections.")
+	var group := _row(form)
+	for k in ["a","b"]:
+		var picker := TilePicker.new()
+		group.add_child(picker)
+		picker.setup(fields[k+"x"],fields[k+"y"])
+		pickers[k] = picker
+	pickers.a.show_map(rows[current],{} if native else doc.maps[current],true)
+	if creating:
+		fields.width.value_changed.connect(_destination)
+		fields.height.value_changed.connect(_destination)
+	else:
+		fields.target.item_selected.connect(_destination)
+	_destination()
+
+func _destination(_arg = null) -> void:
+	if fields.has("target"):
+		var key: String = _get_value("target")
+		pickers.b.show_map(rows[key],{} if native else doc.maps[key],true)
+	else:
+		var dims := Vector2i(_get_value("width"),_get_value("height"))*(40 if native else 1)
+		pickers.b.show_map({"size":dims,"doors":[]},{},true)
+
+func _new(r: Dictionary) -> void:
+	if native:
+		_hint("Use the selected map as a template. Each region is 40 × 40 tiles. The workshop assigns the zone, layout, text and game resources.")
+	else:
+		_hint("Start with a blank map. Your project assigns the map and door IDs automatically.")
+	_text("name","New map name","")
+	var line := _row(form,"Regions" if native else "Tiles")
+	for k in ["width","height"]:
+		_spin(line,k,k.capitalize(),1 if native else 40,8 if native else 256,1 if native else 4)
+	if not native:
+		_group({"group":r.group if r.group else r.name})
+		_check(_row(form),"indoor","Start with an indoor floor",false)
+	var link := _check(_row(form),"link","Add a two-way door from the selected map",false)
+	var start := form.get_child_count()
+	_coords("",true)
+	for i in range(start,form.get_child_count()):
+		var item := form.get_child(i)
+		item.hide()
+		link.toggled.connect(item.set_visible)
+
+func _connections(r: Dictionary) -> void:
+	if rows.size()>1:
+		_section("Link two doors")
+		var choices := _maps(current)
+		var target: String = destination_hint if choices.has(destination_hint) else choices.keys()[0]
+		destination_hint = ""
+		_choice("target","Destination",choices,target)
+		_coords(target,false)
+	else:
+		save_button.hide()
+		_hint("Create another map to connect it here.")
+	if native and r.doors.size():
+		_section("Doorway event")
+		var doors := {}
+		for d in r.doors:
+			var a = d.split(",")
+			doors[doors.size()] = "(%s, %s)   →   "%[a[0],a[1]]+_title(a[2])
+		_choice("door","Door",doors,0)
+		_choice("side","Event tile",["Approach from inside","Arrival tile","Custom nearby tile"],0)
+		var parts = r.doors[0].split(",")
+		var line := _row(form,"Custom tile")
+		_spin(line,"tx","X",int(parts[0]),1819)
+		_spin(line,"ty","Y",int(parts[1])+2,1819)
+		_text("message","Step message","",240)
+		_hint("Fires on stepping onto a nearby tile in either direction. Landing by warp can skip that step.")
+		_button(form,"Add step message",_trigger)
+	_section("Existing doors")
+	_doors(r)
+
+func _trigger() -> void:
+	var door := int(_get_value("door"))
+	var parts = rows[current].doors[door].split(",")
+	var side := int(_get_value("side"))
+	var x = _get_value("tx") if side==2 else int(parts[0])
+	var y = _get_value("ty") if side==2 else int(parts[1])+2-side
+	var message: String = _get_value("message")
+	if not message:
+		info.text = "Enter a message."
+		return
+	_send("zone-trigger",[current,rows[current].data[1],door,x,y,Marshalls.utf8_to_base64(message)],current)
+
+func _atlas(r: Dictionary) -> void:
+	_pin(r)
+	_hint("Click to place this map. Lines show doors to other maps. Use the list to switch maps.")
+	atlas = Control.new()
+	atlas.custom_minimum_size.y = 299
+	atlas.mouse_default_cursor_shape = CURSOR_CROSS
+	atlas.draw.connect(_draw_atlas)
+	atlas.gui_input.connect(_pin_input)
+	form.add_child(atlas)
+
+func _pin_input(e: InputEvent) -> void:
+	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.pressed:
+		var xy: Vector2 = (e.position-Vector2(16,16))/(atlas.size-Vector2(32,32))*100.0
+		fields.x.value = roundi(xy.x)
+		fields.y.value = roundi(xy.y)
+
+func _pos(id: String) -> Vector2:
+	var point := Vector2(_get_value("x"),_get_value("y")) if id==current else Vector2(rows[id].x,rows[id].y)
+	return Vector2(16,16)+(atlas.size-Vector2(32,32))*point/100.0
+
+func _draw_atlas() -> void:
+	atlas.draw_rect(Rect2(Vector2.ZERO,atlas.size),Nav.INK)
+	for i in range(1,10):
+		var p := atlas.size*i/10.0
+		atlas.draw_line(Vector2(p.x,0),Vector2(p.x,atlas.size.y),Nav.SURFACE)
+		atlas.draw_line(Vector2(0,p.y),Vector2(atlas.size.x,p.y),Nav.SURFACE)
+	var p := _pos(current)
+	for d in rows[current].doors:
+		var key = d.split(",")[2]
+		if rows.has(key): atlas.draw_line(p,_pos(key),Color("ffc778"),2,true)
+	for id in rows:
+		atlas.draw_circle(_pos(id),4,Nav.MUTED if rows[id].indoor else Nav.ACCENT)
+	atlas.draw_circle(p,9,Color("ffc778"))
+	atlas.draw_circle(p,4,Nav.INK)
+	var font := get_theme_default_font()
+	var label := _title(current)
+	var width := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
+	atlas.draw_string(font,Vector2(clampf(p.x-width*0.5,2,maxf(2,atlas.size.x-width-2)),p.y+27 if p.y<32 else p.y-13),label,HORIZONTAL_ALIGNMENT_LEFT,-1,16,Nav.TEXT)
+
+func _send(op: String, args: Array, focus: String) -> void:
+	var strings := []
+	for v in args: strings.append(str(v))
+	dirty = false
+	job.emit(op,strings,focus,"properties" if op=="new" else page)
+
+func _native_save() -> void:
+	var r: Dictionary = rows[current]
+	var a: PackedStringArray = r.data
+	if page=="connections":
+		if fields.has("message") and _get_value("message"):
+			info.text = "Use Add step message or clear the message before linking doors."
+			return
+		var args := [current,a[1],_get_value("target")]
+		for key in ["ax","ay","az","bx","by","bz"]: args.append(_get_value(key))
+		_send("zone-connect",args,current)
+	elif page=="new_map":
+		var args := [current,_get_value("name"),_get_value("width"),_get_value("height")]
+		if _get_value("link"):
+			for key in ["ax","ay","bx","by"]: args.append(_get_value(key))
+		_send("new",args,str(rows.size()))
+	else:
+		var v := r.duplicate()
+		v.merge({"town":a[3],"battle":a[5],"transition":a[13],"camera":-1,"light":-1})
+		for k in fields: v[k] = _get_value(k)
+		_send("zone-set",[current,a[1],Marshalls.utf8_to_base64(v.name),Marshalls.utf8_to_base64(v.group) if v.group else "-",
+			v.x,v.y,int(v.indoor),v.weather,v.battle,int(v.cycle),int(v.fly),int(v.escape),int(v.run),v.town,v.camera,v.light,int(v.surf),v.landmark,v.transition],current)
+
+func save() -> void:
+	if not save_button.visible: return
+	if fields.has("name") and not _get_value("name"):
+		info.text = "Enter a location name."
+		return
+	if native:
+		_native_save()
+		return
+	var next := current
+	var before: Dictionary = doc.maps.duplicate(true)
+	var err := ""
+	if page in ["properties","atlas"]:
+		var row: Dictionary = doc.maps[current]
+		row.world = Z.properties(row,doc.maps.keys().find(current))
+		for k in fields:
+			if k in Z.DEFAULT: row.world[k] = _get_value(k)
+			if k in ["name","landmark","weather"]: row[k] = _get_value(k)
+		err = Z.validate(row.world,doc.maps)
+	else:
+		var target := ""
+		if page=="new_map":
+			target = Z.create(doc.maps,_get_value("name"),_get_value("width"),_get_value("height"),_get_value("group"),_get_value("indoor"))
+			if not target: err = "Choose a valid map name and size. Projects support up to 64 maps."
+			else: next = target
+		else: target = _get_value("target")
+		if not err and (page=="connections" or _get_value("link")):
+			err = Z.connect_pair(doc.maps,current,Vector2i(_get_value("ax"),_get_value("ay")),target,Vector2i(_get_value("bx"),_get_value("by")))
+	if not err: err = doc.save()
+	if err:
+		doc.maps = before
+		info.text = err
+		return
+	dirty = false
+	current = next
+	_read_maps()
+	search.clear()
+	show_page("properties" if page=="new_map" else page)
+	info.text = "Saved to project."

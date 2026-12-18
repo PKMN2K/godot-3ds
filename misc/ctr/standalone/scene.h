@@ -243,10 +243,19 @@ static void sendBatch(int first, C3D_Tex *tex) {
 }
 static void begin_scene(void) {
 	C3D_FrameBegin(0);
-	C3D_RenderTargetClear(screen, C3D_CLEAR_ALL, 0x9adceaff, 0);
+	const Map *m = maps + game.map;
+	bool interior = mode == BATTLE ? (m->backdrop == 2 || m->backdrop == 3) : !!(m->flags & INDOORS);
+	C3D_RenderTargetClear(screen, C3D_CLEAR_ALL, interior ? 0x223047ff : 0x9adceaff, 0);
 	C3D_FrameDrawOn(screen);
 	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
-	uniform(locTint, 1, 1, 1, 1);
+	static const float lights[][3] = {
+		{ 1, 1, 1 }, { 1, .74f, .58f }, { .48f, .61f, .94f }, { .54f, .61f, .69f }, { 1, .88f, .71f }
+	};
+	static const float sky_light[][3] = {
+		{ 1, 1, 1 }, { .68f, .78f, .89f }, { 1, .96f, .81f }, { .92f, .96f, 1 }, { 1, .82f, .59f }, { .82f, .92f, .92f }
+	};
+	const float *l = lights[m->lighting], *s = sky_light[weather[game.map]];
+	uniform(locTint, l[0] * s[0], l[1] * s[1], l[2] * s[2], 1);
 	transform(0, 0, 0, 0, 1);
 	cursor3d = staticEnd;
 	vertexLimit = CAPACITY - 6;
@@ -691,8 +700,10 @@ static void scenery(const Map *m) {
 	// Group tiles by material. Simple floor meshes are batched, larger meshes
 	// are instanced from immutable vertex memory, so UVs and relief survive.
 	int start = cursor3d;
-	sky();
-	ocean();
+	if (!(m->flags & INDOORS)) {
+		sky();
+		ocean();
+	}
 	for (int id = 1; id <= 6; id++) {
 		start = cursor3d;
 		Mesh *mesh = meshes + id;
@@ -829,6 +840,10 @@ static void world_view(void) {
 														: .86f;
 	float d = viewPreset == 0 ? 6.2f : viewPreset == 1 ? 4.72f
 													   : 8.5f;
+	if (viewPreset == 3) {
+		t = 1.34f;
+		d = 10.5f;
+	}
 	tilt += (t - tilt) * .15f;
 	distance += (d - distance) * .15f;
 	float yaw = mode == TITLE ? .24f + sinf(frame * .009f) * .48f : orbit;
@@ -877,14 +892,27 @@ static void duel_scene(void) {
 	float a = activeSide ? 0 : leap(frame - strikeFrame), b = activeSide ? leap(frame - strikeFrame) : 0;
 	float px = -1.23f + .55f * a, pz = 1.34f - .53f * a, fx = 2.05f - .69f * b, fz = -1.78f + .67f * b;
 	pose(0, .61f, 0, .045f * sinf(t * .166f), .195f, 4.95f, 2.28f);
-	sky();
-	ocean();
+	int scene = maps[game.map].backdrop;
+	static const uint32_t floors[] = { 0x8cca66, 0xeac47d, 0x727688, 0x9b714b, 0xc9edfc };
+	static const uint32_t pads[] = { 0x78c762, 0xf4da90, 0x8990a1, 0xd7b674, 0xf1fbff };
+	if (scene != 2 && scene != 3) {
+		sky();
+		ocean();
+	}
 	int start = cursor3d;
 	taper(0, -.50f, 0, 6.1f, 6.1f, .42f, 5.93f, 0x967758);
-	taper(0, -.08f, 0, 5.93f, 5.93f, .08f, 5.82f, 0x8cca66);
+	taper(0, -.08f, 0, 5.93f, 5.93f, .08f, 5.82f, floors[scene]);
 	for (int k = 0; k < 13; k++) {
 		float ang = k * TAU / 26;
 		float x = cosf(ang) * 5.18f, z = -sinf(ang) * 5.18f;
+		if (scene == 3) {
+			taper(x, 0, z, .22f, .22f, 2.7f, .2f, 0xb88a54);
+			continue;
+		}
+		if (scene == 2 || scene == 1) {
+			detail_shape(8, x, 0, z);
+			continue;
+		}
 		if (k < 5 || k > 8) {
 			pine(x, 0, z, 1.62f + (k * 7 % 5) * .3f);
 		} else {
@@ -898,7 +926,7 @@ static void duel_scene(void) {
 		float x = k ? 2.05f : -1.23f, z = k ? -1.78f : 1.34f;
 		disc(x, .003f, z, 1.41f, 1.17f, ink(0xc5e580));
 		disc(x, .006f, z, 1.33f, 1.11f, ink(0x68b65e));
-		disc(x, .009f, z, 1.10f, .91f, ink(0x78c762));
+		disc(x, .009f, z, 1.10f, .91f, ink(pads[scene]));
 	}
 	shadow(px, .016f, pz, .79f - .08f * a);
 	shadow(fx, .016f, fz, .83f - .08f * b);

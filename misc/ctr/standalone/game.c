@@ -46,7 +46,7 @@
 #define MAX_SPECIES 512
 #define MAX_MOVES 1024
 #define MAX_EVENTS 256
-#define WORLD_MAGIC 0x3445544d
+#define WORLD_MAGIC 0x3545544d
 #define MAGIC 0x3245544d
 typedef uint16_t Pixel;
 typedef const char *Text;
@@ -105,8 +105,16 @@ typedef struct {
 typedef struct {
 	uint8_t ground, detail, wall, reserved;
 } Cell;
+enum { INDOORS = 1,
+	BIKE_OK = 2,
+	SURF_OK = 4,
+	RUN_OK = 8,
+	FLY_OUT = 16,
+	FLY_IN = 32,
+	ROPE_OK = 64 };
 typedef struct {
-	Text name;
+	Text name, group, greeting, farewell;
+	int flags, lighting, camera, backdrop, pin_x, pin_y, chance, entry, exit, return_map;
 	int w, h, x, y, n, ne;
 	const Cell *cells;
 	Event events[MAX_EVENTS];
@@ -345,6 +353,19 @@ static int load_world(void) {
 	}
 	for (int i = 0; i < num_maps && !failures; i++) {
 		Map *m = maps + i;
+		m->flags = bounded(0, 127);
+		m->lighting = bounded(0, 4);
+		m->camera = bounded(0, 3);
+		m->backdrop = bounded(0, 4);
+		m->pin_x = bounded(0, 100);
+		m->pin_y = bounded(0, 100);
+		m->chance = bounded(0, 100);
+		m->entry = bounded(0, 3);
+		m->exit = bounded(0, 3);
+		m->return_map = bounded(0, num_maps - 1);
+		m->group = text();
+		m->greeting = text();
+		m->farewell = text();
 		m->name = text();
 		m->w = bounded(1, 256);
 		m->h = bounded(1, 256);
@@ -669,13 +690,17 @@ enum { TITLE,
 	BAG,
 	MARKET,
 	BOX,
-	PARTY };
+	PARTY,
+	ATLAS };
 static int strikeFrame = -100;
 static int mode = TITLE, follow = FIELD, choice, face, step, stepx, stepy, stepTicks = 9;
 static int trainer_id = -1, party_index, move_index;
 static uint32_t prior, rng = 1453;
 static char note[2048], heading[128], feedback[100];
 static int page;
+static int viewPreset, heldOrbit, destination;
+static float orbit = .235f, tilt = .563f, distance = 6.2f;
+static bool intro_arrival;
 static int roll(int limit) {
 	rng = rng * 1664525u + 1013904223u;
 	return (int)((rng >> 8) % (uint32_t)limit);
@@ -706,7 +731,7 @@ static int can_walk(int x, int y) {
 		return 0;
 	}
 	const Map *m = maps + game.map;
-	if (cell(m, x, y)->wall && !(travel == 4 && cell(m, x, y)->reserved)) {
+	if (cell(m, x, y)->wall && !(travel == 4 && (m->flags & SURF_OK) && cell(m, x, y)->reserved)) {
 		return 0;
 	}
 	for (int j = 0; j < m->n; j++) {
@@ -819,6 +844,89 @@ static void interact(void) {
 			break;
 	}
 }
+static void locate(void) {
+	const Map *m = &maps[game.map];
+	visited |= UINT64_C(1) << game.map;
+	viewPreset = m->camera;
+	orbit = .235f;
+	if ((travel == 3 && !(m->flags & BIKE_OK)) || (travel == 4 && !(m->flags & SURF_OK))) {
+		travel = 0;
+	}
+}
+static void enter_map(int id, int x, int y, bool first) {
+	const Map *from = &maps[game.map], *to = &maps[id];
+	game.map = id;
+	game.x = x;
+	game.y = y;
+	step = 0;
+	mode = FIELD;
+	locate();
+	int exit_action = first ? 0 : from->exit;
+	if ((exit_action | to->entry) & 2) {
+		rest_team();
+	}
+	if ((exit_action | to->entry) & 1) {
+		char messages[512];
+		snprintf(messages, sizeof messages, "%s%s%s", (exit_action & 1) ? from->farewell : "",
+				(exit_action & to->entry & 1) ? "  " : "", (to->entry & 1) ? to->greeting : "");
+		say(to->name, messages, FIELD);
+	}
+	map_music(!first);
+}
+static int pin_x(int id) {
+	return 16 + maps[id].pin_x * 287 / 100;
+}
+static int pin_y(int id) {
+	return 44 + maps[id].pin_y * 106 / 100;
+}
+static void atlas_input(uint32_t down, int tx, int ty) {
+	const Map *m = maps + game.map;
+	if (down & KEY_TOUCH) {
+		if (ty >= 196) {
+			down |= (uint32_t[]){ KEY_A, KEY_X, KEY_Y, KEY_L, KEY_B }[bound(tx / 64, 0, 4)];
+		} else {
+			int best = 225;
+			for (int i = 0; i < num_maps; i++) {
+				int x = tx - pin_x(i), y = ty - pin_y(i);
+				if (x * x + y * y < best) {
+					destination = i;
+					best = x * x + y * y;
+				}
+			}
+		}
+	}
+	if (down & (KEY_B | KEY_START)) {
+		mode = FIELD;
+	} else if (down & (KEY_UP | KEY_LEFT)) {
+		destination = (destination + num_maps - 1) % num_maps;
+	} else if (down & (KEY_DOWN | KEY_RIGHT)) {
+		destination = (destination + 1) % num_maps;
+	} else if (down & (KEY_A | KEY_X)) {
+		int to = down & KEY_X ? m->return_map : destination;
+		if ((down & KEY_X) ? !(m->flags & ROPE_OK) : !(m->flags & FLY_OUT)) {
+			say(m->name, down & KEY_X ? "Escape Rope is disabled here." : "You cannot fly from here.", ATLAS);
+		} else if (!(down & KEY_X) && (!(maps[to].flags & FLY_IN) || !(visited & (UINT64_C(1) << to)))) {
+			say(maps[to].name, "Choose a visited landing site.", ATLAS);
+		} else if (to == game.map) {
+			say(m->name, "You are already here.", ATLAS);
+		} else {
+			travel = 0;
+			enter_map(to, maps[to].x, maps[to].y, false);
+		}
+	} else if (down & (KEY_Y | KEY_L)) {
+		int next = down & KEY_L ? 4 : 3;
+		if (cell(m, game.x, game.y)->reserved) {
+			say(m->name, "Return to land first.", ATLAS);
+		} else if (!(m->flags & (next == 4 ? SURF_OK : BIKE_OK))) {
+			say(m->name, next == 4 ? "Surf is disabled here." : "Cycling is disabled here.", ATLAS);
+		} else {
+			travel = travel == next ? 0 : next;
+			mode = FIELD;
+			map_music(false);
+		}
+	}
+}
+
 static void arrive(void) {
 	const Map *m = maps + game.map;
 	for (int j = 0; j < m->n; j++) {
@@ -826,10 +934,7 @@ static void arrive(void) {
 		int x = game.x - v->x, y = game.y - v->y;
 		if (!x && !y && v->kind == WARP) {
 			event_audio(j);
-			game.map = v->ref;
-			game.x = v->dx;
-			game.y = v->dy;
-			step = 0;
+			enter_map(v->ref, v->dx, v->dy, false);
 			return;
 		}
 		if (v->kind == TRAINER && !game.won[v->ref] && v->range) {
@@ -850,7 +955,7 @@ static void arrive(void) {
 			}
 		}
 	}
-	if (m->ne && cell(m, game.x, game.y)->detail == 11 && roll(5) == 0) {
+	if (m->ne && cell(m, game.x, game.y)->detail == 11 && roll(100) < m->chance) {
 		int total = 0;
 		for (int i = 0; i < m->ne; i++) {
 			total += m->wild[i].weight;
@@ -957,9 +1062,12 @@ static int lines(int draw) {
 	}
 	return p;
 }
-static float orbit = 0.235f, tilt = 0.563f, distance = 6.2f;
-static int viewPreset, heldOrbit;
 static void input(uint32_t held, int tx, int ty) {
+	// A shoulder used in the World Map must be released before it can
+	// rotate the field camera or open the party on a short tap.
+	static uint32_t consumed = 0;
+	consumed &= held;
+	held &= ~consumed;
 	uint32_t down = held & ~prior;
 	if (mode == FIELD) {
 		unsigned shoulders = held & (KEY_L | KEY_R);
@@ -979,7 +1087,7 @@ static void input(uint32_t held, int tx, int ty) {
 			heldOrbit = 0;
 		}
 		if (down & KEY_SELECT) {
-			viewPreset = (viewPreset + 1) % 3;
+			viewPreset = (viewPreset + 1) % 4;
 		}
 		if (orbit > 3.14159265f) {
 			orbit -= 6.28318531f;
@@ -999,7 +1107,7 @@ static void input(uint32_t held, int tx, int ty) {
 			}
 			dragX = tx;
 		} else if (down & KEY_TOUCH) {
-			viewPreset = (viewPreset + 1) % 3;
+			viewPreset = (viewPreset + 1) % 4;
 		}
 		down &= ~KEY_TOUCH;
 	} else {
@@ -1007,6 +1115,11 @@ static void input(uint32_t held, int tx, int ty) {
 	}
 	if (mode == BATTLE) {
 		commands(down, tx, ty);
+		return;
+	}
+	if (mode == ATLAS) {
+		consumed |= held & (KEY_L | KEY_R);
+		atlas_input(down, tx, ty);
 		return;
 	}
 	if ((down & KEY_TOUCH) && tx >= 0 && ty >= 0) {
@@ -1023,6 +1136,10 @@ static void input(uint32_t held, int tx, int ty) {
 			page = lines(0);
 			if (!note[page]) {
 				mode = follow;
+				if (mode == FIELD && intro_arrival) {
+					intro_arrival = false;
+					enter_map(game.map, game.x, game.y, true);
+				}
 				if (mode == FIELD && evolution_pending) {
 					unsigned triggers = evolution_pending;
 					evolution_pending = 0;
@@ -1035,15 +1152,17 @@ static void input(uint32_t held, int tx, int ty) {
 	if (mode == TITLE) {
 		if (down & KEY_Y) {
 			if (persist(0)) {
+				locate();
 				mode = FIELD;
 			} else {
 				say("Continue", "No matching save was found for this project.", TITLE);
 			}
 		} else if (down & (KEY_A | KEY_START)) {
 			if (*intro) {
+				intro_arrival = true;
 				say(player_name, intro, FIELD);
 			} else {
-				mode = FIELD;
+				enter_map(game.map, game.x, game.y, true);
 			}
 		}
 		return;
@@ -1075,12 +1194,22 @@ static void input(uint32_t held, int tx, int ty) {
 		}
 		return;
 	}
+	if ((down & KEY_START) || ((down & KEY_TOUCH) && ty >= 0 && ty < 30)) {
+		destination = game.map;
+		mode = ATLAS;
+		return;
+	}
 	if (down & KEY_X) {
 		say("Save", persist(1) ? "Progress saved." : "Could not write the save.", FIELD);
 		return;
 	}
 	if (down & KEY_Y) {
-		say("Load", persist(0) ? "Progress restored." : "No matching save found.", FIELD);
+		bool restored = persist(0);
+		if (restored) {
+			locate();
+			map_music(false);
+		}
+		say("Load", restored ? "Progress restored." : "No matching save found.", FIELD);
 		return;
 	}
 	if (down & KEY_L) {
@@ -1117,8 +1246,8 @@ static void input(uint32_t held, int tx, int ty) {
 	stepy = dy;
 	game.x += dx;
 	game.y += dy;
-	stepTicks = travel == 3 ? 4 : (held & KEY_B) ? 5
-												 : 9;
+	stepTicks = travel == 3 ? 4 : ((held & KEY_B) && (maps[game.map].flags & RUN_OK)) ? 5
+																					  : 9;
 	if (dx && dy) {
 		stepTicks = stepTicks * 14 / 10;
 	}
@@ -1130,6 +1259,19 @@ static const Pixel colors[] = { NIGHT, RGB(0x87c873), RGB(0xffce86), RGB(0xf5dfa
 static void field(void) {
 	const Map *m = maps + game.map;
 	world_view();
+	int climate = weather[game.map];
+	bool particles = climate == 1 || climate == 3 || climate == 4 || climate == 5;
+	if (particles && mode != TITLE) {
+		for (int i = 0; i < 56; i++) {
+			int x = (i * 143 + (climate == 4 ? frame * 5 : frame / 2)) % 400;
+			int y = (i * 97 + (climate == 1 ? frame * 4 : frame / 2)) % 240;
+			if (climate == 5) {
+				rect(top, x, y, 29, 1, RGB(0xc5dfdf));
+			} else {
+				rect(top, x, y, climate == 1 ? 1 : 2, climate == 1 ? 6 : 2, climate == 4 ? GOLD : WHITE);
+			}
+		}
+	}
 	if (mode == TITLE) {
 		return;
 	}
@@ -1139,7 +1281,7 @@ static void field(void) {
 		entered = frame;
 	}
 	if (frame - entered > 57) {
-		showHud = mode == MESSAGE;
+		showHud = mode == MESSAGE || particles;
 		return;
 	}
 	int width = min2(320, (int)strlen(m->name) * 12 + 26);
@@ -1159,7 +1301,7 @@ static void nav(void) {
 	const Map *m = maps + game.map;
 	char s[64];
 	rect(bottom, 0, 0, 320, 240, NIGHT);
-	label(bottom, 12, 12, "FIELD GUIDE", 1, MINT, 20);
+	label(bottom, 12, 12, "START  WORLD MAP", 1, MINT, 20);
 	snprintf(s, sizeof s, "%s   /   %d", player_name, game.coins);
 	label(bottom, 155, 12, s, 1, WHITE, 26);
 	panel(bottom, 7, 30, 149, 151, INK);
@@ -1199,6 +1341,45 @@ static void nav(void) {
 	button(2, "X Save", INK);
 	button(3, "Y Load", INK);
 }
+static void atlas(void) {
+	const Map *m = maps + destination;
+	rect(bottom, 0, 0, 320, 240, NIGHT);
+	center(bottom, 160, 8, "WORLD MAP", 2, WHITE, 18);
+	panel(bottom, 6, 31, 308, 132, INK);
+	for (int i = 0; i < num_maps; i++) {
+		for (int j = 0; j < maps[i].n; j++) {
+			const Event *e = &maps[i].events[j];
+			if (e->kind != WARP) {
+				continue;
+			}
+			int x = pin_x(i), y = pin_y(i);
+			int dx = pin_x(e->ref) - x, dy = pin_y(e->ref) - y;
+			int n = max2(abs(dx), abs(dy));
+			for (int k = 1; k < n; k++) {
+				rect(bottom, x + dx * k / n, y + dy * k / n, 2, 2, RGB(0x446886));
+			}
+		}
+	}
+	for (int j = 0; j < num_maps; j++) {
+		int x = pin_x(j), y = pin_y(j);
+		if (j == destination) {
+			oval(bottom, x, y, 8, 8, GOLD);
+		}
+		oval(bottom, x, y, 5, 5, j == game.map ? MINT : (visited & (UINT64_C(1) << j)) ? WHITE
+																					   : RGB(0x8099b0));
+		if (maps[j].flags & FLY_IN) {
+			oval(bottom, x, y, 2, 2, INK);
+		}
+	}
+	center(bottom, 160, 168, m->name, 1, WHITE, 48);
+	center(bottom, 160, 181, *m->group ? m->group : "D-pad or tap a pin", 1, CYAN, 48);
+	const char *buttons[] = { "A Fly", "X Rope", travel == 3 ? "Y Walk" : "Y Bike", travel == 4 ? "L Walk" : "L Surf", "B Back" };
+	for (int i = 0; i < 5; i++) {
+		panel(bottom, i * 64 + 2, 198, 60, 37, i == 4 ? MINT : INK);
+		center(bottom, i * 64 + 32, 213, buttons[i], 1, i == 4 ? NIGHT : WHITE, 9);
+	}
+}
+
 static void landing(void) {
 	if (cover) {
 		rect(top, 0, 0, 400, 240, NIGHT);
@@ -1332,6 +1513,8 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 			panel(top, 11, 170, 378, 62, WHITE);
 			lines(1);
 			label(top, 372, 215, "A", 1, INK, 1);
+		} else if (mode == ATLAS) {
+			atlas();
 		} else if (mode != FIELD) {
 			inventory();
 		}

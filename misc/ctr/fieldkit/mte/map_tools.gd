@@ -1,5 +1,6 @@
 extends RefCounted
 ## Only the installed companion may run. A project can supply data, never a launcher.
+const WORLD := "data/world.tsv"
 const DELTA := "data/field.mted"
 const PENDING := "MapWork/pending"
 const INDEX := "MapWork/zones.tsv"

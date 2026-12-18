@@ -1,6 +1,7 @@
 extends Control
 ## Desktop authoring only. Games run on the Nintendo 3DS target.
 const AudioEditor = preload("audio_editor.gd")
+const ZoneManager = preload("zone_manager.gd")
 const Navigation = preload("navigation.gd")
 const NativeBuild = preload("independent_build.gd")
 const Context = preload("context.gd")
@@ -19,6 +20,8 @@ var store := Store.new()
 var status := Label.new()
 var body := VBoxContainer.new()
 var nav := Navigation.new()
+var zones
+var pending_world := ""
 var workspace: Control
 var dialog := FileDialog.new()
 var action := ""
@@ -143,6 +146,7 @@ func _home() -> void:
 	nav.mark("")
 
 func _clear() -> void:
+	_close_world()
 	if active_page in ["pokemon","pokedex"] and is_instance_valid(workspace):
 		last_species = workspace.key
 	if active_page=="maps" and is_instance_valid(workspace):
@@ -163,6 +167,9 @@ func _opening(section: int) -> void:
 	nav.mark(["icon","cover","intro"][section])
 
 func _can_leave() -> bool:
+	if is_instance_valid(zones) and zones.dirty:
+		status.text = "Save or revert your map changes first."
+		return false
 	if assets.busy() or open_project.busy():
 		status.text = "Finish or cancel the asset backup first."
 		return false
@@ -197,12 +204,99 @@ func _refresh() -> void:
 func _card_view(command: String) -> void:
 	_refresh()
 	nav.mark(command)
+	if pending_world and not workspace.busy():
+		var view := pending_world
+		pending_world = ""
+		if workspace.maps.visible:
+			if is_instance_valid(zones):
+				zones.queue_free()
+				zones = null
+			_open_world.call_deferred(view)
+		elif is_instance_valid(zones):
+			# Keep coordinates and form values when a native validation fails.
+			workspace.hide()
+			zones.show()
+			zones.info.text = workspace.status.text
+			zones.dirty = true
+			zones.reset.disabled = false
+			nav.mark(zones.page)
+
+func _close_world() -> void:
+	if not is_instance_valid(zones): return
+	if mode=="card":
+		workspace.maps.selected = int(zones.current)
+		workspace.maps.search.clear()
+		workspace.maps.added.button_pressed = false
+		workspace.maps._filter()
+	else:
+		last_map = zones.current
+	workspace.show()
+	zones.hide()
+	zones.queue_free()
+	zones = null
+
+func _world_job(op: String, args: Array, key: String, view: String) -> void:
+	if op=="edit":
+		_close_world()
+	else:
+		zones.hide()
+		workspace.show()
+		workspace.maps.search.clear()
+		workspace.maps.added.button_pressed = false
+	workspace.maps.selected = int(key)
+	pending_world = view
+	workspace._map_job(op,args)
+
+func _world_route(command: String, key: String) -> void:
+	if command=="map_music":
+		if mode=="card": AudioEditor.launch(self,"zone",key,workspace.card,workspace.source_path)
+		else: AudioEditor.launch(self,"map",key)
+	elif mode=="card":
+		workspace.maps.focus_tool(command)
+		_world_job("edit",[key],key,zones.page)
+	else:
+		_navigate(command)
+
+func _open_world(command: String) -> void:
+	if is_instance_valid(zones):
+		zones.show_page(command)
+		return
+	if not _can_leave(): return
+	var card := mode=="card"
+	if card:
+		if not workspace.maps.visible or not FileAccess.file_exists(Context.root.path_join("MapWork/world.tsv")):
+			workspace._settings()
+			pending_world = command
+			workspace._map_job("prepare",[])
+			return
+	elif active_page!="standalone":
+		_show_page("standalone")
+	var panel := ZoneManager.new()
+	body.add_child(panel)
+	var error := panel.open(workspace.maps.zones if card else [],str(workspace.maps.selected) if card else last_map,command,card)
+	if error:
+		panel.queue_free()
+		status.text = error
+		return
+	zones = panel
+	panel.job.connect(_world_job)
+	panel.route.connect(_world_route)
+	panel.changed_view.connect(func(view,key):
+		nav.mark(view)
+		if mode=="standalone": last_map = key
+		else: workspace.maps.selected = int(key))
+	workspace.hide()
+	if card: panel.info.text = workspace.status.text
+	nav.mark(command)
 
 func _built(path: String) -> void:
 	last_build = path
 	_refresh()
 
 func _save_current() -> void:
+	if is_instance_valid(zones):
+		if zones.dirty: zones.save()
+		return
 	if active_page=="card" and workspace.maps.visible:
 		workspace.navigate("sync")
 		return
@@ -274,6 +368,12 @@ func _navigate(command: String) -> void:
 	if not nav.available(command) or open_project.busy() or assets.busy():
 		return
 	status.text = ""
+	if mode in ["card","standalone"] and command in ZoneManager.PAGES:
+		_open_world(command)
+		return
+	if is_instance_valid(zones) and command!="save":
+		if not _can_leave(): return
+		_close_world()
 	match command:
 		"standalone","source","open","pack","restore": _choose(command)
 		"backups": _asset_backups()
@@ -293,7 +393,7 @@ func _navigate(command: String) -> void:
 			var section: String = {"map_music":"map","event_audio":"event","trainer_audio":"trainer","music":"map"}[command]
 			if mode=="card":
 				var card_section: String = {"map_music":"zone","event_audio":"shared_event","trainer_audio":"shared_trainer","music":"card"}[command]
-				AudioEditor.launch(self,card_section,"",workspace.card,workspace.source_path)
+				AudioEditor.launch(self,card_section,str(workspace.maps.selected) if command=="map_music" else "",workspace.card,workspace.source_path)
 			else:
 				AudioEditor.launch(self,section,last_map if section=="map" else "")
 		"output":

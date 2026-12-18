@@ -1,0 +1,120 @@
+extends SceneTree
+## Run with an optional empty output directory to build a two-map test game.
+const Studio = preload("res://mte/studio.tscn")
+const Context = preload("res://mte/context.gd")
+const Build = preload("res://mte/independent_build.gd")
+const Z = preload("res://mte/zone_data.gd")
+const Brush = preload("res://addons/map_painter/brush.gd")
+var failures := 0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(ok: bool, description: String) -> void:
+	if not ok:
+		printerr("FAIL ",description)
+		failures += 1
+
+func run() -> void:
+	var base := ProjectSettings.globalize_path("user://zones "+Crypto.new().generate_random_bytes(8).hex_encode())
+	DirAccess.make_dir_recursive_absolute(base)
+	var studio = Studio.instantiate()
+	root.add_child(studio)
+	studio.action = "standalone"
+	studio._selected(base.path_join("Cedar Valley.mteproj"))
+	studio._navigate("zones")
+	var panel = studio.zones
+	check(is_instance_valid(panel) and panel.current=="start","Zone Manager "+studio.status.text)
+	studio._navigate("new_map")
+	panel.fields.name.text = "Cedar Hall"
+	panel.fields.width.value = 14
+	panel.fields.height.value = 14
+	panel.fields.indoor.button_pressed = true
+	panel.fields.link.button_pressed = true
+	panel.fields.ay.value = 8
+	panel.fields.bx.value = 7
+	panel.fields.by.value = 5
+	studio._navigate("build")
+	check(studio.zones==panel and panel.dirty and not studio.dialog.visible,"Protect changes")
+	studio._navigate("save")
+	check(panel.current!="start" and panel.page=="properties","Create and connect "+panel.info.text)
+	var hall: String = panel.current
+	var maps := Context.read_table("maps")
+	check(maps.size()==2 and maps.start.events[0].map==hall and maps[hall].events[0].map=="start","Paired doors")
+	var before := maps.duplicate(true)
+	check(Z.connect_pair(maps,"start",Vector2i(2,3),hall,Vector2i(7,5))!="" and maps==before,"Reject half link")
+	check(Z.connect_pair(maps,"start",Vector2i(1,17),hall,Vector2i(3,3))!="" and maps==before,"Require clear return space")
+	check(Z.validate({"camera":4},maps)!="" and Z.validate({"landing":4},maps)!="" and Z.validate({"rate":101},maps)!="","Check options")
+	panel.fields.entry.select(3)
+	panel.save()
+	check(panel.info.text.contains("message"),"Require entry text")
+	panel.fields.entry_text.text = "Welcome to Cedar Hall!"
+	panel.fields.exit.select(1)
+	panel.fields.exit_text.text = "See you soon!"
+	panel.fields.fly.button_pressed = true
+	panel.fields.escape.button_pressed = true
+	panel.fields.camera.select(1)
+	panel.fields.landmark.select(2)
+	panel.fields.rate.value = 42
+	panel.save()
+	check(not panel.dirty,"Save properties "+panel.info.text)
+	studio._navigate("atlas")
+	panel.fields.x.value = 74
+	panel.fields.y.value = 68
+	await process_frame
+	panel.save()
+	panel._follow("start")
+	studio._navigate("properties")
+	panel.fields.weather.select(1)
+	panel.fields.landing.button_pressed = true
+	panel.fields.group.text = "Cedar Valley"
+	panel.fields.x.value = 19
+	panel.fields.y.value = 27
+	panel.save()
+	await process_frame
+	await process_frame
+	check(panel.size.x<=1280 and panel.size.y<=620,"Workspace fit "+str(panel.size))
+	studio._navigate("maps")
+	await process_frame
+	var painter = studio.workspace
+	check(painter.board.id=="start","Open selected terrain")
+	var map: Dictionary = painter.board.map
+	painter.doc.begin("start")
+	map.encounters = [{"id":"moss","weight":100,"levels":[2,4]}]
+	for i in [1,3,5,7,9,11,13,15,17,19,21,23]:
+		for y in [0,16]:
+			Brush.rectangle(map,"detail",Vector2i(i,y),Vector2i(i,y),"t")
+	Brush.rectangle(map,"ground",Vector2i(0,7),Vector2i(23,9),"p")
+	Brush.rectangle(map,"ground",Vector2i(4,0),Vector2i(6,17),"w")
+	Brush.rectangle(map,"ground",Vector2i(4,7),Vector2i(6,9),"b")
+	Brush.rectangle(map,"detail",Vector2i(15,3),Vector2i(20,5),"x")
+	Brush.rectangle(map,"detail",Vector2i(13,11),Vector2i(19,13),"h")
+	painter.doc.finish()
+	painter._preview()
+	await process_frame
+	await process_frame
+	var preview = painter.preview
+	check(preview.tile_count==432 and preview.groups.b.size()==9 and preview.groups.door.size()==1 and preview.groups.crown.size()==24,"3D unsaved tiles and events")
+	check(preview.camera.size>3 and painter.doc.dirty(),"Preview stays read only")
+	preview.queue_free()
+	await process_frame
+	check(painter.doc.validate()=="",painter.doc.validate())
+	painter._save()
+	studio._navigate("zones")
+	panel = studio.zones
+	check(panel.rows.size()==2 and panel.rows[hall].indoor and panel.rows[hall].x==74 and panel.rows[hall].landmark==2 and panel.rows[hall].entry==3,"Saved properties")
+	studio._navigate("connections")
+	panel.fields.ax.value = 9
+	panel.fields.ay.value = 13
+	panel.fields.bx.value = 4
+	panel.fields.by.value = 9
+	panel.save()
+	check(Context.read_table("maps").start.events.size()==2,"Connect existing maps "+panel.info.text)
+	var args := OS.get_cmdline_user_args()
+	if args.size():
+		var build := Build.new()
+		check(build.build(args[0].path_join("world.cia")),build.error)
+	studio.free()
+	await process_frame
+	print("World tools and painter 3D preview failures = ",failures)
+	quit(1 if failures else 0)

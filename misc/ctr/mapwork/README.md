@@ -9,7 +9,7 @@ The same ten menus stay at the top of Studio in both project types. The row belo
 | Menu | Common tasks |
 | --- | --- |
 | Project | Create, open, save, back up, restore or close a project |
-| World | Choose a map, edit terrain and encounters, work with tilesets or sync cartridge maps |
+| World | Group zones, create maps, edit properties, link doors, place pins, paint terrain or sync cartridge maps |
 | Events | Edit map events, NPC dialog and warps |
 | Database | Edit Pokémon and Pokédex separately. Standalone projects also have moves, trainers and items |
 | Characters | Place NPCs or assign standalone player and rival artwork |
@@ -20,6 +20,35 @@ The same ten menus stay at the top of Studio in both project types. The row belo
 | Build | Create a .cia or .3ds and find the last successful build in this session |
 
 In a cartridge project, choose **Game Settings → Select original .3ds** to reconnect the source. Map tools open a zone list with instructions for the selected task. Choose a zone and open it in Porymap3D. Save and close that separate window to return to Studio. Changes must finish syncing before you build.
+
+## Build a connected world
+
+A location is a folder for related maps. For example, put a town, the inside of its Pokémon Center and the upstairs room in the same location group. Each playable map has its own zone entry. Changing a group leaves the map IDs and travel links intact.
+
+1. Choose **World → Zone Manager**. Select a map in the location tree. Search by a name or an exact ID such as **#6**. Select a connected map to follow its door.
+2. Choose **New map**. Enter a name and size. Standalone uses tiles. New from 3DS uses 40 × 40 tile regions and takes the current map as a template. The workshop assigns new IDs and prepares the native resources. Omega Ruby allocates slots in blocks of four, so spare entries can appear after a new map.
+3. To link the new map immediately, check **Add a two-way door**. For two existing maps use **Map Connections**. Pick the destination. Click a door position on each plan. Green marks open terrain, cyan shows existing doors and gold marks your selection. Leave one free tile directly below both doors. The plans show ground collision. Save checks the final coordinates, other events and shared resources. Use the numeric fields for exact tiles or a raised doorway. Save both ends together.
+4. Choose **Map Properties**. Set the name, location group, indoor setting, weather, lighting, camera, battle scene and travel permissions. Save before following the buttons for music, wild encounters, events, tilesets or terrain.
+5. Choose **World Map**, select a map in the tree and click where its pin should go. Lines show that map’s exits. Save the pin. Use **Ctrl+S** to save the current form and **Revert** to discard an unsaved change.
+
+### View a painted map in 3D
+
+- In standalone, choose **World → Maps & terrain** and press **F3** or click **3D view**. Drag to orbit, right-drag to pan, use the wheel to zoom and choose **Fit** to start over. Toggle event markers and painted walls. The view includes unsaved strokes and assigned brush meshes. Basic scenery and unassigned actors use simple shapes. Close the preview to resume painting.
+- In New from 3DS, open a zone in the workshop. Use **Design map → Preview game model** or **F3**. Save the layout and compile it to the zone before closing the workshop. Use **World → Sync map changes** if a session was interrupted.
+
+These are editing previews. Build a game and use both 3DS displays to check the final camera, lighting, events and collisions.
+
+### What runs in the game
+
+| Setting | Standalone | New from 3DS |
+|---|---|---|
+| Environment | Choose a lighting and camera preset and a battle backdrop. Weather affects the field and evolution conditions. | Choose an existing camera and lighting source. Lighting edits separate shared area data. Indoor controls the skybox. Battle scenes, transitions and weather use the game's own settings. |
+| Encounters | Set a chance per tall-grass step and edit species, levels and weights in Wild encounters. | Open the selected map’s native encounter tables in the workshop. |
+| Arrival and departure | Show a message, heal the party or combine both on a map change. | In Map Connections, add a sign-style message on a walkable tile near a door. It runs when stepped on from either direction. The warp itself can skip the landing tile. For an entrance message choose a tile the player walks across after landing. |
+| Travel | Set cycling, running, Surf, Fly departure and landing, and the Escape Rope destination. A Fly landing must have been visited. | Set native cycling, running, Fly departure and Escape Rope permissions. Existing story requirements still apply. Disabling Surf blocks supported water tiles in this zone. Re-enable to restore unchanged tiles. Reapply the setting after painting new water. |
+| Pins and landmarks | Pins appear on the lower screen. Evolution landmarks are active whole-map conditions. | Town map groups affect the native map. Free pin positions and landmark tags are project notes. The built-in evolution sites stay in place. Use the shortcuts to connect a route to the original areas. |
+
+In standalone, press **Start** or tap the map header to open the lower-screen World Map. Select a pin with the D-pad or touch, then press **A** to Fly, **X** for Escape Rope, **Y** to cycle, **L** for Surf or **B** to return. Return to land before leaving Surf. The map remembers visited locations when you save.
 
 ## Add a cry or music
 
@@ -34,7 +63,7 @@ The project keeps its own recordings. Include the audio folder and data/audio.js
 
 ### Standalone
 
-- **World → Map properties · Music** sets the default theme, day (6 am to 6 pm), night, cycling, surfing and wild battle music. Time is checked when choosing the map theme. Set **Keep previous music** on a destination for seamless transitions.
+- **World → Map music** sets the default theme, day (6 am to 6 pm), night, cycling, surfing and wild battle music. Time is checked when choosing the map theme. Set **Keep previous music** on a destination for seamless transitions.
 - **Events → Audio commands** attaches one action to a saved map event. Play, stop, fade in, fade out, pause, resume or restore the map theme. A fanfare, effect or cry plays once over the music. Start cycling, start surfing and walk select the movement mode and matching theme. A fade command uses one second if no fade is set.
 - **Database → Trainer themes** has encounter, battle, victory and defeat music for each trainer. An assigned cry plays on entry to battle, partner changes and evolution.
 
@@ -58,7 +87,7 @@ For standalone playback put your own DSP firmware at `/3ds/dspfirm.cdc` on the s
 ### New from 3DS
 
 - The cartridge library still holds 1,024 entries. Attach the original unencrypted Omega Ruby Rev 2 image. Use **Preview original** or **Make editable copy** to bring an existing sound into the library. To copy a cry, leave the destination selected and search the original sounds for the donor.
-- **World → Map properties · Music** assigns an imported song to a map using a free slot. Assigning that same song to another map reuses the slot. **Use on map** also lets you pick a built-in track. To free a slot, restore any maps that use it and then restore the slot.
+- **World → Map music** assigns an imported song to a map using a free slot. Assigning that same song to another map reuses the slot. **Use on map** also lets you pick a built-in track. To free a slot, restore any maps that use it and then restore the slot.
 - There are 27 additional streams backed by previously silent music IDs. The editor reserves silence used by startup and stock maps. Custom scripts calling another formerly silent ID may now play music. A named slot changes a shared theme throughout the game. **Shared event music** and **Shared trainer themes** change existing themes. Per-event playback commands, per-trainer rules and time-based map overrides are standalone features.
 - Each assigned cry appends a separate wave and updates the selected cry record. There are 824 addressable Pokémon and form records. Keldeo's alternate form shares its base cry. Keep each cry at or below 2.83 seconds. The game still applies its native performance effects.
 - Cartridge builds accept up to 160 MiB of assigned PCM, subject to available card space. The original image is read-only. Build to a new filename and check the specific scene in Azahar with both screens visible.

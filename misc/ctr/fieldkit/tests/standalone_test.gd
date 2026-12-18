@@ -122,7 +122,7 @@ func _run() -> void:
 	var native := Build.new()
 	check(native.compile_world(),native.error)
 	var bytes := native.buffer.data_array
-	check(bytes.size() > 100 and bytes.decode_u32(0)==0x3445544d and bytes.decode_u32(4)==uid.hex_to_int(),"World header")
+	check(bytes.size() > 100 and bytes.decode_u32(0)==0x3545544d and bytes.decode_u32(4)==uid.hex_to_int(),"World header")
 	var backup := base.path_join("test.mtepack")
 	check(store.pack(backup),store.error)
 	check(store.create_independent(base.path_join("second"),"New project"),store.error)

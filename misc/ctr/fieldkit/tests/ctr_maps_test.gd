@@ -40,7 +40,33 @@ func _run() -> void:
 	panel.search.text = "absent"
 	panel.search.text_changed.emit(panel.search.text)
 	check(panel.edit.disabled, "empty results")
+	var screens := preload("res://mte/zone_manager.gd").new()
+	root.add_child(screens)
+	var lines := ""
+	for zone in panel.zones:
+		lines += "\t".join([zone[0],"revision","0","6","3","9","1","1","0","1","0","0","-1","1","1","","45","18","0","0","1","40","40","5,7,6,0","","0","0"])+"\n"
+	store._write(Context.root.path_join("MapWork/world.tsv"),lines.to_utf8_buffer())
+	check(not screens.open(panel.zones,"536","properties",true),"Native properties")
+	check(screens.fields.fly.button_pressed and screens.fields.weather.selected==3,"Native flags and weather")
+	var jobs := []
+	screens.job.connect(func(op,values,focus,view): jobs.append([op,values,focus,view]))
+	screens.fields.indoor.button_pressed = true
+	screens.save()
+	check(jobs[0][0]=="zone-set" and jobs[0][1].size()==19 and jobs[0][1][3]=="-" and jobs[0][1][6]=="1","Native property transaction")
+	screens.show_page("connections")
+	screens.save()
+	check(jobs[1][0]=="zone-connect" and jobs[1][1].size()==9,"Native door pair")
+	screens.fields.message.text = "Welcome"
+	screens._trigger()
+	check(jobs[2][0]=="zone-trigger" and jobs[2][1][4]=="9","Doorway message")
+	screens.show_page("atlas")
+	screens.fields.y.value = 54
+	screens.save()
+	check(jobs[3][1][5]=="54" and jobs[3][1][7]=="3","Pin without climate changes")
+	screens.free()
 	panel.free()
+	var notes := "536\tQ2VkYXI=\t45\t18\t0\t0\t1\t\t\n".to_utf8_buffer()
+	store._write(Context.root.path_join(Maps.WORLD),notes)
 	var checkpoint := base.path_join("safe.mtepack")
 	var pending := Context.root.path_join(Maps.PENDING)
 	store._write(pending, PackedByteArray([1]))
@@ -64,6 +90,7 @@ func _run() -> void:
 	check(FileAccess.file_exists(Context.root.path_join("layouts/River.p3l")) and FileAccess.file_exists(Context.root.path_join("layouts/zone-6.p3t")), "layouts restored")
 	check(FileAccess.get_file_as_bytes(Context.root.path_join(library)) == kit, "kit restored")
 	check(not FileAccess.file_exists(Context.root.path_join(Maps.INDEX)), "workspace excluded")
+	check(FileAccess.get_file_as_bytes(Context.root.path_join(Maps.WORLD))==notes,"Preserve world settings")
 	store._write(Context.root.path_join(Maps.DELTA), PackedByteArray([1,2,3]))
 	check(not store.validate_active(), "bad checksum")
 	Context.root = ""

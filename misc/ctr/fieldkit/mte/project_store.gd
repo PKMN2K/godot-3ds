@@ -287,7 +287,7 @@ static func _kit_valid(name: String, data: PackedByteArray) -> bool:
 	return name == "layouts/blender-" + digest.hex_encode() + ".mtetiles"
 
 static func allowed(path: String) -> bool:
-	if Audio.valid_file(path) or path in [MANIFEST, Card.TABLE, Maps.DELTA] or _layout(path) or Sequence.valid_path(path, true) or Independent.media_path(path):
+	if Audio.valid_file(path) or path in [MANIFEST, Card.TABLE, Maps.WORLD, Maps.DELTA] or _layout(path) or Sequence.valid_path(path, true) or Independent.media_path(path):
 		return true
 	for table in TABLES:
 		if path == "data/%s.json" % table:
@@ -341,6 +341,10 @@ func pack(path: String) -> bool:
 		if FileAccess.file_exists(Context.root.path_join(Maps.PENDING)):
 			return _fail(Maps.FINISH)
 		files.append(Card.TABLE)
+		if FileAccess.file_exists(Context.root.path_join(Maps.WORLD)):
+			if DirAccess.open(Context.root).is_link(Maps.WORLD):
+				return _fail("Linked world settings are unsupported.")
+			files.append(Maps.WORLD)
 		if FileAccess.file_exists(Context.root.path_join(Maps.DELTA)):
 			files.append(Maps.DELTA)
 		var layouts := DirAccess.open(Context.root.path_join("layouts"))
@@ -446,12 +450,12 @@ func restore(path: String, dest: String) -> bool:
 			zip.close()
 			return _fail("Too many cartridge checkpoint entries.")
 		for name in names:
-			if name not in [MANIFEST, Card.TABLE, Maps.DELTA, "data/", "layouts/", "audio/"] and not _layout(name) and not Audio.valid_file(name):
+			if name not in [MANIFEST, Card.TABLE, Maps.WORLD, Maps.DELTA, "data/", "layouts/", "audio/"] and not _layout(name) and not Audio.valid_file(name):
 				zip.close()
 				return _fail("Unexpected cartridge checkpoint entry " + name)
 	else:
 		for name in names:
-			if name == Maps.DELTA or name.begins_with("layouts/"):
+			if name in [Maps.DELTA, Maps.WORLD] or name.begins_with("layouts/"):
 				zip.close()
 				return _fail("Cartridge data requires a cartridge checkpoint.")
 		for table in TABLES:

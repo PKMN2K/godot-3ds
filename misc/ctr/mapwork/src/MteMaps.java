@@ -86,6 +86,7 @@ public final class MteMaps {
 			s.append(i).append('\t').append(name.isEmpty() ? "Unnamed" : name).append('\t').append(m.id(ZoneResource.MAP, i)).append('\t').append(m.id(ZoneResource.AREA, i)).append('\n');
 		}
 		atomic(game.resolve("zones.tsv"), s.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		new NativeWorld(ws, project).index(m, game.resolve("world.tsv"));
 		return m.zones();
 	}
 	private void pack(WorkspaceSession ws) throws IOException {
@@ -167,6 +168,14 @@ public final class MteMaps {
 				return index(ws) + " zones ready. Open a map to edit its terrain and events.";
 			case "sync":
 				return sync(ws);
+			case "zone-set":
+			case "zone-connect":
+			case "zone-trigger":
+				check(!Files.exists(pending), "Sync pending changes first.");
+				NativeWorld world = new NativeWorld(ws, project);
+				String note = world.apply(a);
+				atomic(pending, new byte[] { 1 });
+				return note + " " + sync(ws);
 			case "import-tiles":
 				int zone = Integer.parseInt(a[5]);
 				check(zone >= 0 && zone < MasterTable.read(ws).zones(), "Select an existing map.");

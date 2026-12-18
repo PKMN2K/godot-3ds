@@ -1,5 +1,7 @@
 @tool
 extends Control
+const ZonePreview = preload("res://mte/zone_preview.gd")
+var preview
 const Context = preload("res://mte/context.gd")
 ## Visual map editor shared by the editor workspace and standalone scene.
 const Art = preload("res://mte/independent_art.gd")
@@ -333,6 +335,7 @@ func _tools(parent: Node) -> void:
 	zoom_label.custom_minimum_size.x = 50
 	nav.add_child(zoom_label)
 	_button(nav, " + ", board.zoom.bind(1.25))
+	if climate: _button(nav, "3D view   F3", _preview, "Inspect the current map including unsaved paint")
 	_button(nav, "Fit", board.fit, "Fit the entire map  (Home)")
 
 
@@ -597,6 +600,13 @@ func _check_map() -> void:
 	notify("Map data checked. No changes saved." if problem.is_empty() else problem, not problem.is_empty())
 
 
+func _preview() -> void:
+	if not climate or board.map.is_empty() or is_instance_valid(preview): return
+	preview = ZonePreview.new()
+	add_child(preview)
+	preview.open(board.map)
+
+
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:
 		return
@@ -610,6 +620,8 @@ func _input(event: InputEvent) -> void:
 			_: return
 	elif event.alt_pressed or event.shift_pressed:
 		return
+	elif event.keycode == KEY_F3 and climate:
+		_preview()
 	elif event.keycode == KEY_HOME:
 		board.fit()
 	elif not event_mode:

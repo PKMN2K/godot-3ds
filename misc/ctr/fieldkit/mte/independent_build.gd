@@ -354,7 +354,7 @@ func compile_world() -> bool:
 	var trainers := Context.read_table("trainers")
 	if maps.size()>64 or species.size()>512 or moves.size()>1024 or items.size()>128 or trainers.size()>512:
 		return _fail("Native limits are 64 maps, 512 species, 1,024 moves, 128 items and 512 trainers.")
-	_word(0x3445544d)
+	_word(0x3545544d)
 	_word(data.uid.hex_to_int())
 	_word(Context.project_id.sha256_text().left(8).hex_to_int())
 	_text(cfg.title)
@@ -393,8 +393,11 @@ func compile_world() -> bool:
 	for trainer in trainers.values():
 		_party(trainer,species.keys(),(starter+1)%species.size())
 	_word(maps.size())
-	for row in maps.values():
-		if not _map(row,maps.keys(),species.keys(),items.keys(),trainers.keys()):
+	var ids := maps.keys()
+	for key in ids:
+		var row: Dictionary = maps[key]
+		preload("zone_data.gd").write(buffer,row,ids,ids.find(key),ids.find(cfg.home),_text)
+		if not _map(row,ids,species.keys(),items.keys(),trainers.keys()):
 			return false
 	if not _evolutions(species,moves,items,maps):
 		return false

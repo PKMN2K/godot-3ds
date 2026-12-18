@@ -268,6 +268,8 @@ func _map_job(mode: String, extra: Array) -> void:
 		status.text = "Checking the original image and opening maps…"
 		if mode == "edit":
 			status.text = "Opening Porymap3D. Save and close its window to sync the project automatically."
+		elif mode.begins_with("zone-") or mode=="new":
+			status.text = "Checking the selected zones, saving changes and verifying map archives…"
 		elif mode == "sync":
 			status.text = "Packing changed map archives and verifying the project…"
 

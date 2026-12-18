@@ -108,6 +108,9 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 		if problem:
 			return species[id].name+" • "+problem
 	for map in maps.values():
+		var problem := preload("zone_data.gd").validate(map.get("world",{}),maps)
+		if problem:
+			return map.name+" • "+problem
 		if not Rules.whole(map.get("weather",0),0,Rules.WEATHER.size()-1) or not Rules.whole(map.get("landmark",0),0,3):
 			return "Check the map weather and evolution landmark."
 	var choices := slots(species)
