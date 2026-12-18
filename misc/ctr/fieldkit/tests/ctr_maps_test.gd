@@ -81,7 +81,7 @@ func _run() -> void:
 		while page.busy():
 			await process_frame
 		check(page.maps.visible and page.maps.zones.size() >= 536, "native zone list " + page.status.text)
-		page.maps.back.emit()
+		page.navigate("settings")
 		check(page.options.visible and page.source_row.visible, "return to cartridge")
 		page.free()
 	elif not args.is_empty():

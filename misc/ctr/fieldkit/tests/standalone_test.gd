@@ -24,7 +24,7 @@ func _run() -> void:
 	studio.action = "standalone"
 	studio._selected(base.path_join("Quiet Bay.mteproj"))
 	check(store.is_independent() and studio.active_page == "standalone",studio.status.text)
-	check(studio.standalone.visible and not studio.import_model.visible,"Wrong toolbar")
+	check(studio.nav.available("settings") and studio.nav.available("models") and not studio.nav.available("link"),"Wrong toolbar")
 	var page = studio.workspace
 	check(not page.dirty(),"Dirty on open")
 	var uid: String = page.cfg.standalone.uid

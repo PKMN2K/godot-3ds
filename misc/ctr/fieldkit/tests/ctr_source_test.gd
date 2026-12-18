@@ -73,7 +73,7 @@ func _real(path: String, dir: String) -> void:
 	check(page.busy() and not studio._can_leave(), "import locks navigation")
 	while is_instance_valid(page) and page.busy():
 		await process_frame
-	if not check(is_instance_valid(page) and store.is_card() and page.options.visible and not studio.nav.visible, "Studio import"):
+	if not check(is_instance_valid(page) and store.is_card() and page.options.visible and studio.nav.visible and studio.nav.available("pokemon"), "Studio import"):
 		studio.free()
 		return
 	var plan := Context.read_table("cartridge")
@@ -88,7 +88,7 @@ func _real(path: String, dir: String) -> void:
 		await process_frame
 	check(page.builder.digest == plan.source_sha256, "byte-identical clean rebuild")
 	check(not Card.new().build(path, clean, plan), "refuse output overwrite")
-	page.open_entries(false)
+	studio._navigate("pokemon")
 	while page.busy():
 		await process_frame
 	if not check(is_instance_valid(page.editor),"Open Pokémon"):
@@ -103,7 +103,7 @@ func _real(path: String, dir: String) -> void:
 	check(not page.dirty() and int(page.editor.controls["HP"].value)==old_hp,"reset species")
 	page.editor.controls["HP"].value = hp
 	check(page.editor._save(), "save Pokémon")
-	page._leave_entries()
+	studio._navigate("settings")
 	page.english.text = "3DS source test"
 	page.english.text_changed.emit(page.english.text)
 	check(page._save(), "save edits")
@@ -120,12 +120,12 @@ func _real(path: String, dir: String) -> void:
 	if not check(page.options.visible, "relink source"):
 		studio.free()
 		return
-	page.open_entries(false)
+	studio._navigate("pokemon")
 	while page.busy():
 		await process_frame
 	page.editor._load("252")
 	check(int(page.editor.controls["HP"].value)==hp and not page.dirty(),"loaded edited row")
-	page._leave_entries()
+	studio._navigate("settings")
 	var changed := dir.path_join("edited.3ds")
 	page.dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 	page._chosen(changed)

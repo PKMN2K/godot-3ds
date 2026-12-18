@@ -183,6 +183,7 @@ EDITOR_FILES = {
     "README.md",
     "mte/studio.tscn",
     "mte/studio.gd",
+    "mte/navigation.gd",
     "mte/asset_dialog.gd",
     "mte/asset_catalog.gd",
     "mte/asset_backup.gd",

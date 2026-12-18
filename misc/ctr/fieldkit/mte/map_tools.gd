@@ -3,7 +3,7 @@ extends RefCounted
 const DELTA := "data/field.mted"
 const PENDING := "MapWork/pending"
 const INDEX := "MapWork/zones.tsv"
-const FINISH := "Close the map window and use Maps & events → Sync changes before continuing."
+const FINISH := "Close the map window and use World → Sync map changes before continuing."
 
 static func validate(root: String, fingerprint: String) -> String:
 	var file := root.path_join(DELTA)

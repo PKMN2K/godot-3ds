@@ -1,9 +1,21 @@
 extends VBoxContainer
 ## Source-backed map browser. Editing, preview and compilation use the same
 ## Porymap3D window and project-local RomFS.
-signal back
 signal action(mode: String, args: Array)
 
+const GUIDES := {
+	"maps":"Open a map. Choose Terrain to adjust tiles or Design map to paint a layout and compile it to the zone.",
+	"new_map":"Open a starting location, then choose New Map in Porymap3D to create a blank map or copy a region.",
+	"events":"Open a map, then choose Events to edit NPCs, objects, warps and triggers.",
+	"talk":"Open a map and choose Events. Select an NPC, then Commands → Show text → Compile & assign.",
+	"actors":"Open a map and choose Events to place or edit an NPC.",
+	"warp":"Open a map, choose Events and edit the warp and its destination.",
+	"encounters":"Open a map, then edit its encounter tables in Porymap3D.",
+	"tiles":"Open a map, then choose Design map → Tileset to edit the palette or Objects to place scenery.",
+	"models":"Open a map and choose Design map → Blender / OBJ to import your models."
+}
+var command := "maps"
+var help := Label.new()
 var search := LineEdit.new()
 var added := CheckBox.new()
 var count := Label.new()
@@ -48,14 +60,13 @@ func _ready() -> void:
 	sync.text = "Sync changes"
 	sync.pressed.connect(func(): action.emit("sync", []))
 	actions.add_child(sync)
-	var return_button := Button.new()
-	return_button.text = "Back to cartridge"
-	return_button.pressed.connect(func(): back.emit())
-	actions.add_child(return_button)
-	var help := Label.new()
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help.text = "Choose New Map to add a location. In Design map, use Blender / OBJ to import brushes. Paint, compile to the zone, then save and close to sync."
 	add_child(help)
+	focus_tool("maps")
+
+func focus_tool(tool: String) -> void:
+	command = tool
+	help.text = GUIDES[tool]
 
 func refresh(path: String) -> void:
 	zones.clear()

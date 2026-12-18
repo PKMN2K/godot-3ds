@@ -4,7 +4,7 @@ const Context = preload("context.gd")
 const Store = preload("project_store.gd")
 const Project = preload("independent.gd")
 const Art = preload("independent_art.gd")
-const NativeBuild = preload("independent_build.gd")
+var fields := {}
 var store := Store.new()
 var art := Art.new()
 var cfg := {}
@@ -33,7 +33,6 @@ func _ready() -> void:
 	identity.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	identity.add_theme_color_override("font_color",Color("81e5c5"))
 	top.add_child(identity)
-	_button(top,"Build .cia…",_choose.bind("build"))
 	add_child(pane)
 	pane.size_flags_vertical = SIZE_EXPAND_FILL
 	add_child(status)
@@ -78,6 +77,7 @@ func _text(parent: Node, caption: String, target: Dictionary, key: String, limit
 	input.text = target[key]
 	input.text_changed.connect(func(value): target[key] = value)
 	_field(parent,caption,input)
+	fields[key] = input
 
 func _amount(parent: Node, caption: String, dict: Dictionary, key: String, limit: int) -> void:
 	var amount := SpinBox.new()
@@ -124,6 +124,7 @@ func _load_form() -> void:
 	status.text = ""
 	for child in pane.get_children():
 		child.free()
+	fields.clear()
 	var columns := HBoxContainer.new()
 	columns.size_flags_horizontal = SIZE_EXPAND_FILL
 	pane.add_child(columns)
@@ -140,7 +141,7 @@ func _load_form() -> void:
 	_choice(left,"Partner","species",cfg.starters[0],func(key): cfg.starters[0] = key)
 	_text(left,"Introduction",cfg,"intro",500)
 	_amount(left,"Funds",cfg,"funds",9999999)
-	_label(left,"Starting bag",true)
+	fields.bag = _label(left,"Starting bag",true)
 	var items := Context.read_table("items")
 	for key in items:
 		_amount(left,items[key].name,cfg.inventory,key,9999)
@@ -183,6 +184,23 @@ func _load_form() -> void:
 		if path.ends_with(".mtetiles") and Project.media_path("models/"+path):
 			_register("models/"+path)
 	_preview()
+
+func focus_tool(command: String) -> void:
+	var slots := {"icon":"icon","cover":"cover","hero":"hero","rival":"actor:rival","tiles":"tile:g","models":"tile:t"}
+	var focus: Control = slot
+	if slots.has(command):
+		for i in slot.item_count:
+			if slot.get_item_metadata(i)==slots[command]:
+				slot.select(i)
+				_preview()
+				break
+	elif command!="art":
+		focus = fields[{"settings":"title","title":"title","start":"hero","intro":"intro","bag":"bag"}[command]]
+	if command=="tiles" and not kit.disabled:
+		focus = kit
+	if focus.focus_mode!=FOCUS_NONE:
+		focus.grab_focus()
+	pane.ensure_control_visible.call_deferred(focus)
 
 func _change_id() -> void:
 	var ask := ConfirmationDialog.new()
@@ -309,18 +327,11 @@ func _sync_numbers(settings: Dictionary, saved: Dictionary) -> Dictionary:
 	return settings
 
 func _choose(kind: String) -> void:
-	if kind == "build" and dirty() and not _save():
-		return
 	action = kind
 	dialog.clear_filters()
 	dialog.current_file = ""
 	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	match kind:
-		"build":
-			dialog.title = "Build a new standalone Nintendo 3DS CIA"
-			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
-			dialog.add_filter("*.cia","Nintendo 3DS installation")
-			dialog.current_file = cfg.title.validate_filename()+".cia"
 		"asset":
 			dialog.title = "Choose artwork for "+slot.text
 			dialog.add_filter("*.png,*.jpg,*.jpeg,*.webp","Images")
@@ -333,10 +344,6 @@ func _choose(kind: String) -> void:
 	dialog.popup_centered_ratio(0.8)
 
 func _selected(path: String) -> void:
-	if action == "build":
-		var native := NativeBuild.new()
-		status.text = "Built "+path+"   /   "+identity.text if native.build(path) else native.error
-		return
 	if action == "blender":
 		if path.get_file().to_lower() not in ["blender","blender.exe"] or pending_slot != _key():
 			status.text = "Select the Blender executable for the same slot."

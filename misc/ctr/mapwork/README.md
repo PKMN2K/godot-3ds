@@ -2,6 +2,25 @@
 
 MTE-OR offers standalone games and edits to an existing Omega Ruby Rev 2 game. Source projects use Porymap3D 0.5 for native map and event editing. The companion runs in its own desktop window. Studio selects the project and zone, syncs saved edits, creates portable checkpoints and builds a dual-screen game card.
 
+## Find a tool
+
+The same ten menus stay at the top of Studio in both project types. The row below shows the open project, current tool and build format. Hover over a disabled command to see what it needs. Press **Ctrl+O** to open a project and **Ctrl+S** to save the current tool. Use **Project → Save checkpoint** for a portable copy.
+
+| Menu | Common tasks |
+| --- | --- |
+| Project | Create, open, save, back up, restore or close a project |
+| World | Choose a map, edit terrain and encounters, work with tilesets or sync cartridge maps |
+| Events | Edit map events, NPC dialogue and warps |
+| Database | Edit Pokémon and Pokédex separately. Standalone projects also have moves, trainers and items |
+| Characters | Place NPCs or assign standalone player and rival artwork |
+| Assets | Assign artwork or open the map tools for models and scenery |
+| Presentation | Edit the game label or choose standalone title artwork and introduction |
+| Game Settings | Change startup settings or reattach the original .3ds |
+| Playtest | Validate project data and find the dual-screen test instructions |
+| Build | Create a .cia or .3ds and find the last successful build in this session |
+
+In a cartridge project, choose **Game Settings → Select original .3ds** to reconnect the source. Map tools open a zone list with instructions for the selected task. Choose a zone and open it in Porymap3D. Save and close that separate window to return to Studio. Changes must finish syncing before you build.
+
 ## Edit Pokémon
 
 Open or create a project. For an existing project made with **New from 3DS**, attach the original image first. Choose **Pokémon** to edit stats, types, abilities, breeding, move lists and evolution paths. Choose **Pokédex** to edit entries, classification and measurements independently. Save one Pokémon before switching to another.
@@ -27,7 +46,7 @@ This is a local export. Store the ZIPs somewhere safe before removing an old wor
 
 ## Start a game without a ROM
 
-Extract the editor into a fresh folder and run **Open-MTE-OR.cmd**. Choose **New standalone** for a blank map and editable records. Use **Game, assets & CIA** to choose your title and assign artwork. Use **Pokémon** for species data, **Pokédex** for entries and **Moves, trainers & items** for the other records. In **Maps & events**, paint the map and place NPCs and exits. Save your changes, then use **Game, assets & CIA → Build .cia…**. Install the test build in Azahar and show both screens.
+Extract the editor into a fresh folder and run **Open-MTE-OR.cmd**. Choose **Project → New standalone** for a blank map and editable records. Open **Game Settings → General** to choose your title and **Assets → Game artwork** to assign artwork. Choose **Database** for Pokémon, Pokédex and other records. Paint terrain in **World → Maps & terrain** and place NPCs and exits through **Events**. Save your changes, then choose **Build → Build .cia…**. Install the test build in Azahar and show both screens.
 
 To edit a sample, use **Restore checkpoint** with its .mtepack file. A restored project keeps its title ID. Choose **Change installation ID…** if you want a separate installation. The [Studio guide](fieldkit/mte/README.md#build-a-standalone-game) covers asset formats, controls and limits. The upper screen renders maps and battles in 3D. Assign models for solid characters and terrain. PNG and JPEG artwork stays flat. The lower screen shows the map, portraits and touch controls.
 
@@ -44,17 +63,17 @@ After building, open the resulting .3ds in Azahar in a separate profile. Show bo
 1. Extract the entire MTE-OR folder to a writable location. Launch **Open-MTE-OR.cmd**. The first launch imports the Godot project. Keep the Windows x64 Java runtime, app and launcher together under MapWorkshop.
 2. Choose **New from 3DS** and supply your own unencrypted, complete 2 GiB Omega Ruby Rev 2 image (CTR-P-ECRA). You can select a ZIP or the first .zip.001 part if the first file is a .3ds or .cci. Keep all parts together. Choose a new project folder outside the installation. Allow about 1 GiB for the working files, 2 GiB per build and another 2 GiB if extracting an image.
 3. To resume, use **Open project** with project.mteproj or **Restore checkpoint** with a .mtepack and a new folder. Use **Select original .3ds** to attach the matching original. A rebuilt card has a different fingerprint.
-4. Open **Maps & events**. Search for a location or an exact zone such as **#6**. Double-click the row or choose **Open map & events**. The first visit extracts a working copy from the verified source.
+4. Open **World → Maps & terrain**. Search for a location or an exact zone such as **#6**. Double-click the row or choose **Open map & events**. The first visit extracts a working copy from the verified source.
 5. Start from a template with **New Map**. Choose blank or copied regions, set the name and dimensions and optionally connect both ends of a doorway. A 2 × 2 grid gives you 80 × 80 tiles. The first new zone is #536. The game needs a multiple of four zones, so #537–539 are editable spare slots. Use **Added maps** to find them.
 6. Use **Terrain** for a local adjustment. Use **Design map** for a complete region or a rectangular map. Save the editable .p3l directly in the suggested layouts folder. **Preview game model** (F3) requires OpenGL 2. **Compile to zone** replaces geometry, movement, collision and props for the target. Check entrances, heights, event positions and material warnings. Choose **Skip** for door wiring if you want to keep existing connections.
 7. Open **Events** to place a person, object, trigger or warp independently. For dialog, select the NPC, choose **Commands**, add **Show text**, then **Compile & assign**. Check map properties and encounter tables separately. Use **Save**, close the Porymap3D window and wait for the sync result in Studio.
-8. Choose **Save checkpoint** to preserve an editable copy. Use **Back to cartridge → Build .3ds** with a new filename. Start the resulting image in an isolated emulator profile with no conflicting mods or patches. The game retains its title ID and can see an existing save in the same profile.
+8. Choose **Save checkpoint** to preserve an editable copy. Use **Build → Build .3ds…** with a new filename. Start the resulting image in an isolated emulator profile with no conflicting mods or patches. The game retains its title ID and can see an existing save in the same profile.
 
 To practice independently, open MapWorkshop/Porymap3D.exe. Launch through MTE-OR for automatic project sync. See MapWorkshop/QUICKSTART.md for the detailed Porymap3D controls.
 
 ## Make a tileset from a Blender scene or OBJ
 
-Open a source-backed project and choose **Maps & events → Open map & events → Design map → Blender / OBJ…**. Pick a trusted .blend, .obj or .mtetiles file. On Windows, point the first conversion at your installed blender.exe. Blender 4.3.2 was used for testing. The converter runs Blender in the background with automatic script execution disabled. For headless use, put Blender on PATH or set MTE_BLENDER to the full path of its executable. A converted .mtetiles file and a restored checkpoint work without Blender.
+Open a source-backed project and choose **World → Maps & terrain → Open map & events → Design map → Blender / OBJ…**. Pick a trusted .blend, .obj or .mtetiles file. On Windows, point the first conversion at your installed blender.exe. Blender 4.3.2 was used for testing. The converter runs Blender in the background with automatic script execution disabled. For headless use, put Blender on PATH or set MTE_BLENDER to the full path of its executable. A converted .mtetiles file and a restored checkpoint work without Blender.
 
 1. Make a library of separate static assets. Place one tile, tree or building in each named object. The importer normalizes the positions. An entire town joined into one mesh becomes one asset. In Blender, parent components to a mesh or to an Empty with mte_name or mte_role to combine them into one brush. Set mte_ignore on helpers. The importer skips cameras, lights and objects hidden from render.
 2. For OBJ, use one named object per brush or separate named groups in a single object. Use the standard Blender OBJ axis settings (Y up, −Z forward). Keep the .mtl and images with the .obj. Export UVs and materials. Example names are Daisy_Meadow, Honeybrick_Path, Azure_Water, Cedar_Boardwalk, Citrus_Pine_Tree and Pink_Flower. Prefix ambiguous names with Tile_ or Prop_. OBJ loses Blender custom properties and collections.
@@ -105,7 +124,7 @@ Designs can span up to 8 × 8 regions. An object must fit inside one region. Who
 
 - MapWork holds local game files, the executable, pristine snapshots and the workspace. Keep the project private. Do not move or edit its files with the window open.
 - A checkpoint includes the plan, manifest, optional data/field.mted and .p3l, .p3t and .mtetiles files saved directly under layouts. It excludes source .blend and .obj files. Choose **Asset backups…** to include those originals alongside your editable project. It omits the original image, extracted game tree, executable, save and machine paths. Map changes can contain game-derived data. Keep these checkpoints private. The limits are 64 MiB per file, 256 MiB total and 4,096 entries.
-- If the editor closes unexpectedly, open **Maps & events → Sync changes**. Pending changes block builds, checkpoints and asset backups until sync completes. If an extraction is damaged, back up the whole project first. Restore a checked checkpoint into a fresh directory and reattach the original.
+- If the editor closes unexpectedly, open **World → Sync map changes**. Pending changes block builds, checkpoints and asset backups until sync completes. If an extraction is damaged, back up the whole project first. Restore a checked checkpoint into a fresh directory and reattach the original.
 - For an expanded map table the builder regenerates the matching executable changes from the original code and new table. It repacks archives in a temporary copy, updates file locations and integrity tables and preserves secondary partitions. Do not layer the same changes over the rebuilt image. Modified cards are unsigned and intended for emulator testing.
 - The separate animation editor exports its own mod. Those standalone exports are outside the map checkpoint.
 

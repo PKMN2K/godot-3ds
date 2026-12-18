@@ -1,6 +1,8 @@
 extends VBoxContainer
 ## The edit plan is portable. The selected source path only lives in memory.
 signal project_created
+signal view_changed(command: String)
+signal built(path: String)
 signal import_failed(message: String)
 
 const Context = preload("context.gd")
@@ -38,6 +40,9 @@ var status := Label.new()
 func _text(parent: Node, value: String, size := 16) -> Label:
 	var label := Label.new()
 	label.text = value
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if parent is HBoxContainer:
+		label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	label.add_theme_font_size_override("font_size", size)
 	parent.add_child(label)
 	return label
@@ -71,25 +76,16 @@ func _ready() -> void:
 	english.max_length = 63
 	english.text_changed.connect(func(value): plan.english_title = value.strip_edges(); _summary())
 	options.add_child(HSeparator.new())
-	var data := HBoxContainer.new()
-	options.add_child(data)
-	_button(data,"Pokémon",open_entries.bind(false))
-	_button(data,"Pokédex",open_entries.bind(true))
-	data.add_child(edits)
-	_text(options,"Pokémon    •    Edit stats, abilities, growth, moves and evolutions.")
-	_text(options,"Pokédex     •    Edit English entries, classification, measurements and color.")
+	options.add_child(edits)
+	_text(options, "Choose Database for Pokémon and Pokédex, or World and Events to work on maps.")
 	options.add_child(HSeparator.new())
 	var actions := HBoxContainer.new()
 	options.add_child(actions)
 	_button(actions, "Save settings", _save)
 	_button(actions, "Revert", _revert)
-	_button(actions, "Maps & events", _map_job.bind("prepare", []))
-	_button(actions, "Build .3ds", _select.bind(true))
 	add_child(maps)
 	maps.hide()
 	maps.action.connect(_map_job)
-	maps.back.connect(func(): maps.hide(); options.show(); source_row.show(); status.text = "")
-	_text(options, "Playtest the built .3ds in Azahar with both screens visible. Use a separate profile because the title ID stays the same.")
 	add_child(progress)
 	progress.hide()
 	add_child(status)
@@ -110,8 +106,58 @@ func busy() -> bool:
 func dirty() -> bool:
 	return plan != original or (is_instance_valid(editor) and editor.dirty())
 
+func _settings() -> void:
+	if is_instance_valid(editor):
+		last_mon = editor.key
+		editor.hide()
+		editor.queue_free()
+		editor = null
+		_summary()
+	maps.hide()
+	intro.show()
+	status.show()
+	source_row.show()
+	options.visible = not source_path.is_empty()
+	status.text = ""
+	view_changed.emit("settings")
+
+func navigate(command: String) -> void:
+	if busy() or dirty():
+		return
+	if command=="link":
+		_select(false)
+		return
+	if command=="settings":
+		_settings()
+		return
+	if source_path.is_empty():
+		return
+	match command:
+		"build":
+			_select(true)
+		"title":
+			_settings()
+			english.grab_focus()
+			view_changed.emit("title")
+		"pokemon","pokedex":
+			if is_instance_valid(editor) and editor.dex==(command=="pokedex"):
+				return
+			_settings()
+			open_entries(command=="pokedex")
+		_:
+			if command not in MapPanel.GUIDES and command!="sync":
+				return
+			if is_instance_valid(editor):
+				_settings()
+			if command!="sync":
+				maps.focus_tool(command)
+			if maps.visible and command!="sync":
+				view_changed.emit(command)
+			else:
+				_map_job("sync" if command=="sync" else "prepare",[])
+
 func open_entries(dex: bool) -> void:
-	if busy() or is_instance_valid(editor) or (dirty() and not _save()):
+	if source_path.is_empty() or busy() or is_instance_valid(editor) or (dirty() and not _save()):
 		return
 	show_dex = dex
 	if catalog == null:
@@ -138,23 +184,10 @@ func _show_entries() -> void:
 		original = plan.duplicate(true)
 		_summary()
 	)
-	editor.closed.connect(_leave_entries)
 	add_child(editor)
 	editor._load(catalog.forms.get(last_mon,last_mon) if show_dex else last_mon)
 	editor._refresh_menu()
-
-func _leave_entries() -> void:
-	if editor.dirty():
-		return
-	last_mon = editor.key
-	editor.hide()
-	editor.queue_free()
-	editor = null
-	intro.show()
-	status.show()
-	options.show()
-	source_row.show()
-	_summary()
+	view_changed.emit("pokedex" if show_dex else "pokemon")
 
 func _summary() -> void:
 	edits.text = "    %d Pokémon  •  %d Pokédex entries edited" % [plan.species.size()+plan.get("pokemon",{}).size(),plan.get("pokedex",{}).size()]
@@ -193,6 +226,9 @@ func _select(build: bool) -> void:
 	dialog.popup_centered_ratio(0.8)
 
 func _chosen(path: String) -> void:
+	if busy() or dirty():
+		return
+	_settings()
 	if dialog.file_mode == FileDialog.FILE_MODE_SAVE_FILE:
 		destination = path
 		# A failed rebuild must leave the linked source and its rows usable.
@@ -209,6 +245,8 @@ func unpack(archive: String, output: String, create_at: String) -> void:
 		status.text = "Extracting your 2 GiB source image…"
 
 func attach(path: String, create_at := "") -> void:
+	source_path = ""
+	info.text = "Select the matching original image."
 	pending = path
 	destination = create_at
 	catalog = null
@@ -241,6 +279,7 @@ func _start(kind: String, job: Callable) -> void:
 	if thread.start(job) != OK:
 		_finish_error("Could not start the 3DS worker.")
 		return
+	view_changed.emit("settings")
 	set_process(true)
 
 func _post(value: int, message: String) -> void:
@@ -252,10 +291,12 @@ func _progress(value: int, message: String) -> void:
 		status.text = message
 
 func _finish_error(message: String) -> void:
+	intro.show()
 	source_row.show()
 	options.visible = task in ["maps", "build", "records"]
 	progress.hide()
 	status.text = message
+	view_changed.emit("settings")
 	if task in ["create", "unpack"]:
 		import_failed.emit(message)
 
@@ -284,8 +325,10 @@ func _process(_delta: float) -> void:
 			_finish_error(result.message if result else "The map tool did not return a result.")
 			return
 		source_row.hide()
+		intro.hide()
 		maps.show()
 		maps.refresh(Context.root.path_join(Maps.INDEX))
+		view_changed.emit(maps.command)
 		status.text = result.message
 		if FileAccess.file_exists(Context.root.path_join(Maps.PENDING)):
 			status.text = Maps.FINISH
@@ -296,7 +339,9 @@ func _process(_delta: float) -> void:
 		return
 	if task == "build":
 		options.show()
-		status.text = "Built %s\nOpen this .3ds in Azahar with both screens visible.\nSHA-256  %s" % [destination, builder.digest]
+		built.emit(destination)
+		view_changed.emit("settings")
+		status.text = "Built %s\nSHA-256  %s" % [destination, builder.digest]
 		return
 	if task == "create":
 		if not store.create_card(destination, result):
@@ -313,7 +358,8 @@ func _process(_delta: float) -> void:
 	english.placeholder_text = card.english_name + "  (original)"
 	options.show()
 	_revert()
-	status.text = "Choose Pokémon, Pokédex or Maps & events to start editing. Allow 2 GiB for each build."
+	status.text = "Allow 2 GiB for each build. Choose Build → Build .3ds to export."
+	view_changed.emit("settings")
 
 func _exit_tree() -> void:
 	if thread.is_started():

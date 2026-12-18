@@ -50,7 +50,7 @@ func _run() -> void:
 	root.add_child(studio)
 	studio.action = "standalone"
 	studio._selected(base.path_join("Test.mteproj"))
-	check(studio.pokemon.visible and studio.pokedex.visible,"Separate navigation")
+	check(studio.nav.available("pokemon") and studio.nav.available("pokedex"),"Separate navigation")
 	studio._show_page("pokemon")
 	var page = studio.workspace
 	for i in 7:
@@ -90,6 +90,8 @@ func _run() -> void:
 	check(page._save() and Context.read_table("species").has("newling"),"Duplicate species "+page.info.text)
 	studio._show_page("pokedex")
 	page = studio.workspace
+	check(page.key=="newling","Keep newly duplicated species selected in Pokédex")
+	page._load("dew")
 	page.controls.Classification.text_changed.emit("Cloud")
 	page.controls.Entry.text = "Entry for the project"
 	page.controls.Entry.text_changed.emit()

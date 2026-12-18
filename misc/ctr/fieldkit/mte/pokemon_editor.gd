@@ -1,7 +1,6 @@
 extends VBoxContainer
 ## One editor for gameplay data and a separate Pokédex, both backed by the same
 ## species keys. Authoring never writes to the selected game image.
-signal closed
 signal saved(plan: Dictionary)
 const Rules = preload("pokemon_rules.gd")
 const CardData = preload("pokemon_card.gd")
@@ -233,7 +232,6 @@ func _build_panel() -> void:
 	header.add_theme_font_size_override("font_size",21)
 	top.add_child(header)
 	if card:
-		_button(top,"Back to cartridge",_close)
 		extra = _button(top,"Reset to original",_reset)
 	elif not dex:
 		extra = _button(top,"Duplicate…",_duplicate)
@@ -312,12 +310,6 @@ func _changed() -> void:
 			info.text = "Gender and starting friendship affect evolutions. Breeding, EVs, machines and tutors are saved for editing only."
 		else:
 			info.text = "In standalone games, abilities are labels. EV yields and extra ability slots are stored for editing."
-
-func _close() -> void:
-	if dirty():
-		_changed()
-		return
-	closed.emit()
 
 func _refresh_menu() -> void:
 	menu.clear()
@@ -724,7 +716,7 @@ func _requirement(v: Control, path: Array) -> void:
 			_field(v,"Party type" if method==39 else "Move type",_enum(types,path[1],set_arg))
 		"weather":
 			_field(v,"Weather",_enum(_indices(Rules.WEATHER),path[1],set_arg))
-			_note(v,"Set each map’s weather in Maps & events. This is a map setting, without visual effects.")
+			_note(v,"Set each map’s weather in World → Maps & terrain. This is a map setting, without visual effects.")
 		"stat":
 			_field(v,"Stat",_enum(_indices(Rules.FIELD_NAMES),path[1][0],func(n): path[1][0]=n))
 			_field(v,"At least",_number(path[1][1],1,999,func(n): path[1][1]=n))
@@ -734,7 +726,7 @@ func _requirement(v: Control, path: Array) -> void:
 		"objective","flag":
 			var choices_for_event := Rules.events(map_data,method==46)
 			if choices_for_event.is_empty():
-				_note(v,"Add a talk event in Maps & events first." if method==46 else "Add a trainer or pickup in Maps & events first.",WARN)
+				_note(v,"Add a talk event from the Events menu first." if method==46 else "Add a trainer or pickup from the Events menu first.",WARN)
 			else:
 				_field(v,"Event",_pick("Event",choices_for_event,path[1],set_arg))
 		"custom":

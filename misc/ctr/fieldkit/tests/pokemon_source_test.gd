@@ -31,7 +31,7 @@ func go():
 		print("FAIL ", ui.status.text)
 		quit(1)
 		return
-	ui.open_entries(false)
+	studio._navigate("pokemon")
 	while ui.busy(): await process_frame
 	if not ui.editor:
 		print("FAIL ", ui.status.text)
@@ -87,9 +87,7 @@ func go():
 	page.row.tutor=[0,8,37,56,70]
 	assert(page.dirty() and not studio._can_leave())
 	assert(page._save(),page.info.text)
-	page._close()
-	await process_frame
-	ui.open_entries(true)
+	studio._navigate("pokedex")
 	page = ui.editor
 	await process_frame
 	await process_frame
@@ -101,9 +99,7 @@ func go():
 	assert(page.row.weight==123)
 	page.row.color=4
 	assert(page._save(),page.info.text)
-	page._close()
-	await process_frame
-	ui.open_entries(false)
+	studio._navigate("pokemon")
 	page = ui.editor
 	assert(page.row.base.hp==66 and page.row.ability=="1" and page.row.name=="Sprout")
 	page._show_tab(3)
@@ -111,7 +107,7 @@ func go():
 	page._show_tab(0)
 	page.controls.HP.value=67
 	assert(page._save(),page.info.text)
-	page._close()
+	studio._navigate("settings")
 	assert(store.pack(base.path_join("test.mtepack")),store.error)
 	assert(store.restore(base.path_join("test.mtepack"),base.path_join("recovery")),store.error)
 	var plan = Context.read_table("cartridge")

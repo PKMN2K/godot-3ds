@@ -1,5 +1,7 @@
 extends Control
 ## Desktop authoring only. Games run on the Nintendo 3DS target.
+const Navigation = preload("navigation.gd")
+const NativeBuild = preload("independent_build.gd")
 const Context = preload("context.gd")
 const Store = preload("project_store.gd")
 const Painter = preload("res://addons/map_painter/painter.gd")
@@ -14,67 +16,43 @@ var open_project := ProjectOpen.new()
 var assets := AssetDialog.new()
 var store := Store.new()
 var status := Label.new()
-var location := Label.new()
 var body := VBoxContainer.new()
-var nav := HBoxContainer.new()
+var nav := Navigation.new()
 var workspace: Control
 var dialog := FileDialog.new()
 var action := ""
 var restore_path := ""
 var card_path := ""
 var zip_path := ""
-var pokemon: Button
-var pokedex: Button
-var database: Button
-var standalone: Button
-var openings: Array[Button] = []
-var import_model: Button
 var active_page := ""
-var workspace_buttons: Array[Button] = []
+var last_build := ""
+var last_species := ""
+var last_map := ""
+var mode := ""
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
+	var background := ColorRect.new()
+	background.color = Navigation.INK
+	background.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	background.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(background)
 	var shell := VBoxContainer.new()
 	shell.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	shell.add_theme_constant_override("separation", 8)
+	shell.add_theme_constant_override("separation",0)
 	add_child(shell)
-	var margin := MarginContainer.new()
-	for side in ["left", "right", "top"]:
-		margin.add_theme_constant_override("margin_" + side, 12)
-	shell.add_child(margin)
-	var header := VBoxContainer.new()
-	margin.add_child(header)
-	var title := Label.new()
-	title.text = ProjectSettings.get_setting("application/config/name")
-	title.add_theme_font_size_override("font_size", 24)
-	header.add_child(title)
-	location.text = "No project open"
-	location.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	header.add_child(location)
-	var projects := HFlowContainer.new()
-	header.add_child(projects)
-	_button(projects, "New standalone", func(): _choose("standalone"))
-	_button(projects, "New from 3DS", func(): _choose("source"))
-	_button(projects, "Open project", func(): _choose("open"))
-	_button(projects, "Restore checkpoint", func(): _choose("restore"))
-	workspace_buttons.append(_button(projects, "Save checkpoint", func(): _choose("pack")))
-	_button(projects, "Asset backups…", _asset_backups)
-	import_model = _button(projects, "Import GLB", func(): _choose("model"))
-	workspace_buttons.append(import_model)
-	header.add_child(nav)
-	standalone = _button(nav, "Game, assets & CIA", func(): _show_page("standalone"))
-	workspace_buttons.append(_button(nav, "Maps & events", func(): _show_page("maps")))
-	pokemon = _button(nav, "Pokémon", func(): _show_page("pokemon"))
-	pokedex = _button(nav, "Pokédex", func(): _show_page("pokedex"))
-	database = _button(nav, "Database", func(): _show_page("database"))
-	workspace_buttons.append_array([pokemon,pokedex,database])
-	openings.append(_button(nav, "Opening & title", func(): _opening(0)))
-	openings.append(_button(nav, "Professor intro", func(): _opening(2)))
-	workspace_buttons.append_array(openings)
-	workspace_buttons.append(_button(nav, "Validate project", _validate))
-	body.size_flags_vertical = SIZE_EXPAND_FILL
-	shell.add_child(body)
+	shell.add_child(nav)
+	nav.requested.connect(_navigate)
+	var inset := MarginContainer.new()
+	for side in ["left","right","top","bottom"]:
+		inset.add_theme_constant_override("margin_"+side,10)
+	inset.size_flags_vertical = SIZE_EXPAND_FILL
+	shell.add_child(inset)
+	inset.add_child(body)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.add_theme_font_size_override("font_size",14)
+	status.add_theme_color_override("font_color",Color("ffd98d"))
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	shell.add_child(status)
 	add_child(dialog)
 	dialog.access = FileDialog.ACCESS_FILESYSTEM
@@ -84,51 +62,90 @@ func _ready() -> void:
 	assets.restored.connect(_restored_backup)
 	add_child(open_project)
 	open_project.opened.connect(_opened_project)
-	_home()
-	_refresh()
+	if Context.root.is_empty():
+		_home()
+		_refresh()
+	else:
+		_opened_project("")
 
 func _asset_backups() -> void:
 	if _can_leave():
 		assets.open_panel()
 
 func _restored_backup() -> void:
-	_refresh()
-	_show_page("card" if store.is_card() else ("standalone" if store.is_independent() else "maps"),true)
-	status.text = "Restored an editable copy. Select the original .3ds to resume map edits." if store.is_card() else "Restored an editable copy. Extra originals are in CustomAssets."
+	_opened_project("Restored an editable copy. Select the original .3ds to resume map edits." if store.is_card() else "Restored an editable copy. Extra originals are in CustomAssets.")
 
 func _offer_open(path: String) -> void:
 	if _can_leave():
 		status.text = open_project.present(path)
 
 func _opened_project(message: String) -> void:
-	_refresh()
-	_show_page("card" if store.is_card() else ("standalone" if store.is_independent() else "maps"),true)
+	_clear()
+	_reset_session()
+	_show_page("card" if mode=="card" else ("standalone" if mode=="standalone" else "maps"),true)
 	if not message.is_empty():
 		status.text = message
 	elif not store.is_card() and not store.is_independent():
 		status.text = "Legacy Fieldkit project open for editing. Game builds require a 3DS source project."
 
-func _button(parent: Node, text: String, callback: Callable) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.custom_minimum_size.y = 38
-	parent.add_child(button)
-	button.pressed.connect(callback)
-	return button
-
 func _home() -> void:
 	_clear()
-	var welcome := Label.new()
-	welcome.text = "Build a Nintendo 3DS game • Upper and lower screens"
-	welcome.add_theme_font_size_override("font_size", 19)
-	welcome.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(welcome)
+	var center := CenterContainer.new()
+	center.size_flags_vertical = SIZE_EXPAND_FILL
+	body.add_child(center)
+	var welcome := VBoxContainer.new()
+	welcome.add_theme_constant_override("separation",16)
+	center.add_child(welcome)
+	var title := Label.new()
+	title.text = "Start a project"
+	title.add_theme_font_size_override("font_size",28)
+	welcome.add_child(title)
+	var choices := HBoxContainer.new()
+	choices.add_theme_constant_override("separation",16)
+	welcome.add_child(choices)
+	for command in ["standalone","source","open"]:
+		var panel := PanelContainer.new()
+		var style := Navigation.box(Navigation.SURFACE,12,22)
+		style.content_margin_top = 22
+		style.content_margin_bottom = 22
+		panel.add_theme_stylebox_override("panel",style)
+		panel.custom_minimum_size.x = 312
+		choices.add_child(panel)
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation",14)
+		panel.add_child(column)
+		var caption := Label.new()
+		caption.text = {"standalone":"Blank project","source":"Omega Ruby","open":"Existing project"}[command]
+		caption.add_theme_font_size_override("font_size",21)
+		column.add_child(caption)
+		var detail := Label.new()
+		detail.text = {"standalone":"Start with a blank map and build a .cia without a game image.",
+			"source":"Choose a Rev 2 game image and build a new .3ds file.",
+			"open":"Choose project.mteproj and recover any missing assets from backups."}[command]
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		detail.add_theme_color_override("font_color",Navigation.MUTED)
+		detail.custom_minimum_size.y = 94
+		detail.size_flags_vertical = SIZE_EXPAND_FILL
+		column.add_child(detail)
+		var start := Button.new()
+		start.text = Navigation.SECTIONS.Project[command].trim_suffix("…")
+		start.custom_minimum_size.y = 44
+		start.add_theme_stylebox_override("normal",Navigation.box(Color("264660"),6))
+		start.add_theme_stylebox_override("hover",Navigation.box(Color("32607b"),6))
+		start.add_theme_color_override("font_color",Navigation.ACCENT)
+		start.pressed.connect(_navigate.bind(command))
+		column.add_child(start)
 	var hint := Label.new()
-	hint.text = "New standalone   •   Start with a blank map and editable records. Add your own artwork and build an independent .cia. No game file required.\n\nNew from 3DS   •   Import your Omega Ruby Rev 2 image to edit the original game. Use a separate test profile to protect existing saves.\n\nChoose Open project to continue with local files or recover missing assets from backup ZIPs. Test both screens in Azahar."
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(hint)
+	hint.text = "Have a backup? Choose Project → Restore checkpoint or Project → Asset backups."
+	hint.add_theme_color_override("font_color",Navigation.MUTED)
+	welcome.add_child(hint)
+	nav.mark("")
 
 func _clear() -> void:
+	if active_page in ["pokemon","pokedex"] and is_instance_valid(workspace):
+		last_species = workspace.key
+	if active_page=="maps" and is_instance_valid(workspace):
+		last_map = workspace.board.id
 	if is_instance_valid(workspace):
 		workspace.free()
 		workspace = null
@@ -137,11 +154,12 @@ func _clear() -> void:
 	active_page = ""
 
 func _opening(section: int) -> void:
-	if active_page == "opening":
-		workspace._switch(section)
-	elif _can_leave():
+	if active_page!="opening":
+		if not _can_leave():
+			return
 		_show_page("opening")
-		workspace._switch(section)
+	workspace._switch(section)
+	nav.mark(["icon","cover","intro"][section])
 
 func _can_leave() -> bool:
 	if assets.busy() or open_project.busy():
@@ -164,19 +182,133 @@ func _can_leave() -> bool:
 		return false
 	return true
 
+func _reset_session() -> void:
+	last_build = ""
+	last_species = ""
+	last_map = ""
+	_refresh()
+
 func _refresh() -> void:
-	nav.visible = not Context.root.is_empty() and not store.is_card()
-	standalone.visible = nav.visible and store.is_independent()
-	pokemon.visible = standalone.visible
-	pokedex.visible = standalone.visible
-	database.text = "Moves, trainers & items" if standalone.visible else "Database"
-	import_model.visible = nav.visible and not standalone.visible
-	for button in openings:
-		button.visible = import_model.visible
-	for button in workspace_buttons:
-		button.disabled = Context.root.is_empty()
-	location.text = "No project open" if Context.root.is_empty() else Context.root.path_join(Store.MANIFEST)
-	location.tooltip_text = location.text
+	mode = "" if Context.root.is_empty() else ("card" if store.is_card() else ("standalone" if store.is_independent() else "legacy"))
+	var card := active_page=="card" and is_instance_valid(workspace)
+	nav.configure(mode,Context.root,card and not workspace.source_path.is_empty(),card and workspace.busy(),not last_build.is_empty())
+
+func _card_view(command: String) -> void:
+	_refresh()
+	nav.mark(command)
+
+func _built(path: String) -> void:
+	last_build = path
+	_refresh()
+
+func _save_current() -> void:
+	if active_page=="card" and workspace.maps.visible:
+		workspace.navigate("sync")
+		return
+	var page = workspace.editor if active_page=="card" and is_instance_valid(workspace.editor) else workspace
+	var changes: bool = page.doc.dirty() if active_page=="maps" else page.dirty()
+	if not changes:
+		status.text = "No unsaved changes."
+		return
+	if active_page=="opening":
+		page.save()
+	else:
+		page._save()
+	changes = page.doc.dirty() if active_page=="maps" else page.dirty()
+	status.text = "Review the message in the current tool before saving." if changes else "Changes saved."
+
+func _record_title() -> void:
+	var table: String = workspace.tables[workspace.table.selected]
+	nav.mark("pokemon" if table=="species" else table)
+
+func _records(command: String) -> void:
+	if command in ["pokemon","pokedex"] and mode!="legacy":
+		_show_page(command)
+		return
+	if not _can_leave():
+		return
+	_show_page("database")
+	var index: int = workspace.tables.find("species" if command=="pokemon" else command)
+	if index>=0 and workspace.table.selected!=index:
+		workspace.table.select(index)
+		workspace._load_table()
+	_record_title()
+
+func _map_tool(command: String) -> void:
+	if active_page!="maps" and not _can_leave():
+		return
+	_show_page("maps")
+	match command:
+		"check": workspace._check_map()
+		"new_map": workspace._new_map()
+		"encounters": workspace._encounters()
+		"maps":
+			workspace._set_tab(false)
+			nav.mark("maps")
+		_:
+			workspace._set_tab(true)
+			if command!="events":
+				workspace._pick("talk" if command=="actors" else command)
+			nav.mark(command)
+
+func _guide() -> void:
+	var guide := AcceptDialog.new()
+	guide.title = "Playtest in Azahar"
+	guide.dialog_text = "1. Save your changes and choose Playtest → Validate project.\n"
+	if mode=="standalone":
+		guide.dialog_text += "2. Choose Build → Build .cia and install the new file in Azahar.\n"
+	elif mode=="card":
+		guide.dialog_text += "2. Choose Build → Build .3ds and open the new image in Azahar.\n"
+	else:
+		guide.dialog_text += "2. Use a standalone or cartridge project to build a Nintendo 3DS game.\n"
+	guide.dialog_text += "3. Use a separate test profile and a layout that shows both screens.\n\nUse Build → Open build folder to find the latest successful build."
+	add_child(guide)
+	guide.visibility_changed.connect(func():
+		if not guide.visible:
+			guide.queue_free()
+	)
+	guide.popup_centered()
+
+func _navigate(command: String) -> void:
+	if not nav.available(command) or open_project.busy() or assets.busy():
+		return
+	status.text = ""
+	match command:
+		"standalone","source","open","pack","restore": _choose(command)
+		"backups": _asset_backups()
+		"close":
+			if not _can_leave():
+				return
+			_home()
+			Context.root = ""
+			Context.project_id = ""
+			_reset_session()
+		"save": _save_current()
+		"validate": _validate()
+		"guide": _guide()
+		"output":
+			if not FileAccess.file_exists(last_build) or OS.shell_show_in_file_manager(last_build)!=OK:
+				status.text = "Could not open the build folder. Last build: "+last_build
+		_:
+			if mode=="card":
+				if _can_leave():
+					workspace.navigate(command)
+			elif mode=="legacy" and command=="models":
+				_choose("model")
+			elif command=="build":
+				_choose("build")
+			elif nav.entries[command].section=="Database":
+				_records(command)
+			elif mode=="legacy" and command in ["icon","cover","intro"]:
+				_opening(["icon","cover","intro"].find(command))
+			elif command in ["actors","maps","new_map","encounters","check"] or nav.entries[command].section=="Events":
+				_map_tool(command)
+			elif mode=="standalone":
+				if active_page!="standalone" and not _can_leave():
+					return
+				_show_page("standalone")
+				workspace.focus_tool(command)
+				nav.mark(command)
 
 func _choose(kind: String) -> void:
 	if not _can_leave():
@@ -185,6 +317,11 @@ func _choose(kind: String) -> void:
 	dialog.clear_filters()
 	dialog.current_file = ""
 	match kind:
+		"build":
+			dialog.title = "Build a new standalone Nintendo 3DS CIA"
+			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+			dialog.add_filter("*.cia","Nintendo 3DS installation")
+			dialog.current_file = Context.read_table("adventure").title.validate_filename()+".cia"
 		"source":
 			dialog.title = "Select Omega Ruby Rev 2 or the first ZIP part"
 			dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
@@ -221,6 +358,14 @@ func _choose(kind: String) -> void:
 func _selected(path: String) -> void:
 	var ok := false
 	match action:
+		"build":
+			var native := NativeBuild.new()
+			if native.build(path):
+				_built(path)
+				status.text = "Built "+path+"   ·   Install the .cia in Azahar to playtest."
+			else:
+				status.text = native.error
+			return
 		"source":
 			zip_path = ""
 			if path.get_extension().to_lower() in ["zip", "001"]:
@@ -272,7 +417,6 @@ func _selected(path: String) -> void:
 func _import_failed(message: String) -> void:
 	_refresh()
 	if Context.root.is_empty():
-		active_page = ""
 		_home()
 	else:
 		_show_page("card" if store.is_card() else ("standalone" if store.is_independent() else "maps"), true)
@@ -296,7 +440,9 @@ func _show_page(page: String, force := false) -> void:
 			workspace = IndependentEditor.new()
 		"card":
 			workspace = CardEditor.new()
-			workspace.project_created.connect(_refresh)
+			workspace.project_created.connect(_reset_session)
+			workspace.view_changed.connect(_card_view)
+			workspace.built.connect(_built)
 			workspace.import_failed.connect(_import_failed, CONNECT_DEFERRED)
 		"opening":
 			workspace = OpeningEditor.new()
@@ -310,6 +456,25 @@ func _show_page(page: String, force := false) -> void:
 	workspace.size_flags_vertical = SIZE_EXPAND_FILL
 	workspace.size_flags_horizontal = SIZE_EXPAND_FILL
 	body.add_child(workspace)
+	if page in ["pokemon","pokedex"] and workspace.species.has(last_species):
+		workspace._load(last_species)
+		workspace._refresh_menu()
+	if page=="maps":
+		if not workspace.doc.dirty() and workspace.doc.maps.has(last_map):
+			workspace._show_map(last_map)
+		workspace.terrain_tab.pressed.connect(nav.mark.bind("maps"))
+		workspace.event_tab.pressed.connect(nav.mark.bind("events"))
+	if page=="database":
+		workspace.table.item_selected.connect(func(_index): _record_title())
+		_record_title()
+	elif page=="opening":
+		for i in workspace.tabs.size():
+			workspace.tabs[i].pressed.connect(nav.mark.bind(["icon","cover","intro"][i]))
+	elif page in ["standalone","card"]:
+		nav.mark("settings")
+	else:
+		nav.mark(page)
+	_refresh()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and not _can_leave():

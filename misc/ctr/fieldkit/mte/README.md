@@ -11,7 +11,15 @@ godot --path misc/ctr/fieldkit res://mte/studio.tscn
 
 On Windows, after putting the fork's executable next to the Fieldkit folder, run `Open-MTE-OR.cmd`. The previous launcher forwards existing shortcuts to the new one.
 
-Windows hosts Studio and MapWorkshop. The game target is a dual-screen Nintendo 3DS image. Use **Build .cia…** for a standalone project and **Build .3ds** for a cartridge project. In Azahar select a layout that displays both screens and keep test saves in a separate profile. A map model preview is an authoring aid. Verify movement, events and touch input in the rebuilt game.
+Windows hosts Studio and MapWorkshop. The game target is a dual-screen Nintendo 3DS image. Use **Build → Build .cia…** for a standalone project and **Build → Build .3ds…** for a cartridge project. In Azahar select a layout that displays both screens and keep test saves in a separate profile. A map model preview is an authoring aid. Verify movement, events and touch input in the rebuilt game.
+
+## Using the menu
+
+The same menu stays visible from startup through editing and building. The highlighted heading and the row underneath identify the current tool. Hover over a disabled command to check what it needs. In a reopened cartridge project choose **Game Settings → Select original .3ds** to enable image-dependent commands.
+
+**Ctrl+O** opens an existing project. **Ctrl+S** saves the current record, settings or map. Choose **Project → Save checkpoint** to create a portable project copy. Save or revert outstanding edits before leaving a tool. In the standalone painter, **World → Maps & terrain** and **Events** share a draft. For cartridge maps, save and close the separate map window and wait for sync.
+
+**Playtest → Validate project** checks the saved data. **Playtest → Testing in Azahar** explains how to check a built game. **Build → Open build folder** locates the most recent successful build of this project in the current session.
 
 ## Asset backups
 
@@ -30,7 +38,7 @@ If only `project.mteproj` remains and there is no project data, use **Recover an
 
 ### Create a set
 
-1. Save changes in each editor. For ROM hacks, save editable layouts under `layouts`, compile your map when ready, then save and close Porymap3D. Wait for synchronization to finish. Use **Maps & events → Sync changes** if a session was interrupted.
+1. Save changes in each editor. For ROM hacks, save editable layouts under `layouts`, compile your map when ready, then save and close Porymap3D. Wait for synchronization to finish. Use **World → Sync map changes** if a session was interrupted.
 2. Open **Asset backups… → Back up project**. Use **Add folder…** to include an external asset collection and its subfolders. Use **Add files…** for individual files. Select a common parent to keep an OBJ, MTL and textures together. Pack external Blender resources or use relative references inside that tree. The editor does not search other drives or rewrite external links.
 3. Leave the maximum at **200 MB** or select a value from 10 to 200 MB. Click **Create ZIPs…**. The picker starts in Downloads when available. Enter a new folder name outside the working project. Keep the files unchanged while the editor writes and verifies the set.
 4. Choose **Open folder** and copy all numbered ZIPs together. The success message reports how many entries were skipped. See `RESTORE.txt` inside the ZIP for those file types. The editor creates local files and never uploads them. Keep an independent copy before removing your old workspace.
@@ -68,7 +76,7 @@ godot --headless --script res://mte/ctr_cli.gd -- asset-restore /backups/Bay-01/
 
 ## Edit Pokémon and Pokédex entries
 
-Choose **Pokémon** and search for a species. In a cartridge project, you can also type its National number. Select a form in the list if it has its own stats. The same selection stays open as you switch between these tabs.
+Choose **Database → Pokémon** and search for a species. In a cartridge project, you can also type its National number. Select a form in the list if it has its own stats. The same selection stays open as you switch between these tabs.
 
 | Tab | What to edit |
 | --- | --- |
@@ -82,9 +90,9 @@ Choose **Pokémon** and search for a species. In a cartridge project, you can al
 
 To add a stone evolution, choose **Evolutions → + Add evolution**. Select the Pokémon it becomes, set the method to **Use item**, then choose the stone under **Required item**. Keep any other paths you want. Use the arrows to set priority when conditions overlap. Choose **Save Pokémon**. Select the target to see which species evolve into it. Special game rules such as paired trades still depend on the game. Mega Evolution and Primal Reversion have separate battle rules outside this editor.
 
-Open **Pokédex** separately. Choose the species, fill in the classification, color, height in centimeters and weight in kilograms, and edit the two entry texts. Choose **Save entry**. In a cartridge project, the game uses the same weight for some battle calculations. Review longer text on the bottom and top screens in Azahar to check line breaks.
+Open **Database → Pokédex** separately. The selected species follows you between these two tools. Choose the species, fill in the classification, color, height in centimeters and weight in kilograms, and edit the two entry texts. Choose **Save entry**. In a cartridge project, the game uses the same weight for some battle calculations. Review longer text on the bottom and top screens in Azahar to check line breaks.
 
-**New from 3DS** reads 721 species and 104 additional form records from the original Omega Ruby Rev 2 image. Form numbers identify separate records. This editor keeps the original species numbering, machine list and ability effects. Name and entry edits affect English text. When a map text edit and a saved Pokémon or Pokédex edit address the same line, the saved Pokémon or Pokédex field takes priority. Use **Revert** to discard unsaved changes. To remove a saved override, choose **Reset to original** in that editor and save. **Back to cartridge** returns to the build screen.
+**New from 3DS** reads 721 species and 104 additional form records from the original Omega Ruby Rev 2 image. Form numbers identify separate records. This editor keeps the original species numbering, machine list and ability effects. Name and entry edits affect English text. When a map text edit and a saved Pokémon or Pokédex edit address the same line, the saved Pokémon or Pokédex field takes priority. Use **Revert** to discard unsaved changes. To remove a saved override, choose **Reset to original** in that editor and save. Choose **Game Settings → General** to return to the cartridge settings.
 
 **New standalone** also lets you duplicate a Pokémon and assign regional Pokédex numbers. The game uses the basic species data, types, stats, catch rate, base experience and level-up moves. The primary ability is a label. The game also runs evolution rules and uses starting friendship and gender. Additional ability slots, EV yields, experience curves, breeding options, wild held item tables, machine and tutor compatibility, egg moves and Pokédex entries are still stored for editing only.
 
@@ -101,7 +109,7 @@ For example, choose **Level up** with **All conditions**, then set **Minimum lev
 | Use an item | Open the Bag with R and press A on the selected item. The Linking Cord is a trade substitute. New projects include it in Items. Add it to your inventory, shop or a pickup. In an existing project choose an existing item or create one with the Hold effect. |
 | Complete an event | Choose a pickup or trainer victory as a quest objective, or a conversation or sign as a story flag. A matching objective or flag stays complete after a save. These are event milestones, without a separate quest log. |
 
-In **Maps & events**, choose the weather and landmark for each map in the top bar. They are whole-map conditions without graphical weather effects. The **Party has type** condition looks at the other members of the active six. Move checks use the four current moves. A move use counts when it spends PP. Reputation increases by one for each different trainer defeated. Friendship starts at the authored value and rises by five with each level. High friendship requires 220.
+In **World → Maps & terrain**, choose the weather and landmark for each map in the top bar. They are whole-map conditions without graphical weather effects. The **Party has type** condition looks at the other members of the active six. Move checks use the four current moves. A move use counts when it spends PP. Reputation increases by one for each different trainer defeated. Friendship starts at the authored value and rises by five with each level. High friendship requires 220.
 
 Use **X** in the Bag to give the lead a held item or take it back. A matching held-item requirement consumes it on evolution. An item used from the Bag is spent on successful evolution. Evolution keeps level, experience, status and the HP difference up to the new maximum. Moves follow the new species’ learnset, retaining PP for shared moves. Wins, defeated species and move counts are individual to each partner and reset on evolution. Save with **X** in the field. Use **Y** to continue.
 
@@ -112,10 +120,10 @@ A legacy standalone record that relies on actual trading, Beauty, affection, con
 ## Build a standalone game
 
 1. Start Studio, choose **New standalone**, then enter a name inside an existing parent folder. Studio creates a folder with project.mteproj, a blank map, a player and editable starter records. No cartridge data is required.
-2. In **Game, assets & CIA**, set the title, publisher, player, partner, starting map, money and inventory. Assign the launcher icon and an optional title background. **Save settings** before changing pages.
-3. In **Pokémon**, edit a species or choose **Duplicate…** and give the copy a name. Save and return to the artwork page to assign its graphic. Use **Pokédex** for entries and **Moves, trainers & items** for the other records. Save each record before switching.
-4. In **Maps & events**, use **+ New** for more maps. Set a wild encounter table before painting tall grass. Paint terrain, collision and detail, and place the spawn and events on the Events tab. Choose **Check map** and **Save maps**. Return to the game page to choose which map to start on.
-5. Choose **Build .cia…** and pick a new filename. Studio compiles the tables and artwork and packages the ARM game with your title, icon, publisher, product code and title ID. Install the CIA in an isolated Azahar profile. Open it in a dual-screen layout.
+2. In **Game Settings → General**, set the title, publisher, player, partner, starting map, money and inventory. Assign the launcher icon and an optional title background. **Save settings** before changing pages.
+3. In **Pokémon**, edit a species or choose **Duplicate…** and give the copy a name. Save and return to the artwork page to assign its graphic. Use **Pokédex** for entries and **Database** for moves, trainers and items. Save each record before switching.
+4. In **World → Maps & terrain**, use **+ New** for more maps. Set a wild encounter table before painting tall grass. Paint terrain, collision and detail, and place the spawn and events on the Events tab. Choose **Check map** and **Save maps**. Return to the game page to choose which map to start on.
+5. Choose **Build → Build .cia…** and pick a new filename. Studio compiles the tables and artwork and packages the ARM game with your title, icon, publisher, product code and title ID. Install the CIA in an isolated Azahar profile. Open it in a dual-screen layout.
 6. **Save checkpoint** includes the six tables, identity, assigned images and models, and referenced converted libraries. Use **Asset backups…** to include original Blender and OBJ sources. **Restore checkpoint** creates an editable copy with the same identity. Rebuilding a project preserves its identity. Use **Change installation ID…** before installing a separate fork alongside it.
 
 ### Art and terrain
@@ -144,9 +152,9 @@ For a source build compile misc/ctr/standalone with GNU Make. Put the resulting 
 Choose **New from 3DS** for a complete, unencrypted 2 GiB Omega Ruby image with product code `CTR-P-ECRA` and NCCH version 2. With the companion installed, select a ZIP or the first `.zip.001` part and choose a new `.3ds` filename for the extracted source. Keep all parts together. Give the project a new folder name outside the repository. The importer indexes the main RomFS, reads the executable and icon metadata, checks both copies of the personal data and fingerprints the entire source.
 
 1. The English app label changes the short name in compatible launchers. Leave it blank to keep the source label. The in-game title artwork stays the same.
-2. Open **Pokémon** or **Pokédex**. [Edit and save each record](#edit-pokémon-and-pokédex-entries), then choose **Back to cartridge**.
-3. For maps, open **Maps & events**, select a zone, then **Open map & events**. Use **New Map** for a new location or **Design map** to paint the selected one. Inside **Design map**, choose **Blender / OBJ…** to convert a .blend scene or Wavefront .obj into terrain and object brushes, or load a converted .mtetiles library. Blender is needed only for conversion. Save the editable layout in the project’s `layouts` folder. **Compile to zone** replaces the chosen terrain. Save and close the map window, wait for sync, then use **Back to cartridge**. See the [map guide](../../mapwork/README.md).
-4. Choose **Save settings**, then **Build .3ds**. Select a new filename on a volume with at least 2 GiB free. Builds stream data in chunks, regenerate the RomFS integrity tree, update affected header hashes and preserve secondary partitions. Modified archives can move. When new zones exceed the original 536, MTE-OR generates the matching executable changes for the expanded zone table and local event scripts. A clean build must equal the source byte for byte. The builder rejects mismatched sources, malformed archives, incorrect block hashes and existing output files.
+2. Open **Database → Pokémon** or **Database → Pokédex**. [Edit and save each record](#edit-pokémon-and-pokédex-entries).
+3. For maps, open **World → Maps & terrain**, select a zone, then **Open map & events**. Use **New Map** for a new location or **Design map** to paint the selected one. Inside **Design map**, choose **Blender / OBJ…** to convert a .blend scene or Wavefront .obj into terrain and object brushes, or load a converted .mtetiles library. Blender is needed only for conversion. Save the editable layout in the project’s `layouts` folder. **Compile to zone** replaces the chosen terrain. Save and close the map window, then wait for sync. See the [map guide](../../mapwork/README.md).
+4. Save your changes and choose **Build → Build .3ds…**. Select a new filename on a volume with at least 2 GiB free. Builds stream data in chunks, regenerate the RomFS integrity tree, update affected header hashes and preserve secondary partitions. Modified archives can move. When new zones exceed the original 536, MTE-OR generates the matching executable changes for the expanded zone table and local event scripts. A clean build must equal the source byte for byte. The builder rejects mismatched sources, malformed archives, incorrect block hashes and existing output files.
 5. Use **Save checkpoint** to keep a small editable copy. Use **Open project** or **Restore checkpoint** to resume, then **Select original .3ds** to reattach the exact original by SHA-256. Keep the original image even after making a test build.
 
 These projects contain a `project.mteproj` manifest with target `ctr-source` and a `data/cartridge.json` plan. The plan stores the source fingerprint, profile, optional English label and sparse overrides keyed by number. It contains no ROM, game code, save data or filesystem paths. Map editing extracts local game files into `MapWork/`. Checkpoints omit that folder and include `data/field.mted` if present, plus layouts, palettes and converted tilesets saved directly under `layouts/`. Those changes can include game-derived data. Keep them private and use this version or later to restore them. Keep these projects, backups and exported images out of source control.
@@ -169,7 +177,7 @@ Use **Open project** or **Restore checkpoint** to keep editing earlier work. Leg
 
 ## Opening, title and professor tools
 
-Open **Opening & title** or **Professor intro**. Three tabs share one draft. On an untouched project, **Try example** fills in a short opening, a title screen and a professor who introduces one of the project's creatures. The design view shows the selected page. **Revert** reloads the last saved opening. **Save opening** saves all three tabs together.
+For a legacy project, open **Presentation → Opening sequence**, **Title screen** or **Professor intro**. Three tabs share one draft. On an untouched project, **Try example** fills in a short opening, a title screen and a professor who introduces one of the project's creatures. The design view shows the selected page. **Revert** reloads the last saved opening. **Save opening** saves all three tabs together.
 
 - **Opening** plays ordered clips before the title. Add, copy, reorder and delete clips. A still or a text card lasts 0.25–120 seconds and can cut, fade or slowly zoom. Supply a pre-rendered movie as Ogg Theora video (`.ogv`) in a Godot build with Theora. A movie uses its own duration and audio. To convert an existing movie with FFmpeg, use `ffmpeg -i input.mp4 -c:v libtheora -q:v 7 -c:a libvorbis intro.ogv`. **Allow skipping** lets players skip the entire reel.
 - **Title screen** has its own enable switch. Choose a background, crop or fit it, adjust focus and zoom, layer a transparent logo and set its size and vertical position. Edit the title, text color, vertical position and start prompt. Leave title text blank for artwork with embedded lettering. The upper screen is 400 × 240 in logical units.
