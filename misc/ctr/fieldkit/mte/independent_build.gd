@@ -425,6 +425,8 @@ func compile_world() -> bool:
 	field_rules = multi or FieldRules.needs_rules(maps,species,items,moves,data)
 	extended = field_rules or not clips.is_empty() or AbilityRules.extended(battle.abilities,moves)
 	# Optional size metadata is independent of battle rules and animation format.
+	var surf_paces := species.values().any(func(s): return s.get("surf_pace",0)!=0)
+	if surf_paces: _word(0x4345544d)
 	var camera_sizes := species.values().any(func(s): return s.get("battle_size",0)!=0)
 	if camera_sizes: _word(0x4245544d)
 	_word(0x4145544d if multi else 0x3945544d if field_rules else 0x3845544d if not clips.is_empty() else (0x3745544d if extended else 0x3645544d))
@@ -452,6 +454,7 @@ func compile_world() -> bool:
 		if s.learn.size() > 64:
 			return _fail("Limit each partner to 64 learned moves.")
 		_text(s.name)
+		if surf_paces: _word(s.get("surf_pace",0))
 		if camera_sizes: _word(s.get("battle_size",0))
 		if multi:
 			_word(species.keys().find(s.get("mega",""))+1)

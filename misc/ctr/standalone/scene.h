@@ -443,6 +443,62 @@ static void detail_shape(int kind, float x, float y, float z) {
 	}
 }
 
+// The built-in rider shares the crank phase with both wheels. Keep all
+// geometry local so heading, lean and the field camera work together.
+static void bike_wheel(float z, float phase, uint32_t paint) {
+	const float r = .276f;
+	for (int i = 1; i <= SIDES; i++) {
+		float a = circleX[i - 1], b = circleZ[i - 1], c = circleX[i], d = circleZ[i];
+		for (int side = -1; side <= 1; side += 2) {
+			float x = side * .044f;
+			quad(pt(x, r + a * r, z + b * r), pt(x, r + c * r, z + d * r),
+					pt(x, r + c * .22f, z + d * .22f), pt(x, r + a * .22f, z + b * .22f), ink(0x24253b));
+			quad(pt(x, r + a * .22f, z + b * .22f), pt(x, r + c * .22f, z + d * .22f),
+					pt(x, r + c * .194f, z + d * .194f), pt(x, r + a * .194f, z + b * .194f), ink(paint));
+		}
+		quad(pt(-.044f, r + a * r, z + b * r), pt(.044f, r + a * r, z + b * r),
+				pt(.044f, r + c * r, z + d * r), pt(-.044f, r + c * r, z + d * r), light(0x41425b, .8f + .23f * a));
+	}
+	for (int i = 0; i < 6; i++) {
+		float t = phase + i * TAU / 6;
+		float a = cosf(t), b = sinf(t);
+		tri(pt(0, r - b * .024f, z + a * .024f), pt(0, r + b * .024f, z - a * .024f), pt(0, r + a * .22f, z + b * .22f), ink(0xffedc0));
+	}
+	box(0, r - .044f, z, .18f, .088f, .088f, 0xf8c95f);
+}
+static void bicycle(void) {
+	uint32_t paint = acro_bike ? 0x39edcd : 0xff5438;
+	float span = acro_bike ? .39f : .46f;
+	for (int side = -1; side <= 1; side += 2) {
+		bike_wheel(side * span, walk.cycle * TAU * .5f, paint);
+		float x = side * .072f;
+		ring(x, .276f, -span, .032f, .043f, x, .61f, 0, .028f, .055f, paint, 1, 2);
+		ring(x, .276f, span, .032f, .043f, x, .62f, .31f, .031f, .043f, 0xffe48e, 1, 2);
+	}
+	ring(0, .284f, .027f, .053f, .05f, 0, .66f, .31f, .049f, .077f, paint, 1, 2);
+	taper(0, .28f, 0, .044f, .044f, .35f, .04f, 0x343655);
+	puff(0, .637f, -.026f, .136f, .063f, .16f, 0x292746, 2);
+	taper(0, .586f, .306f, .047f, .052f, .203f, .036f, paint);
+	box(0, .776f, .31f, .58f, .046f, .055f, 0x343655);
+}
+static void surf_board(void) {
+	float wave = sinf((clock_ms % 1500) * TAU / 1500);
+	if (!walk.crossing) {
+		disc(0, .012f, -.07f, .48f + .035f * wave, .86f, ink(0x8fe9ec));
+		if (walk.moving) {
+			for (int side = -1; side <= 1; side += 2) {
+				float edge = side * (.65f + .04f * wave);
+				tri(pt(side * .30f, .025f, .27f), pt(edge, .025f, -.83f), pt(edge * .64f, .025f, -.53f), ink(0xe4fff3));
+				disc(edge * 1.1f, .022f, -.97f, .062f, .09f, ink(0xd4fff5));
+			}
+		}
+	}
+	taper(0, .03f, 0, .35f, .70f, .074f, .385f, 0x11729b);
+	taper(0, .104f, 0, .385f, .77f, .05f, .344f, 0xfff1bf);
+	disc(0, .158f, 0, .295f, .61f, ink(0x12b9c2));
+	disc(0, .162f, .441f, .096f, .108f, ink(0xff853a));
+}
+
 // Built-in field characters have articulated feet and arms. Everything is
 // generated in local space so the same geometry works from any viewpoint.
 static void traveler(int style, float gait, float lift) {
@@ -456,13 +512,24 @@ static void traveler(int style, float gait, float lift) {
 	uint32_t hair = hero ? 0x353151 : bun ? 0x883f40
 										  : 0x614137;
 	uint32_t skin = 0xffc496, trouser = 0x334865, boot = 0x343655;
-	float bounce = lift * .046f, sway = gait * .022f;
+	bool bike = hero && travel == 3;
+	float bounce = bike ? .257f : lift * .046f, sway = gait * .022f;
 	for (int side = -1; side <= 1; side += 2) {
 		float x = side * .102f, phase = side * gait;
 		float heel = fmaxf(0, phase);
 		float rise = lift * heel * .088f, foot = phase * .2f, knee = .04f + phase * .1f;
-		ring(x, rise + .10f, foot, .078f, .084f, x, .28f + rise * .6f, knee, .069f, .073f, trouser, .9f, 2);
-		ring(x, .28f + rise * .6f, knee, .07f, .075f, x, .49f + bounce, 0, .09f, .093f, trouser, 1, 2);
+		float joint = .28f + rise * .6f;
+		if (bike) {
+			float angle = walk.cycle * TAU * .5f;
+			x = side * .146f;
+			rise = .213f + side * .093f * cosf(angle);
+			foot = .035f + side * .093f * sinf(angle);
+			knee = .184f + foot * .49f;
+			joint = .423f + rise * .47f;
+			box(x, rise - .016f, foot, .128f, .035f, .124f, 0x27263e);
+		}
+		ring(x, rise + .10f, foot, .078f, .084f, x, joint, knee, .069f, .073f, trouser, .9f, 2);
+		ring(x, joint, knee, .07f, .075f, x, .49f + bounce, 0, .09f, .093f, trouser, 1, 2);
 		taper(x, .018f + rise, foot + .031f, .10f, .147f, .04f, .10f, 0xf7deaa);
 		ring(x, .058f + rise, foot + .035f, .104f, .147f, x, .126f + rise, foot, .084f, .103f, boot, 1.03f, 2);
 		taper(x, .12f + rise, foot, .086f, .108f, .05f, .087f, hero ? 0xb06031 : band);
@@ -474,7 +541,12 @@ static void traveler(int style, float gait, float lift) {
 		taper(0, waist - .089f, 0, .252f, .199f, .25f, .16f, band);
 	}
 	for (int i = -1; i <= 1; i += 2) {
-		float x = i * .209f, z = -gait * i * .122f;
+		float x = i * .209f, z = bike ? .285f : -gait * i * .122f;
+		if (bike) {
+			puff(x * 1.18f, .797f, .308f, .077f, .079f, .082f, skin, 2);
+			ring(x * 1.18f, .805f, .302f, .072f, .083f, x, .727f + bounce, 0, .091f, .11f, coat, 1, 2);
+			continue;
+		}
 		ring(x * 1.18f, .516f + bounce, z, .07f, .078f, x, .727f + bounce, 0, .086f, .096f, coat, 1, 2);
 		puff(x, .724f + bounce, 0, .09f, .095f, .095f, coat, 2);
 		taper(x * 1.18f, .505f + bounce, z, .073f, .08f, .049f, .077f, band);
@@ -527,21 +599,47 @@ static void traveler(int style, float gait, float lift) {
 		puff(sway - .056f, y + .16f, .228f, .129f, .108f, .092f, hair, 1);
 	}
 }
+// Rotate the whole assembly about the rear axle during a hop, then bank
+// it into the turn. The player GLB origin sits at pedal height.
+static void bike_transform(float x, float y, float z, float yaw, float scale, float pedals) {
+	float lift = walk.trick ? sinf((float)step * TAU * .5f / stepTicks) : 0;
+	float pitch = lift * (walk.trick == HOP ? .43f : .18f);
+	float up = sinf(pitch), front = cosf(pitch);
+	float c = cosf(walk.lean), s = sinf(walk.lean);
+	float a = cosf(yaw), b = sinf(yaw);
+	float h = pedals * front + .39f * up;
+	float d = .39f * (front - 1) - pedals * up;
+	uniform(locModel, scale * a * c, scale * (a * s * front - b * up), scale * (a * s * up + b * front), x + a * s * h + b * d);
+	uniform(locModel + 1, -scale * s, scale * c * front, scale * c * up, y + c * h + lift * .28f);
+	uniform(locModel + 2, -scale * b * c, -scale * (b * s * front + a * up), scale * (a * front - b * s * up), z - b * s * h + a * d);
+}
 #include "trainer_skin.h"
+static int field_clip(const TrainerMotion *rig, bool hero, bool speaking) {
+	int slot = speaking ? 2 : 1;
+	if (hero) {
+		if (travel == 3) {
+			slot = acro_bike ? ACRO_RIDE : MACH_RIDE;
+			if (walk.trick && rig->slot[ACRO_HOP].samples) {
+				slot = ACRO_HOP;
+			}
+		} else if (travel == 4) {
+			slot = SURF_RIDE;
+		} else if (walk.moving) {
+			slot = running && rig->slot[3].samples ? 3 : 2;
+		}
+	}
+	return rig->slot[slot].samples ? slot : 1;
+}
 static void draw_person(int id, int style, float x, float y, float z, float facing, float gait, float swing, bool speaking) {
 	if (id && motions[id].bones) {
-		int slot = style == 0 && walk.moving ? (running ? 3 : 2) : (speaking ? 2 : 1);
-		if (slot == 3 && !motions[id].slot[3].samples) {
-			slot = 2;
-		}
-		if (!motions[id].slot[slot].samples) {
-			slot = 1;
-		}
+		int slot = field_clip(motions + id, style == 0, speaking);
 		int n = motions[id].slot[slot].samples;
 		if (n) {
 			uint64_t elapsed = speaking && slot == 2 ? motion_clock - speaker_start : motion_clock;
 			float sample = (float)(elapsed % ((uint64_t)(n - 1) * SYSCLOCK_ARM11)) / SYSCLOCK_ARM11;
-			if (style == 0 && slot != 1) {
+			if (slot == ACRO_HOP) {
+				sample = (n - 1) * (1.f - (float)step / stepTicks);
+			} else if (style == 0 && slot != 1 && slot != SURF_RIDE) {
 				sample = .5f * (n - 1) * walk.cycle;
 			}
 			if (draw_trainer(id, slot, sample, x, y, z, facing, 1.54f)) {
@@ -550,7 +648,13 @@ static void draw_person(int id, int style, float x, float y, float z, float faci
 		}
 	}
 	if (id) {
-		place_mesh(id, x, y + swing * .042f, z, facing, 1.54f);
+		if (style == 0 && travel == 3 && meshes[id].n) {
+			bike_transform(x, y, z, facing, 1.54f, .245f);
+			draw(meshes[id].start, meshes[id].n, meshes[id].tex);
+		} else {
+			float offset = style == 0 && travel == 3 ? .245f : swing * .042f;
+			place_mesh(id, x, y + offset, z, facing, 1.54f);
+		}
 		return;
 	}
 	int start = cursor3d;
@@ -844,7 +948,9 @@ static void event_shapes(const Map *m, float player_x, float player_z) {
 			shadow(x, y, z, .354f);
 		}
 	}
-	shadow(player_x, height_at(m, player_x, player_z), player_z, .371f);
+	if (travel != 4) {
+		shadow(player_x, height_at(m, player_x, player_z), player_z, .371f);
+	}
 	sendBatch(start, &paper);
 	for (int j = 0; j < m->n; j++) {
 		const Event *v = m->events + j;
@@ -864,6 +970,12 @@ static void world_view(void) {
 	const Map *m = maps + game.map;
 	float x = mode == TITLE ? game.x : walk.x, z = mode == TITLE ? game.y : walk.z;
 	float height = height_at(m, x, z);
+	if (walk.crossing) {
+		float t = (float)(stepTicks - step) / stepTicks;
+		float from = height_at(m, walk.start_x, walk.start_z);
+		float to = height_at(m, game.x + walk.dx, game.y + walk.dz);
+		height = from + t * (to - from);
+	}
 	if (mode == TITLE) {
 		pose(x, height + .77f, z, .24f + sinf(frame * .009f) * .48f, .563f, 7.27f, 2.14f);
 	} else {
@@ -875,6 +987,9 @@ static void world_view(void) {
 	}
 	// Reserve geometry for the lead and interface even on saturated maps.
 	int reserve = motions[player].bones ? max2(12500, meshes[player].n + 6) : 12500;
+	if (travel) {
+		reserve += 2400;
+	}
 	vertexLimit = CAPACITY - reserve - 11500;
 	scenery(m);
 	vertexLimit = CAPACITY - reserve;
@@ -890,7 +1005,28 @@ static void world_view(void) {
 		sendBatch(start, &paper);
 	}
 	vertexLimit = CAPACITY - 6;
-	float stride = walk.moving ? sinf(walk.cycle * TAU * .5f) : 0;
+	if (travel == 4) {
+		if (walk.crossing) {
+			height += .36f * sinf((float)step * TAU * .5f / stepTicks);
+		}
+		int start = cursor3d;
+		surf_board();
+		transform(x, height, z, walk.heading, 1);
+		sendBatch(start, &paper);
+		height += .16f;
+	} else if (travel == 3) {
+		int start = cursor3d;
+		bicycle();
+		if (!player) {
+			traveler(0, 0, 0);
+		}
+		bike_transform(x, height, z, walk.heading, 1, 0);
+		sendBatch(start, &paper);
+		if (!player) {
+			return;
+		}
+	}
+	float stride = !travel && walk.moving ? sinf(walk.cycle * TAU * .5f) : 0;
 	draw_person(player, 0, x, height, z, walk.heading, stride, fabsf(stride), false);
 }
 

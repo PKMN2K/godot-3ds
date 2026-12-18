@@ -227,6 +227,8 @@ static func check_species(id: String, row, native: bool, species := {}, moves :=
 		var v = row[field]
 		if not native and field=="battle_size":
 			if not whole(v,0,2): return "Select a battle size from Small to Large."
+		elif not native and field=="surf_pace":
+			if not whole(v,0,3): return "Select a Surf pace from Standard to Fast."
 		elif not native and field=="song_form":
 			if not v is String or (v!="" and (not species.has(v) or v==id)): return "Choose a different species record for the alternate form."
 		elif not native and field in ["mega","stone","key_stone","mega_move"]:

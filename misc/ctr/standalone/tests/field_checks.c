@@ -304,7 +304,9 @@ static void check_motion(void) {
 	REQUIRE(!walk.align && walk.x == ox && game.x == ox && field_log.repel == 2);
 	// Slide along water without entering it or cutting the diagonal.
 	field_tick(0, (circlePosition){ -110, -110 });
-	REQUIRE(walk.x < ox && walk.z > oy && walk.x - ox > -.11f);
+	// A 45-degree change rotates the course 36 degrees on the first tick.
+	REQUIRE(fabsf((ox - walk.x) * 18 - 2.035498f) < .0001f);
+	REQUIRE(fabsf((walk.z - oy) * 18 - 1.478876f) < .0001f);
 	for (int i = 0; i < 5; ++i) {
 		field_tick(0, (circlePosition){ -110, -110 });
 	}
@@ -337,8 +339,204 @@ static void check_motion(void) {
 	motion_clock = stamp;
 	locate();
 }
+static void check_tricks(void) {
+	circlePosition neutral = { 0 };
+	int ox = game.x, oy = game.y;
+	mode = FIELD;
+	face = 0;
+	locate();
+	grace_steps = field_log.repel = 20;
+	atlas_input(KEY_R, -1, -1);
+	TrainerMotion rig = { 0 };
+	REQUIRE(field_clip(&rig, true, false) == 1);
+	for (int i = 1; i <= ACRO_HOP; i++) {
+		rig.slot[i].samples = 2;
+	}
+	REQUIRE(field_clip(&rig, true, false) == ACRO_RIDE && field_clip(&rig, false, true) == 2);
+	// Water and the adjacent Scout block both kinds of landing.
+	for (int i = 0; i < 8; i++) {
+		field_tick(KEY_B | KEY_DDOWN, neutral);
+		if (!i) {
+			REQUIRE(field_clip(&rig, true, false) == ACRO_HOP);
+			rig.slot[ACRO_HOP].samples = 0;
+			REQUIRE(field_clip(&rig, true, false) == ACRO_RIDE);
+		}
+	}
+	for (int i = 0; i < 14; i++) {
+		field_tick(KEY_B | KEY_DRIGHT, neutral);
+	}
+	REQUIRE(!walk.trick && !step && game.x == ox && game.y == oy && field_log.repel == 20);
+	for (int i = 0; i < 8; i++) {
+		field_tick(KEY_B, neutral);
+	}
+	REQUIRE(!step && field_log.repel == 20);
+	for (int i = 0; i < 14; i++) {
+		field_tick(KEY_B | KEY_DUP, neutral);
+		if (i == 4) {
+			REQUIRE(fabsf(walk.heading * 360 / TAU - 122.559f) < .002f);
+		}
+	}
+	REQUIRE(!walk.trick && !step && face == 2 && field_log.repel == 20);
+	for (int i = 0; i < 8; i++) {
+		field_tick(KEY_B | KEY_DUP, neutral);
+		if (i == 3) {
+			REQUIRE(fabsf((oy - walk.z) * 18 - 11.621f) < .001f);
+		}
+	}
+	REQUIRE(!step && game.y == oy - 1 && field_log.repel == 19);
+	for (int i = 0; i < 14; i++) {
+		field_tick(KEY_B | KEY_DRIGHT, neutral);
+		if (i == 4) {
+			REQUIRE(walk.x == ox + .5f && field_log.repel == 19);
+		}
+	}
+	REQUIRE(game.x == ox + 1 && face == 2 && field_log.repel == 18 && !step);
+	set_travel(3, false);
+	REQUIRE(field_clip(&rig, true, false) == MACH_RIDE);
+	set_travel(0, false);
+	game.x = ox;
+	game.y = oy;
+	mode = TITLE;
+	face = 0;
+	grace_steps = field_log.repel = 0;
+	locate();
+}
+static void check_travel(void) {
+	circlePosition neutral = { 0 };
+	int ox = game.x, oy = game.y;
+	Map *m = maps + game.map;
+	int flags = m->flags;
+	mode = FIELD;
+	grace_steps = field_log.repel = 100;
+	REQUIRE(surf_limit() == 5 && species[1].surf_pace == 3);
+	for (int i = 1; i <= 3; i++) {
+		species[lead.id].surf_pace = i;
+		float expected[] = { 5, 3.5f, 5.4f, 9 };
+		REQUIRE(surf_limit() == expected[i]);
+	}
+	species[lead.id].surf_pace = 0;
+	REQUIRE(fabsf(slow_surf(3, .4f) - 2.552f) < .0001f);
+	REQUIRE(fabsf(slow_surf(0, 0) - .160714286f) < .0001f);
+	REQUIRE(fabsf(slow_surf(1.7f, 1) - 1.9f) < .0001f);
+	// No travel through a disabled flag or through the Scout on the right.
+	m->flags &= ~(BIKE_OK | SURF_OK);
+	atlas_input(KEY_Y, -1, -1);
+	REQUIRE(mode == MESSAGE && !travel && !can_board());
+	event_travel(11);
+	event_travel(12);
+	REQUIRE(!travel && !step);
+	m->flags = flags;
+	face = 1;
+	locate();
+	atlas_input(KEY_L, -1, -1);
+	REQUIRE(mode == MESSAGE && !travel && !step);
+	atlas_input(KEY_Y, -1, -1);
+	REQUIRE(mode == FIELD && travel == 3 && !acro_bike);
+	field_tick(KEY_DRIGHT, neutral);
+	REQUIRE(game.x == ox && !walk.speed && !walk.moving && field_log.repel == 100);
+	// The two turn vectors are independent. Compare with a 90-degree input
+	// in the Rev 2 Mach routine, then check the release curve on open ground.
+	--game.y;
+	face = 0;
+	locate();
+	field_tick(KEY_DRIGHT, neutral);
+	REQUIRE(fabsf(sinf(walk.heading) - .453990f) < .0001f);
+	REQUIRE(fabsf((walk.x - ox) * 18 - 8.559508f) < .0001f && fabsf((walk.z - game.y) * 18 - 2.781155f) < .0001f);
+	REQUIRE(walk.lean > 0 && walk.speed == 9 && !running);
+	face = 1;
+	locate();
+	field_tick(KEY_DRIGHT, neutral);
+	REQUIRE(walk.x == ox + .5f && game.x == ox + 1 && field_log.repel == 99);
+	field_tick(0, neutral);
+	REQUIRE(walk.speed == 6.75f && walk.x == ox + .875f);
+	field_tick(0, neutral);
+	REQUIRE(walk.speed == 5.0625f);
+	for (int i = 0; i < 10; ++i) {
+		field_tick(0, neutral);
+	}
+	REQUIRE(!walk.speed && !walk.moving && game.x == ox + 2 && field_log.repel == 98);
+	make_save(&saved);
+	event_travel(13);
+	REQUIRE(!travel && restore_save(&saved, sizeof saved) && travel == 3 && !acro_bike);
+	locate();
+	atlas_input(KEY_TOUCH, 185, 219);
+	REQUIRE(acro_bike && travel == 3);
+	field_tick(0, (circlePosition){ -156, 0 });
+	REQUIRE(walk.speed == 6.6f && fabsf((game.x - walk.x) * 18 - 6.6f) < .0001f && face == 3);
+	field_tick(0, neutral);
+	REQUIRE(!walk.speed && !walk.moving);
+	make_save(&saved);
+	atlas_input(KEY_R, -1, -1);
+	REQUIRE(!travel && restore_save(&saved, sizeof saved) && acro_bike && travel == 3);
+	m->flags &= ~BIKE_OK;
+	REQUIRE(restore_save(&saved, sizeof saved) && !travel);
+	m->flags = flags;
+	game.x = ox;
+	game.y = oy;
+	face = 0;
+	locate();
+	interact();
+	REQUIRE(mode == SHORE);
+	shore_input(KEY_TOUCH, 155, 128);
+	REQUIRE(mode == FISHING);
+	reel(KEY_B);
+	interact();
+	shore_input(KEY_B, -1, -1);
+	REQUIRE(mode == FIELD && !step && !travel);
+	interact();
+	shore_input(KEY_A, -1, -1);
+	REQUIRE(travel == 4 && walk.crossing && step && mode == FIELD);
+	TrainerMotion rider = { 0 };
+	rider.slot[SURF_RIDE].samples = 2;
+	REQUIRE(field_clip(&rider, true, false) == SURF_RIDE);
+	for (int i = 0; i < 12; i++) {
+		field_tick(0, neutral);
+	}
+	REQUIRE(!step && !walk.crossing && game.y == oy + 1 && field_log.repel == 97 && travel == 4);
+	make_save(&saved);
+	event_travel(13);
+	event_travel(11);
+	REQUIRE(travel == 4);
+	atlas_input(KEY_Y, -1, -1);
+	REQUIRE(mode == MESSAGE && travel == 4);
+	mode = FIELD;
+	const float acceleration[] = { 1.5f, 3, 4.5f, 5 };
+	for (int i = 0; i < 4; i++) {
+		field_tick(KEY_DDOWN, neutral);
+		REQUIRE(walk.speed == acceleration[i]);
+	}
+	for (int i = 4; i >= 0; --i) {
+		field_tick(0, neutral);
+		REQUIRE(walk.speed == i);
+	}
+	REQUIRE(game.y == oy + 2 && field_log.repel == 96 && fabsf(walk.z - oy - 1 - 24.f / 18) < .0001f);
+	travel = 0;
+	REQUIRE(restore_save(&saved, sizeof saved) && travel == 4);
+	locate();
+	field_tick(0, (circlePosition){ 0, -62 });
+	REQUIRE(fabsf(walk.speed - .304405f) < .0001f);
+	face = 2;
+	locate();
+	field_tick(KEY_DUP, neutral);
+	field_tick(KEY_DUP, neutral);
+	field_tick(KEY_DUP, neutral);
+	field_tick(0, neutral);
+	REQUIRE(travel == 4 && !step && game.y == oy + 1 && !walk.speed);
+	field_tick(KEY_DUP, neutral);
+	REQUIRE(walk.crossing && step && travel == 4);
+	for (int i = 0; i < 12; i++) {
+		field_tick(0, neutral);
+	}
+	REQUIRE(!travel && !step && !walk.crossing && game.y == oy && field_log.repel == 96);
+	grace_steps = field_log.repel = 0;
+	mode = TITLE;
+	face = 0;
+	locate();
+}
 static void verify_field(void) {
 	check_motion();
+	check_travel();
+	check_tricks();
 	const int totals[] = { 1000000, 600000, 1640000, 1059860, 800000, 1250000 };
 	for (int i = 0; i < 6; i++) {
 		REQUIRE(total_xp(i, 100) == totals[i] && total_xp(i, 1) == 0);

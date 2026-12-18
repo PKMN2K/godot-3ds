@@ -64,7 +64,11 @@ static bool draw_trainer(int id, int slot, float sample, float x, float y, float
 		}
 		vertex(q, src->u, src->v, src->rgba);
 	}
-	transform(x, y, z, angle, size);
+	if (id == player && mode != BATTLE && travel == 3) {
+		bike_transform(x, y, z, angle, size, .245f);
+	} else {
+		transform(x, y, z, angle, size);
+	}
 	sendBatch(start, mesh->tex);
 	return true;
 }

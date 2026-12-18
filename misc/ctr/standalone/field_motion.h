@@ -40,14 +40,23 @@ static const FieldView views[] = {
 	{ 40.74f, 254.45f, 15.85f }, { 18.98f, 233.11f, 25.75f },
 	{ 47.38f, 304.96f, 15.85f }, { 65.02f, 304.96f, 15.85f }
 };
-// Positions in tile units. D-pad actions complete a whole cell, whereas the
-// Circle Pad can stop between cell centers. Save files keep the occupied cell.
+enum { NO_TRICK,
+	HOP,
+	SIDE_HOP,
+	TURN_HOP };
+// Positions in tile units. On foot the D-pad completes a cell. Riding
+// and analog movement can stop between cells. Save files keep the occupied cell.
 typedef struct {
 	uint64_t stamp;
 	FieldView view;
 	int preset, transition;
 	float x, z, focus_x, focus_z, follow, boost;
 	float heading, cycle;
+	// Course follows the input more quickly than the visible rider.
+	float course, speed, lean;
+	float start_x, start_z, start_angle;
+	int trick;
+	bool crossing;
 	int dx, dz, turn, align;
 	bool moving;
 } Walker;
@@ -56,7 +65,7 @@ static void arrive(void);
 static void locate_walker(void) {
 	step = 0;
 	running = false;
-	walk = (Walker){ .stamp = motion_clock, .preset = viewPreset, .view = views[viewPreset], .x = game.x, .z = game.y, .focus_x = game.x, .focus_z = game.y, .follow = .15f, .heading = face * 1.57079633f };
+	walk = (Walker){ .stamp = motion_clock, .preset = viewPreset, .view = views[viewPreset], .x = game.x, .z = game.y, .focus_x = game.x, .focus_z = game.y, .follow = .15f, .heading = face * 1.57079633f, .course = face * 1.57079633f };
 }
 static void follow_player(void) {
 	if (walk.preset != viewPreset) {
@@ -81,11 +90,6 @@ static void follow_player(void) {
 	walk.focus_z += v * walk.follow;
 }
 static int walk_period(bool dash) {
-	// Rev 2 field speeds are in units per tick, 18 units per cell.
-	// Keep the standalone travel modes at a single speed each.
-	if (travel == 3 || travel == 4) {
-		return travel == 3 ? 3 : 6;
-	}
 	return dash ? 4 : 7;
 }
 static void advance_stride(float x, float z) {
@@ -102,21 +106,55 @@ static void face_direction(float dx, float dz) {
 	walk.heading = atan2f(dx, dz);
 	face = fabsf(dx) > fabsf(dz) ? (dx > 0 ? 1 : 3) : (dz > 0 ? 0 : 2);
 }
-static void stick_step(float dx, float dz, float pressure, bool dash) {
-	// Normalize before applying speed. The pad has a slow band for stalking.
-	float r = sqrtf(dx * dx + dz * dz);
-	dx /= r;
-	dz /= r;
-	face_direction(dx, dz);
-	running = dash;
-	float speed = 1.f / walk_period(dash);
-	if (travel != 3 && pressure < .56f) {
-		speed = (.16f + fmaxf(0, pressure - .37f) * 1.7f) / 18.f;
-		running = false;
-	} else {
-		speed *= fminf(1.f, pressure / .95f);
+static void set_travel(int next, bool acro) {
+	int before = travel;
+	travel = next;
+	acro_bike = travel == 3 && acro;
+	walk.speed = walk.lean = 0;
+	walk.course = walk.heading;
+	walk.turn = 0;
+	running = false;
+	if (before != next) {
+		map_music(false);
 	}
-	float x = walk.x + dx * speed, z = walk.z + dz * speed;
+}
+static void cross_bank(int dx, int dz) {
+	walk.crossing = true;
+	walk.start_x = walk.x;
+	walk.start_z = walk.z;
+	walk.dx = dx;
+	walk.dz = dz;
+	walk.speed = 0;
+	face_direction(dx, dz);
+	walk.course = walk.heading;
+	step = stepTicks = 12;
+}
+static const int face_dx[] = { 0, 1, 0, -1 }, face_dz[] = { 1, 0, -1, 0 };
+static bool can_board(void) {
+	int x = game.x + face_dx[face], z = game.y + face_dz[face];
+	return !step && travel != 4 && can_enter(x, z, true) && cell(maps + game.map, x, z)->reserved;
+}
+static void board(void) {
+	if (can_board()) {
+		set_travel(4, false);
+		cross_bank(face_dx[face], face_dz[face]);
+	}
+}
+static void event_travel(int command) {
+	const Map *m = maps + game.map;
+	if (command == 12) {
+		board();
+	} else if (!step && !cell(m, game.x, game.y)->reserved) {
+		if (command == 13) {
+			set_travel(0, false);
+		} else if (m->flags & BIKE_OK) {
+			set_travel(3, false);
+		}
+	}
+}
+// At most half a cell per tick. Only entering a new cell consumes a step.
+static void slide(float dx, float dz, bool steer) {
+	float x = walk.x + dx, z = walk.z + dz;
 	int i = floorf(x + .5f), j = floorf(z + .5f);
 	// Test both edges before a diagonal change. Slide along a clear edge.
 	if (i != game.x && !can_walk(i, game.y)) {
@@ -130,6 +168,13 @@ static void stick_step(float dx, float dz, float pressure, bool dash) {
 	if (i != game.x && j != game.y && !can_walk(i, j)) {
 		return;
 	}
+	if (travel == 4 && (i != game.x || j != game.y) && !cell(maps + game.map, i, j)->reserved) {
+		// Coasting never takes the player ashore.
+		if (steer) {
+			cross_bank(i - game.x, j - game.y);
+		}
+		return;
+	}
 	advance_stride(x, z);
 	if (i != game.x || j != game.y) {
 		game.x = i;
@@ -137,20 +182,161 @@ static void stick_step(float dx, float dz, float pressure, bool dash) {
 		arrive();
 	}
 }
+static float steer_angle(float current, float target, float fraction, bool snap) {
+	float delta = remainderf(target - current, 6.28318531f);
+	if (snap && fabsf(delta) > 2.0943951f) {
+		return target;
+	}
+	return current + fraction * delta;
+}
+static void steer_towards(float desired, bool snap) {
+	float facing = steer_angle(walk.heading, desired, .3f, snap);
+	face_direction(sinf(facing), cosf(facing));
+	walk.course = steer_angle(walk.course, desired, .8f, snap);
+}
+static float pad_strength(float pressure) {
+	// Approximate the processed input to the field command after the dead zone.
+	return fminf(1, fmaxf(0, pressure - .28f) * 1.36426f);
+}
+static void stick_step(float dx, float dz, float pressure, bool dash) {
+	steer_towards(atan2f(dx, dz), true);
+	running = dash && pressure >= .56f;
+	float strength = pad_strength(pressure);
+	float speed;
+	if (pressure < .56f) {
+		speed = fmaxf(.160714286f, strength * (18.f / 14));
+	} else if (running) {
+		speed = 4.5f * fminf(1.f, pressure / .95f);
+	} else {
+		speed = fmaxf(1, strength * (18.f / 7));
+	}
+	slide(sinf(walk.course) * speed / 18, cosf(walk.course) * speed / 18, true);
+}
+static float surf_limit(void) {
+	static const float caps[] = { 5.f, 3.5f, 5.4f, 9.f };
+	return caps[species[lead.id].surf_pace];
+}
+static float slow_surf(float speed, float pressure) {
+	float target = fmaxf(.160714286f, 1.9f * fminf(1.f, pressure));
+	float gap = target - speed;
+	return fabsf(gap) > .4f ? speed + .2f * gap : target;
+}
+static void ride_step(float dx, float dz, float pressure) {
+	bool bike = travel == 3;
+	bool steer = dx || dz;
+	float lean = 0;
+	if (steer) {
+		float desired = atan2f(dx, dz);
+		steer_towards(desired, bike);
+		if (bike) {
+			// Rev 2 CycleMachMove / CycleDirtMove, in field units per tick.
+			walk.speed = acro_bike ? 6.6f : 9.f;
+			lean = fminf(.17453293f, fmaxf(-.17453293f, remainderf(walk.course - walk.heading, 6.28318531f)));
+		} else if (pressure < .56f) {
+			walk.speed = slow_surf(walk.speed, pad_strength(pressure));
+		} else if (walk.speed < surf_limit()) {
+			walk.speed = fminf(surf_limit(), walk.speed + 1.5f);
+			walk.course = desired;
+		} else {
+			walk.speed = surf_limit();
+		}
+	} else if (bike) {
+		walk.speed = !acro_bike && walk.speed >= .7875f ? walk.speed * .75f : 0;
+	} else {
+		walk.speed = fmaxf(0, walk.speed - 1);
+	}
+	walk.lean += (lean - walk.lean) * .3f;
+	if (fabsf(lean - walk.lean) < .017453293f) {
+		walk.lean = lean;
+	}
+	if (walk.speed > 0) {
+		float speed = walk.speed / 18.f;
+		slide(sinf(walk.course) * speed, cosf(walk.course) * speed, steer);
+		if (!walk.moving) {
+			walk.speed = 0;
+		}
+	}
+}
+// Acro uses discrete landings. A side hop keeps the original heading.
+// A turn changes heading in place. Neither can pass an occupied cell.
+static void acro_start(float dx, float dz) {
+	int x = 0, z = 0;
+	if (fabsf(dx) > fabsf(dz)) {
+		x = dx > 0 ? 1 : -1;
+	} else if (dz) {
+		z = dz > 0 ? 1 : -1;
+	}
+	int forward = x * face_dx[face] + z * face_dz[face];
+	walk.trick = forward < 0 ? TURN_HOP : forward || (!x && !z) ? HOP
+																: SIDE_HOP;
+	if (forward < 0 || !can_walk(game.x + x, game.y + z)) {
+		x = z = 0;
+	}
+	walk.dx = x;
+	walk.dz = z;
+	walk.start_x = walk.x;
+	walk.start_z = walk.z;
+	walk.start_angle = walk.heading;
+	walk.speed = walk.lean = 0;
+	step = stepTicks = walk.trick == HOP ? 8 : 14;
+}
+static void acro_tick(void) {
+	int tick = stepTicks - --step;
+	float t = (float)tick / stepTicks;
+	if (walk.trick == TURN_HOP) {
+		// Fit the measured 14-tick turn. Hold the final bearing for four ticks.
+		t = fminf(1, (tick - 1) / 9.f);
+		float angle = walk.start_angle + 3.14159265f * (t + t * (1 - t) * (.923647f + .076351f * t));
+		face_direction(sinf(angle), cosf(angle));
+		walk.course = walk.heading;
+	} else if (walk.dx || walk.dz) {
+		// Side motion covers one tile in ten ticks. Forward hops use the
+		// curved distance profile measured in CycleDirtWheelieMoveJump.
+		t = walk.trick == SIDE_HOP ? fminf(1, tick * .1f) : t + t * (1 - t) * (.696948f - .228832f * t);
+		advance_stride(walk.start_x + (game.x + walk.dx - walk.start_x) * t, walk.start_z + (game.y + walk.dz - walk.start_z) * t);
+	}
+	if (!step) {
+		walk.trick = NO_TRICK;
+		if (walk.dx || walk.dz) {
+			game.x += walk.dx;
+			game.y += walk.dz;
+			arrive();
+		}
+	}
+}
 static void field_tick(uint32_t held, circlePosition pad) {
 	bool continuous = walk.moving;
 	walk.moving = false;
+	if (walk.trick) {
+		acro_tick();
+		return;
+	}
 	if (!step) {
-		bool dash = travel != 3 && travel != 4 && (held & KEY_B) && (maps[game.map].flags & RUN_OK);
+		bool dash = (held & KEY_B) && (maps[game.map].flags & RUN_OK);
 		float x = pad.dx, z = -pad.dy;
 		float pressure = sqrtf(x * x + z * z) / 156.f;
+		int dx = !!(held & KEY_DRIGHT) - !!(held & KEY_DLEFT), dz = !!(held & KEY_DDOWN) - !!(held & KEY_DUP);
+		if (travel) {
+			if (pressure < .28f) {
+				x = dx;
+				z = dz;
+				pressure = 1;
+			}
+			float c = cosf(orbit), s = sinf(orbit);
+			if (travel == 3 && acro_bike && (held & KEY_B)) {
+				acro_start(x * c + z * s, z * c - x * s);
+				acro_tick();
+			} else {
+				ride_step(x * c + z * s, z * c - x * s, pressure);
+			}
+			return;
+		}
 		if (pressure >= .28f && !walk.align) {
 			float c = cosf(orbit), s = sinf(orbit);
 			walk.turn = 0;
 			stick_step(x * c + z * s, z * c - x * s, pressure, dash);
 			return;
 		}
-		int dx = !!(held & KEY_DRIGHT) - !!(held & KEY_DLEFT), dz = !!(held & KEY_DDOWN) - !!(held & KEY_DUP);
 		if (!dx && !dz && !walk.align) {
 			walk.turn = 0;
 			running = false;
@@ -179,6 +365,7 @@ static void field_tick(uint32_t held, circlePosition pad) {
 		}
 		int before = face;
 		face_direction(dx, dz);
+		walk.course = walk.heading;
 		if (!continuous && before != face) {
 			walk.turn = 3;
 		}
@@ -196,10 +383,18 @@ static void field_tick(uint32_t held, circlePosition pad) {
 	}
 	--step;
 	float progress = (float)(stepTicks - step) / stepTicks;
-	advance_stride(game.x + walk.dx * progress, game.y + walk.dz * progress);
+	float x = walk.crossing ? walk.start_x : game.x;
+	float z = walk.crossing ? walk.start_z : game.y;
+	advance_stride(x + (game.x + walk.dx - x) * progress, z + (game.y + walk.dz - z) * progress);
 	if (!step) {
 		game.x += walk.dx;
 		game.y += walk.dz;
+		if (walk.crossing) {
+			walk.crossing = false;
+			if (!cell(maps + game.map, game.x, game.y)->reserved) {
+				set_travel(0, false);
+			}
+		}
 		arrive();
 	}
 }

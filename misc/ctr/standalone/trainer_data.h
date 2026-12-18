@@ -32,6 +32,11 @@
 #define TRAINER_DATA_H
 
 #define TRAINER_BONES 96
+// Append player slots without renumbering the battle entrance or NPC clips.
+enum { MACH_RIDE = 5,
+	ACRO_RIDE,
+	SURF_RIDE,
+	ACRO_HOP };
 typedef struct {
 	uint8_t joint[4], weight[4];
 } Influence;
@@ -42,7 +47,7 @@ typedef struct {
 typedef struct {
 	int bones;
 	const Influence *weights;
-	TrainerClip slot[5];
+	TrainerClip slot[ACRO_HOP + 1];
 } TrainerMotion;
 static TrainerMotion motions[256];
 
@@ -55,7 +60,7 @@ static int read_motions(void) {
 			return 0;
 		}
 		rig->bones = bounded(1, TRAINER_BONES);
-		int max_slot = id == player ? 4 : 3;
+		int max_slot = id == player ? ACRO_HOP : 3;
 		int clips = bounded(1, max_slot);
 		int vertices = art[id].count * 3;
 		rig->weights = take(vertices * sizeof(Influence));

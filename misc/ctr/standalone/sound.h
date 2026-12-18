@@ -74,6 +74,9 @@ static Cue cues[MAX_MAPS][MAX_EVENTS];
 static Voice music, effect, fanfare, call;
 static ndspWaveBuf waves[QUEUE];
 static int16_t *mix_buffer;
+// Travel also selects the cycling (3) or Surf (4) music slot.
+static bool acro_bike;
+static void event_travel(int command);
 static int sound_map = -1, travel, sound_state, sound_battle, pending_cry;
 
 static unsigned compressed_size(unsigned samples) {
@@ -359,12 +362,7 @@ static void event_audio(int j) {
 		case 11:
 		case 12:
 		case 13:
-			if ((c.command == 11 && !(maps[game.map].flags & BIKE_OK)) ||
-					(c.command == 12 && !(maps[game.map].flags & SURF_OK))) {
-				break;
-			}
-			travel = c.command == 13 ? 0 : c.command - 8;
-			map_music(false);
+			event_travel(c.command);
 			break;
 	}
 }

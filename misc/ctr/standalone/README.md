@@ -25,21 +25,43 @@ To build the battle test, run `godot --headless --path misc/ctr/fieldkit --scrip
 
 ### Field motion and battle framing
 
-The standalone runtime implements the following behavior in C. The reference was an English Omega Ruby Rev 2 image (CTR-P-ECRA). File offsets below are relative to the unmodified RomFS module, before loading or relocation. The tests and packages use original sample characters and scenery.
+The standalone runtime implements the following behavior in C. The reference was an English Omega Ruby Rev 2 image (CTR-P-ECRA). Module offsets are relative to the unmodified RomFS file. Executable offsets are relative to the start of the decompressed ExeFS .code. The tests and packages use original sample characters and scenery.
 
 | Behavior | Reference | Standalone implementation |
 | --- | --- | --- |
 | Walking and running | `DllField.cro` movement routines around `0x77a24` and `0x77b20`. Float values at `0x77ca0`, `0x77cac` and `0x77c98` give 18 units per tile, 18/7 per walking tick and 4.5 per running tick. | `field_motion.h` advances the player at 30 Hz. A full D-pad step takes seven ticks on foot or four when running. A short directional tap can turn the player in place. |
-| Circle Pad and tracking | Southern Island movement traces in Azahar. After a partial stick movement the player can stop between cells. D-pad input brings the player back to center. The camera closes 15% of the initial tracking gap per tick. | The stick moves in a continuous direction, with a slow band at low pressure. The response curve and later camera acceleration are fitted to the traces. Collision, tile entry, saves and encounter checks use standalone map cells. |
+| Circle Pad and tracking | Southern Island movement traces in Azahar. After a partial stick movement the player can stop between cells. D-pad input brings the player back to center. The camera closes 15% of the initial tracking gap per tick. | The stick moves in a continuous direction, with a slow band at low pressure. Raw pad calibration and later camera acceleration are fitted to the traces. Collision, tile entry, saves and encounter checks use standalone map cells. |
 | Field projection | Area archive `a/0/1/4`, members 8 and 17, camera records in the fourth area section. A Route 110 trace confirmed a 30° vertical field of view and 40.74° downward pitch. | Four selectable endpoints, a view-plane offset and 15- or 30-tick transitions. Standard uses distance 254.45 and offset 15.85, both divided by 18. The editor retains manual orbit and preset selection. |
 | Command framing | `DllBattle.cro` around `0x3ce60` and `0x5cbc4` selects the largest active class on each side. The branches at `0x3cf44`, `0x3d1e4` and `0x3d75c` select singles, doubles and hordes. | `battle_camera.h` selects eye and aim positions for nine singles and nine doubles combinations at 30°. One standalone stage unit equals 100 battle units. Hordes use two views based on opponent size. Their positions and model caps fit the five target labels. |
 | Battle entrances and idle shots | Wild and trainer view matrices in Azahar. The wild reveal uses a 39.89° lens, the banked send-out uses 35.23° and the first idle sweep uses 24.70°. | The renderer adapts the sampled angles to the model and message duration. Idle singles cycle from the command view through an orbit and a close-up. Input restores command framing. Custom trainer clips, throws and registration keep their own staging. |
 
 To compare an independent trace, count one simulation tick per two 60 Hz video callbacks. For a view matrix with rotation R and translation t, recover the eye as −Rᵀt. In the Brawly single battle the small/medium command camera was at (155, 79, 386), aimed at (−47, 42, 0). In the Mossdeep double battle the large/medium camera was at (276, 420, 729), aimed at (−70, 55, 0). The field and multi ARM diagnostics below check the corresponding angles. Passing the local image to the multi test also checks selected module literals before building the diagnostic. The regular build needs no reference image.
 
-MTEB is an optional prefix before the existing world version. It adds one size word after each species name. The compiler omits it when all sizes are Small. Earlier worlds read as Small. The player’s saved position is the occupied cell, so loading resets any fractional offset.
+### Steering, bikes and Surf
 
-These checks cover particular motions and views. Cycling and surfing keep standalone speeds. The runtime does not execute retail map scripts, replicate every horde camera condition or reproduce every battle animation. Other systems, including encounter, battle and capture calculations, are independent implementations.
+The following results come from isolated ARM routines on level ground. The standalone runtime implements the measured rules in C at 30 Hz with 18 field units per tile. For example, turning right from forward on the Mach Bike changes the visible direction by 27° and the velocity direction by 72° in the first tick. The resulting velocity is (8.559508, 2.781155) in the horizontal plane.
+
+| Action | Rev 2 offsets | Measured rule |
+| --- | --- | --- |
+| Circle Pad | .code 0x3e31a4, 0x3e2a94, 0x3ddcd8 | Sneaking ranges from 18/112 to 18/14 units per tick. Walking ranges from 1 to 18/7. Facing follows 30% of a turn, course follows 80%. On land a turn over 120° snaps to the target. |
+| Mach and Acro | DllField.cro 0x46a7c and 0x4673c, .code 0x3e0cdc and 0x3e0b60 | The bikes travel at 9 and 6.6 units per tick. Lean is capped at 10°. Mach release at 0x3e21f0 keeps 75% of the previous speed until the cutoff near 0.7875. |
+| Acro tricks | DllField.cro 0x4ac74, 0x4b00c, 0x49648, 0x49244 | An eight-tick in-place or forward hop, a 14-tick side step with ten ticks of travel, and a 14-tick turn. Cubic fits to the distance and angle samples keep the error below 0.001 field units and 0.001 degrees. |
+| Surf | .code 0x3e0e94, 0x3df65c, 0x3e0460 | Acceleration adds up to 1.5 units per tick. Releasing removes 1 per tick. State 4 caps speed at 5, states 11/12/14 at 3.5, state 13 at 5.4 and state 9 at 9. |
+| Slow Surf | .code 0x3e2b24 | Target speed ranges from 18/112 to 1.9 with processed pressure. A difference over 0.4 closes by 20% each tick. |
+
+For a local reference check with Python and Unicorn 2 installed, run the following from the repository root. The script verifies the input digests before running the routines and never writes the inputs. The application, CI and Windows tools do not use this script.
+
+~~~sh
+python3 misc/ctr/standalone/tests/travel_reference.py /path/to/decompressed.code /path/to/DllField.cro
+~~~
+
+The editor maps the four observed speed caps to the lead species through Surf pace. The original species selection logic is unverified. The standalone controls, pad thresholds, hop height, 12-tick shoreline crossing, original vehicles and collision rules are adaptations. A landing on a new tile triggers one arrival. Hopping in place, turning and blocked attempts leave the step count unchanged. Retail rail, slope and terrain-specific bike actions remain outside this implementation.
+
+MTEC and MTEB are optional prefixes before the world version, in that order. The compiler omits each prefix when all species use its default. For each active prefix a word follows the species name in the same order. MTEC encodes Standard, Slow, Swift or Fast as 0 through 3. MTEB encodes Small, Medium or Large as 0 through 2. Old worlds use Standard and Small. The player animation slots 5 through 8 are Mach Bike, Acro Bike, Surf and Acro hop. Existing slots and NPCs retain their indices.
+
+The saved cell determines whether the player is on water. Field save version 1 covers walking and Surf. Versions 2 and 3 record Mach and Acro bikes in the same checksummed layout. Loading clears fractional offsets and speed and honors current map permissions.
+
+The runtime does not execute retail map scripts, replicate every horde camera condition or reproduce every battle animation. Encounter, battle and capture calculations are independent implementations.
 
 ### Standalone field and battle checks
 
@@ -57,7 +79,7 @@ cp "$MTE_CTR_HOME/makerom" "$MTE_CTR_HOME/field-checks/"
 MTE_CTR_HOME="$MTE_CTR_HOME/field-checks" godot --headless --path misc/ctr/fieldkit --script res://tests/field_battle_test.gd -- /tmp/checks.mtepack /tmp/checks.cia
 ```
 
-Use a fresh Azahar profile with both displays visible. The diagnostic image runs the ARM checks at boot and writes a test save to its emulated SD card. The production target excludes the checks. In the playable image step left, choose Bag and throw a Flash orb on turn one. Check the registration, level gain and move choice. Save and load. Face the water below the start to fish, or face right to challenge the Scout. The four habitats and item controls are covered in the [Studio guide](../fieldkit/mte/README.md#standalone-encounters-and-battles).
+Use a fresh Azahar profile with both displays visible. The diagnostic image runs the ARM checks at boot and writes a test save to its emulated SD card. The production target excludes the checks. In the playable image step left, choose Bag and throw a Flash orb on turn one. Check the registration, level gain and move choice. Save and load. Face the water below the start and choose Surf or Fish, or face right to challenge the Scout. For a movement test without random encounters, pass `--travel` as the third user argument to the playable field test instead of an image. Use the usual encounter rate for the ARM diagnostic. The four habitats and item controls are covered in the [Studio guide](../fieldkit/mte/README.md#standalone-encounters-and-battles).
 
 The formulas are independent implementations. See the [Generation VI and VII capture reference](https://www.dragonflycave.com/mechanics/gen-vi-vii-capturing/) for shake and critical rolls. This runtime uses floating-point capture modifiers and a subset of the original game’s bonuses. It does not reproduce every rounding boundary or the original RNG.
 

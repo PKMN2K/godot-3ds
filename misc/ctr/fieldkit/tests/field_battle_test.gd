@@ -95,6 +95,19 @@ func run() -> void:
 	if check(build.compile_world(),build.error):
 		var bytes := build.buffer.data_array
 		check(bytes.decode_u32(0)==0x3945544d,"Field data format")
+		var paced := Context.read_table("species")
+		paced.moss.surf_pace=4
+		write("species",paced)
+		check(not build.compile_world(),"Invalid Surf pace rejected")
+		paced.moss.surf_pace=3
+		write("species",paced)
+		if "--travel" in args:
+			var demo := Context.read_table("maps")
+			demo.start.world.rate=0
+			write("maps",demo)
+		check(build.compile_world(),build.error)
+		bytes=build.buffer.data_array
+		check(bytes.decode_u32(0)==0x4345544d and bytes.decode_u32(4)==0x3945544d,"Surf pace preserves field format")
 		var path := args[0] if args.size()>=2 else dir.path_join("trail.mtepack")
 		if check(store.pack(path),store.error) and check(store.restore(path,dir.path_join("restored")),store.error):
 			check(build.compile_world() and bytes==build.buffer.data_array,"Checkpoint preserves gameplay data")
@@ -107,7 +120,7 @@ func run() -> void:
 		write("maps",maps)
 		check(build.compile_world(),"Four compatible habitats")
 	check(Editor.reference_stats(dir.path_join("missing.3ds"),1).has("error"),"Missing reference file")
-	if args.size()>2:
+	if args.size()>2 and args[2]!="--travel":
 		var stats := Editor.reference_stats(args[2],261)
 		check(stats.get("catch_rate")==255 and stats.get("yield")==56 and stats.base.hp==35 and stats.ev.atk==1,"Read local reference stats")
 	store._clean(dir)

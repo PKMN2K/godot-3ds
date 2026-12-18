@@ -84,7 +84,7 @@ func _ready() -> void:
 	edit.custom_minimum_size.y = 38
 	edit.pressed.connect(_open)
 	row.add_child(edit)
-	_label(page,details,"",50)
+	_label(page,details,"",72)
 	_label(page,summary,"",22,true)
 	clips.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	clips.item_selected.connect(func(_i): clear.disabled=job!=null)

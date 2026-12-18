@@ -311,7 +311,9 @@ static void make_save(FieldSave *save) {
 	memcpy(world->seen_maps, &visited, sizeof visited);
 	world->sum = checksum(world, offsetof(WorldSave, sum));
 	save->log = field_log;
-	save->version = 1;
+	// Retain the original record size and checksum. Version 1 also covers
+	// Surf, which is determined by the occupied cell when restoring.
+	save->version = travel == 3 ? (acro_bike ? 3 : 2) : 1;
 	save->sum = checksum(save, offsetof(FieldSave, sum));
 }
 static int readable_size(u64 n) {
@@ -331,7 +333,7 @@ static bool restore_save(const FieldSave *save, u64 bytes) {
 	if (at->wall && !(at->reserved && (maps[p->map].flags & SURF_OK))) {
 		return false;
 	}
-	if (current && (save->version != 1 || save->sum != checksum(save, offsetof(FieldSave, sum)) || save->log.repel < 0 || save->log.repel > 999 || (unsigned)save->log.share > 1)) {
+	if (current && (save->version < 1 || save->version > 3 || save->sum != checksum(save, offsetof(FieldSave, sum)) || save->log.repel < 0 || save->log.repel > 999 || (unsigned)save->log.share > 1)) {
 		return false;
 	}
 	if (bytes >= sizeof(WorldSave) && world->sum != checksum(world, offsetof(WorldSave, sum))) {
@@ -402,7 +404,10 @@ static bool restore_save(const FieldSave *save, u64 bytes) {
 		}
 	}
 	field_log = current ? save->log : (FieldLog){ .share = 1 };
-	travel = at->reserved ? 4 : 0;
+	bool riding = current && save->version >= 2 && (maps[p->map].flags & BIKE_OK);
+	travel = at->reserved ? 4 : riding ? 3
+									   : 0;
+	acro_bike = travel == 3 && save->version == 3;
 	return true;
 }
 static int persist(int write) {

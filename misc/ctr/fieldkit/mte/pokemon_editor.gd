@@ -590,6 +590,8 @@ func _profile() -> void:
 	else:
 		_field(data,"Battle size",_enum(_indices(["Small","Medium","Large"]),int(row.get("battle_size",0)),func(v): row.battle_size=v))
 		_note(data,"The largest active partner on each side determines camera framing. Set each form separately.")
+		_field(data,"Surf pace",_enum(_indices(["Standard","Slow","Swift","Fast"]),int(row.get("surf_pace",0)),func(v): row.surf_pace=v))
+		_note(data,"The lead partner sets your cruising speed on water. Push the Circle Pad gently to sneak.")
 		_label(stats,"Mega Evolution",TEAL,18)
 		for pair in [["mega","Battle form",targets],["stone","Held stone",items],["key_stone","Key item in Bag",items],["mega_move","Required move",moves]]:
 			var prop: String=pair[0]

@@ -47,8 +47,12 @@ In **Assets → Game artwork**, assign a self-contained skinned GLB to the playe
 | Character | Slots and playback |
 | --- | --- |
 | Player | Idle loops while still. Walk and Run span two steps per cycle. Hold B on a map that allows running. Run falls back to Walk, then Idle. |
+| Player on a bike | Mach Bike and Acro Bike each play one pedal cycle per two tiles. Acro hop spans one trick. It falls back to Acro Bike. |
+| Player on water | Surf loops at 30 samples per second, including when stopped. |
 | NPC | Idle loops on the map. Conversation plays while speaking to that event. Characters using the same role share its assignments. |
 | Player and opposing trainer | Battle entrance plays once before commands. The longer action determines the duration. Press A, B or tap the lower screen to skip. |
+
+For riding actions, animate the character in place. The runtime supplies the bike and board, banks the bike and lifts it during a hop. The imported model origin is 0.245 tiles above the ground on a bike and at deck level on the board. Unassigned riding slots use Idle or the base mesh. The built-in player has its own riding poses.
 
 Use one armature with 1–96 bones, up to four weights per vertex, and up to 8,192 triangles. Skin every visible mesh to the same armature. Export an upright model facing positive Z, with the feet at ground level. Apply object transforms before rigging. Keep movement in place. Use matching local bone transforms, scale and joint names for .blend and .p3a actions. The editor does not automatically retarget different rigs or solve external IK constraints.
 
@@ -83,7 +87,16 @@ These are editing previews. Build a game and use both 3DS displays to check the 
 | Travel | Set cycling, running, Surf, Fly departure and landing, and the Escape Rope destination. A Fly landing must have been visited. | Set native cycling, running, Fly departure and Escape Rope permissions. Existing story requirements still apply. Disabling Surf blocks supported water tiles in this zone. Re-enable to restore unchanged tiles. Reapply the setting after painting new water. |
 | Pins and landmarks | Pins appear on the lower screen. Evolution landmarks are active whole-map conditions. | Town map groups affect the native map. Free pin positions and landmark tags are project notes. The built-in evolution sites stay in place. Use the shortcuts to connect a route to the original areas. |
 
-In standalone, press **Start** or tap the map header to open the lower-screen World Map. Select a pin with the D-pad or touch, then press **A** to Fly, **X** for Escape Rope, **Y** to cycle, **L** for Surf or **B** to return. Return to land before leaving Surf. The map remembers visited locations when you save.
+In standalone, open the lower-screen World Map with **Start** or tap its header. Pick a visited landing site with the D-pad or touch. Use **A** to Fly, **X** for Escape Rope or **B** to go back. The game saves visited sites and the current bike.
+
+| Travel | Controls |
+| --- | --- |
+| Mach Bike | **Start → Y**. Keep room to coast when you release the controls. Select the same bike again to walk. |
+| Acro Bike | **Start → R**. Release to stop. Hold **B** to hop. Add a direction to hop forward, hop sideways or turn around in place. Hops respect walls, water and occupied cells. |
+| Surf | Face an adjacent open water tile on a map that permits Surf. Choose **A → Surf** or **Start → L**. Tilt the Circle Pad lightly for slow travel. Steer onto passable dry land to dismount. |
+| Fish | Face open water with a fishing table. Press **A**, then **X** if offered a choice at the shore. On the water, **A** casts directly. |
+
+In the standalone Pokémon editor, choose **Surf pace** for each species. The lead partner sets the cruising speed. Standard is the default. Slow, Swift and Fast let authors set different speeds for different partners. No original game image is required.
 
 ## Add a cry or music
 
@@ -99,7 +112,7 @@ The project keeps its own recordings. Include the audio folder and data/audio.js
 ### Standalone
 
 - **World → Map music** sets the default theme, day (6 am to 6 pm), night, cycling, surfing and wild battle music. Time is checked when choosing the map theme. Set **Keep previous music** on a destination for seamless transitions.
-- **Events → Audio commands** attaches one action to a saved map event. Play, stop, fade in, fade out, pause, resume or restore the map theme. A fanfare, effect or cry plays once over the music. Start cycling, start surfing and walk select the movement mode and matching theme. A fade command uses one second if no fade is set.
+- **Events → Audio commands** attaches one action to a saved map event. Play, stop, fade in, fade out, pause, resume or restore the map theme. A fanfare, effect or cry plays once over the music. Start cycling selects the Mach Bike. Start surfing requires open water ahead. Walk dismounts on land. Each change also selects the matching theme. A fade command uses one second if no fade is set.
 - **Database → Trainer themes** has encounter, battle, victory and defeat music for each trainer. An assigned cry plays on entry to battle, partner changes and evolution.
 
 Use **+ Add music**, **+ Add cry**, **+ Add effect** or **+ Add fanfare**. Select one or more files in the dialog. The library shows used and available slots in each category. The first free slot is assigned automatically for each import, copy or category change. Reusing an entry on several maps takes one slot.
@@ -304,8 +317,8 @@ In **Wild encounters** choose a habitat for each row. Weights are relative withi
 | --- | --- |
 | Tall grass | Paint the tall grass detail or use an existing grass rectangle. Older rows default to grass. |
 | Cave floor | Walk on passable land outside tall grass. Add these rows only where you want encounters across the floor. |
-| Surfing | Allow Surf, press **Start** then **L**, and enter painted water. |
-| Fishing | Face adjacent open water and press **A**. Press **A** again or tap within 1.2 seconds of the bite. Press **B** to cancel. Fishing needs a table and no rod item. |
+| Surfing | Allow Surf, face open water and press **Start** then **L** to board. |
+| Fishing | Face open water and press **A**. Choose **X** if the shore menu opens. Press **A** again or tap within 1.2 seconds of the bite. Press **B** to cancel. Fishing needs a table and no rod item. |
 
 Use **Database → Moves** to set priority, accuracy, stat changes including accuracy and evasion, conditions, recoil and drain. Select a move effect for protection, recovery, a nonlethal attack, bad poison, a higher critical rate, multiple hits, a guaranteed hit or a five-turn weather change. Protection gets priority +4 when selected. You can override priority.
 
@@ -340,7 +353,7 @@ To preview a shot, build the game and leave the command menu open for six second
 
 ### Controls and limits
 
-- Use A to start, interact and advance dialog. Tap a D-pad direction to turn or hold it to walk one tile at a time. Use the Circle Pad for free movement, including diagonals. A light tilt moves slowly. Switching back to the D-pad centers the player on the current tile. Hold B to run where permitted. Walk onto an exit to travel. Tap L for the party or R for the bag. X saves and Y loads.
+- Use A to start, interact and advance dialog. On foot, tap a D-pad direction to turn or hold it to walk one tile at a time. Use the Circle Pad for free movement, including diagonals. A light tilt moves slowly. Switching back to the D-pad on foot centers the player on the current tile. Both inputs allow continuous steering while riding. Hold B to run where permitted. Walk onto an exit to travel. Tap L for the party or R for the bag. X saves and Y loads.
 - Hold L or R to orbit the player, or drag on the lower map. Press L and R together to face north. Tap the partner portrait to cycle through Standard, Close, High and Overhead views. Stereoscopic output is disabled.
 - Use the D-pad and A or tap a battle command. Fight opens up to four moves. B goes back. Bag shows six usable items per page with L and R for paging. Choose a target for medicine. Wild battles allow capture and escape. A voluntary switch costs a turn. A replacement after fainting or between opposing trainer partners is free. A, B or a tap advances timed messages.
 - The first six partners travel with you. Extra catches go to storage. Select a healthy partner at a terminal to exchange it with your lead. Healing events restore the traveling party and PP. In Party, R shows known moves, PP, effort and capture details. X toggles Exp. Share and Y opens the field guide. Left and Right browse seen species. Catch a species to reveal its entry. A pages through long entries.

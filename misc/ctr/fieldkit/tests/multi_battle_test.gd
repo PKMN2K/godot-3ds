@@ -96,10 +96,12 @@ func route(image: String) -> void:
 	if image:
 		check_camera_source(image)
 		rows=Profiles.from_image(image)
-		if check(rows.size()==621,"Local move import"):
-			for id in rows:
-				check(Records.validate("moves",rows[id],preload("res://mte/battle_data.gd").TYPES).is_empty(),"Profile "+id)
-			check(rows.move_057.aim=="nearby" and rows.move_182.routine==111 and rows.move_504.routine==308,"Local effect decoding")
+		if not check(rows.size()==621,"Local move import — "+str(rows.get("error","unexpected count"))):
+			database.free()
+			return
+		for id in rows:
+			check(Records.validate("moves",rows[id],preload("res://mte/battle_data.gd").TYPES).is_empty(),"Profile "+id)
+		check(rows.move_057.aim=="nearby" and rows.move_182.routine==111 and rows.move_504.routine==308,"Local effect decoding")
 	check(database.append_moves(rows).is_empty(),"Append move records")
 	database._load_table("wave")
 	check(database.append_moves(rows).is_empty(),"Repeat import")
@@ -140,6 +142,10 @@ func run() -> void:
 		quit(1)
 		return
 	route(args[2] if args.size()>2 else "")
+	if failures:
+		store._clean(dir)
+		quit(1)
+		return
 	var build := Build.new()
 	if check(build.compile_world(),build.error):
 		var bytes := build.buffer.data_array
@@ -154,6 +160,11 @@ func run() -> void:
 		check(build.compile_world(),build.error)
 		bytes=build.buffer.data_array
 		check(bytes.decode_u32(0)==0x4245544d and bytes.decode_u32(4)==0x4145544d,"Battle size preserves multi format")
+		sized.moss.surf_pace=1
+		write("species",sized)
+		check(build.compile_world(),build.error)
+		bytes=build.buffer.data_array
+		check(bytes.decode_u32(0)==0x4345544d and bytes.decode_u32(4)==0x4245544d and bytes.decode_u32(8)==0x4145544d,"Surf pace stacks with camera and multi data")
 		var path := args[0] if args.size()>=2 else dir.path_join("reef.mtepack")
 		if check(store.pack(path),store.error) and check(store.restore(path,dir.path_join("restored")),store.error):
 			check(build.compile_world() and bytes==build.buffer.data_array,"Checkpoint preserves gameplay data")

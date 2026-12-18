@@ -600,6 +600,7 @@ static void sweep(void) {
 }
 static void verify_multi(void) {
 	REQUIRE(advanced && num_species == 3 && num_moves == 626);
+	REQUIRE(species[1].surf_pace == 1 && species[1].battle_size == 1 && species[2].battle_size == 2);
 	if (!problem) {
 		rng = 304831;
 		exercise_scanner();

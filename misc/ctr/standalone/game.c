@@ -49,6 +49,7 @@
 #define MAX_EVENTS 256
 #define WORLD_MAGIC 0x3645544d
 #define RULES_MAGIC 0x3745544d
+#define SURF_MAGIC 0x4345544d
 #define CAMERA_MAGIC 0x4245544d
 #define MULTI_MAGIC 0x4145544d
 #define FIELD_MAGIC 0x3945544d
@@ -98,7 +99,7 @@ typedef struct {
 } Ability;
 typedef struct {
 	Text name, types, category, entry;
-	int number, growth, yield[6], wild[3], battle_size;
+	int number, growth, yield[6], wild[3], battle_size, surf_pace;
 	int mega, song_form, stone, key_stone, mega_move, weight, egg_count;
 	const int *egg;
 	int nature, slot, abilities[3];
@@ -279,6 +280,10 @@ static const Cell *cell(const Map *m, int x, int y) {
 static bool advanced;
 static int load_world(void) {
 	uint32_t format = open_world() ? word() : 0;
+	bool surf_paces = format == SURF_MAGIC;
+	if (surf_paces) {
+		format = word();
+	}
 	bool camera_sizes = format == CAMERA_MAGIC;
 	if (camera_sizes) {
 		format = word();
@@ -394,6 +399,7 @@ static int load_world(void) {
 	for (int i = 0; i < num_species && !failures; i++) {
 		Species *s = species + i;
 		s->name = text();
+		s->surf_pace = surf_paces ? bounded(0, 3) : 0;
 		s->battle_size = camera_sizes ? bounded(0, 2) : 0;
 		s->weight = 100;
 		if (advanced) {
@@ -848,6 +854,7 @@ enum { TITLE,
 	BOX,
 	PARTY,
 	ATLAS,
+	SHORE,
 	FISHING,
 	SCANNER,
 	JOURNAL,
@@ -884,12 +891,12 @@ static void feedback_line(Text line) {
 static int picked(int i) {
 	return (game.pickups[game.map][i / 32] >> (i % 32)) & 1;
 }
-static int can_walk(int x, int y) {
+static int can_enter(int x, int y, bool afloat) {
 	if (!in_map(game.map, x, y)) {
 		return 0;
 	}
 	const Map *m = maps + game.map;
-	if (cell(m, x, y)->wall && !(travel == 4 && (m->flags & SURF_OK) && cell(m, x, y)->reserved)) {
+	if (cell(m, x, y)->reserved ? !afloat || !(m->flags & SURF_OK) : cell(m, x, y)->wall) {
 		return 0;
 	}
 	for (int j = 0; j < m->n; j++) {
@@ -899,6 +906,9 @@ static int can_walk(int x, int y) {
 		}
 	}
 	return 1;
+}
+static int can_walk(int x, int y) {
+	return can_enter(x, y, travel == 4);
 }
 #include "field_motion.h"
 enum { COMMAND,
@@ -998,8 +1008,14 @@ static void interact(void) {
 			distance = d;
 		}
 	}
-	if ((best < 0 || distance >= 0) && cast_line()) {
-		return;
+	if (best < 0 || distance >= 0) {
+		if (can_board()) {
+			mode = SHORE;
+			return;
+		}
+		if (cast_line()) {
+			return;
+		}
 	}
 	if (best < 0) {
 		say(m->name, "Move beside a character or an object to interact.", FIELD);
@@ -1048,7 +1064,9 @@ static void locate(void) {
 	viewPreset = m->camera;
 	orbit = 0;
 	locate_walker();
-	if ((travel == 3 && !(m->flags & BIKE_OK)) || (travel == 4 && !(m->flags & SURF_OK))) {
+	if (cell(m, game.x, game.y)->reserved && (m->flags & SURF_OK)) {
+		travel = 4;
+	} else if (travel != 3 || !(m->flags & BIKE_OK)) {
 		travel = 0;
 	}
 }
@@ -1084,7 +1102,7 @@ static void atlas_input(uint32_t down, int tx, int ty) {
 	const Map *m = maps + game.map;
 	if (down & KEY_TOUCH) {
 		if (ty >= 196) {
-			down |= (uint32_t[]){ KEY_A, KEY_X, KEY_Y, KEY_L, KEY_B }[bound(tx / 64, 0, 4)];
+			down |= (uint32_t[]){ KEY_A, KEY_X, KEY_Y, KEY_R, KEY_L, KEY_B }[bound(tx * 6 / 320, 0, 5)];
 		} else {
 			int best = 225;
 			for (int i = 0; i < num_maps; i++) {
@@ -1114,17 +1132,37 @@ static void atlas_input(uint32_t down, int tx, int ty) {
 			travel = 0;
 			enter_map(to, maps[to].x, maps[to].y, false);
 		}
-	} else if (down & (KEY_Y | KEY_L)) {
-		int next = down & KEY_L ? 4 : 3;
+	} else if (down & (KEY_Y | KEY_R | KEY_L)) {
+		bool surf = down & KEY_L, acro = down & KEY_R;
 		if (cell(m, game.x, game.y)->reserved) {
-			say(m->name, "Return to land first.", ATLAS);
-		} else if (!(m->flags & (next == 4 ? SURF_OK : BIKE_OK))) {
-			say(m->name, next == 4 ? "Surf is disabled here." : "Cycling is disabled here.", ATLAS);
+			say(m->name, "Ride onto the shore to get off.", ATLAS);
+		} else if (!(m->flags & (surf ? SURF_OK : BIKE_OK))) {
+			say(m->name, surf ? "Surf is disabled here." : "Cycling is disabled here.", ATLAS);
+		} else if (surf && !can_board()) {
+			say(m->name, "Face open water at the shore to use Surf.", ATLAS);
 		} else {
-			travel = travel == next ? 0 : next;
 			mode = FIELD;
-			map_music(false);
+			if (surf) {
+				board();
+			} else {
+				set_travel(travel == 3 && acro_bike == acro ? 0 : 3, acro);
+			}
 		}
+	}
+}
+static void shore_input(uint32_t down, int tx, int ty) {
+	bool fish = encounter_weight(maps + game.map, FISH) > 0;
+	if ((down & KEY_TOUCH) && ty >= 105 && ty < 148 && tx >= 16 && tx < 304) {
+		down |= fish ? (uint32_t[]){ KEY_A, KEY_X, KEY_B }[(tx - 16) / 96] : tx < 160 ? KEY_A
+																					  : KEY_B;
+	}
+	if (down & KEY_B) {
+		mode = FIELD;
+	} else if (down & KEY_A) {
+		mode = FIELD;
+		board();
+	} else if (fish && (down & KEY_X)) {
+		cast_line();
 	}
 }
 
@@ -1320,6 +1358,10 @@ static void input(uint32_t held, int tx, int ty) {
 		}
 	} else {
 		heldOrbit = 0;
+		if (travel == 3 && acro_bike) {
+			// Closing a menu with B must not start a hop on the next frame.
+			consumed |= held & KEY_B;
+		}
 	}
 	prior = held;
 	static int dragX = -1;
@@ -1363,6 +1405,10 @@ static void input(uint32_t held, int tx, int ty) {
 		} else {
 			commands(down, tx, ty);
 		}
+		return;
+	}
+	if (mode == SHORE) {
+		shore_input(down, tx, ty);
 		return;
 	}
 	if (mode == ATLAS) {
@@ -1636,7 +1682,9 @@ static void nav(void) {
 	}
 	const Species *smon = species + lead.id;
 	panel(bottom, 164, 30, 149, 151, INK);
-	center(bottom, 239, 42, frame < field_until ? ability_of(&lead)->name : "PARTNER", 1, CYAN, 19);
+	const char *status = travel == 4 ? "SURF" : travel == 3 ? (acro_bike ? "ACRO BIKE" : "MACH BIKE")
+															: "PARTNER";
+	center(bottom, 239, 42, frame < field_until ? ability_of(&lead)->name : status, 1, CYAN, 19);
 	creature(bottom, lead.id, 239, 103, 52);
 	center(bottom, 239, 115, smon->name, 2, WHITE, 11);
 	snprintf(s, sizeof s, "Lv %d    %d / %d HP", lead.level, lead.hp, ceiling_hp(&lead));
@@ -1682,10 +1730,23 @@ static void atlas(void) {
 	}
 	center(bottom, 160, 168, m->name, 1, WHITE, 48);
 	center(bottom, 160, 181, *m->group ? m->group : "D-pad or tap a pin", 1, CYAN, 48);
-	const char *buttons[] = { "A Fly", "X Rope", travel == 3 ? "Y Walk" : "Y Bike", travel == 4 ? "L Walk" : "L Surf", "B Back" };
-	for (int i = 0; i < 5; i++) {
-		panel(bottom, i * 64 + 2, 198, 60, 37, i == 4 ? MINT : INK);
-		center(bottom, i * 64 + 32, 213, buttons[i], 1, i == 4 ? NIGHT : WHITE, 9);
+	const char *buttons[] = { "A Fly", "X Rope", travel == 3 && !acro_bike ? "Y Walk" : "Y Mach", travel == 3 && acro_bike ? "R Walk" : "R Acro", "L Surf", "B Back" };
+	for (int i = 0; i < 6; i++) {
+		int x = i * 320 / 6;
+		panel(bottom, x + 2, 198, 49, 37, i == 5 ? MINT : INK);
+		center(bottom, x + 26, 213, buttons[i], 1, i == 5 ? NIGHT : WHITE, 8);
+	}
+}
+static void shore_menu(void) {
+	bool fish = encounter_weight(maps + game.map, FISH) > 0;
+	int w = fish ? 96 : 144;
+	panel(bottom, 8, 60, 304, 96, NIGHT);
+	center(bottom, 160, 76, "At the shore", 2, WHITE, 22);
+	for (int x = 16; x < 304; x += w) {
+		panel(bottom, x + 2, 105, w - 4, 43, x == 16 ? MINT : INK);
+		center(bottom, x + w / 2, 123, x == 16 ? "A  Surf" : x + w == 304 ? "B  Back"
+																		  : "X  Fish",
+				1, x == 16 ? NIGHT : WHITE, 14);
 	}
 }
 
@@ -1806,6 +1867,7 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 		walk.stamp = motion_clock;
 		walk.moving = false;
 		walk.turn = 0;
+		walk.speed = walk.lean = 0;
 	}
 	if (mode == BATTLE && previous_mode != BATTLE && (trainer_id < 0 || party_index == 0)) {
 		beat_start = clock_ms;
@@ -1845,6 +1907,8 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 		nav();
 		if (mode == SCANNER) {
 			scanner_page();
+		} else if (mode == SHORE) {
+			shore_menu();
 		} else if (mode == FISHING) {
 			bool bite = clock_ms - cast_time >= (uint32_t)bite_delay;
 			panel(bottom, 12, 58, 296, 100, NIGHT);
