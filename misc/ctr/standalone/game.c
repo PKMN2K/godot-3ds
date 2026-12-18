@@ -161,7 +161,9 @@ typedef struct {
 	uint32_t check;
 } Progress;
 static Map maps[MAX_MAPS];
-static Art art[256];
+#define ART_SLOTS (256 + MAX_SPECIES)
+static Art art[ART_SLOTS];
+static int last_art;
 static int impact_art[2];
 static Trainer trainers[MAX_TRAINERS];
 static Move moves[MAX_MOVES];
@@ -229,6 +231,7 @@ static int read_all(Handle h, uint32_t offset, void *buf, uint32_t size) {
 	}
 	return 1;
 }
+#include "asset_stream.h"
 #include "sound.h"
 static int open_world(void) {
 	// makerom places the sole file at the level-3 data offset. Its file record
@@ -337,6 +340,20 @@ static bool read_tactics(Trainer *t, uint32_t layout) {
 }
 static int load_world(void) {
 	uint32_t format = open_world() ? word() : 0;
+	large_build = format == LARGE_MAGIC;
+	if (large_build) {
+		if (sound_file) {
+			return 0;
+		}
+		stream_key[0] = word();
+		stream_key[1] = word();
+		stream_size = wide_word();
+		sound_size = wide_word();
+		if (stream_size > STREAM_LIMIT || sound_size > stream_size) {
+			return 0;
+		}
+		format = word();
+	}
 	bool surf_paces = format == SURF_MAGIC;
 	if (surf_paces) {
 		format = word();
@@ -373,6 +390,10 @@ static int load_world(void) {
 		}
 		a->pixels = take((a->w * a->h * 2 + 3) & ~3);
 		a->faces = take(a->count * sizeof(Face));
+	}
+	last_art = art_count;
+	if (large_build && !read_partners()) {
+		return 0;
 	}
 	player = bounded(0, art_count);
 	cover = bounded(0, art_count);
@@ -511,7 +532,10 @@ static int load_world(void) {
 		for (int j = 0; j < 3; j++) {
 			s->abilities[j] = bounded(j == 0 || j == s->slot ? 0 : -1, num_abilities - 1);
 		}
-		s->art = bounded(0, art_count);
+		s->art = bounded(0, last_art);
+		if (large_build && s->art && s->art <= art_count) {
+			return 0;
+		}
 		s->hp = bounded(1, 255);
 		s->atk = bounded(1, 255);
 		s->def = bounded(1, 255);
@@ -780,7 +804,7 @@ static void blit(Pixel *dst, int id, int x, int y, int w, int h) {
 }
 static float depth[400 * 240];
 static void rasterize(Pixel *dst, int id, int x, int y, int scale, int dir) {
-	if (!id) {
+	if (!id || (id > art_count && !load_partner(id))) {
 		return;
 	}
 	const Art *a = art + id;
@@ -2027,12 +2051,16 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 			audio_start();
 		}
 	}
-	if (loaded < 0) {
+	if (loaded < 0 || stream_error) {
 		rect(top, 0, 0, 400, 240, NIGHT);
 		rect(bottom, 0, 0, 320, 240, NIGHT);
-		center(top, 200, 110, "Invalid project data", 2, WHITE, 31);
-		center(bottom, 160, 110, "Rebuild with the matching editor.", 1, GOLD, 48);
-		return !!(held & KEY_START);
+		center(top, 200, 110, stream_error ? "Missing game data" : "Invalid project data", 2, WHITE, 31);
+		center(bottom, 160, 110, stream_error ? "Reinstall the complete large CIA." : "Rebuild with the matching editor.", 1, GOLD, 48);
+		if (held & KEY_START) {
+			audio_finish();
+			return 1;
+		}
+		return 0;
 	}
 	frame++;
 	motion_clock = svcGetSystemTick() * 30;

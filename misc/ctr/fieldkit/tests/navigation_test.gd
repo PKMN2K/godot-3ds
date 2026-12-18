@@ -93,6 +93,7 @@ func run() -> void:
 	blocked("save")
 	blocked("pokemon")
 	blocked("build")
+	blocked("large_cia")
 	await shortcut(KEY_O)
 	check(studio.dialog.visible and studio.action=="open","Open shortcut")
 	studio.dialog.hide()
@@ -114,6 +115,7 @@ func run() -> void:
 	choose("maps")
 	choose("close")
 	choose("build")
+	choose("large_cia")
 	check(studio.workspace==settings and settings.dirty() and not studio.dialog.visible,"Dirty settings guard")
 	await shortcut(KEY_S)
 	check(not settings.dirty() and Context.read_table("adventure").funds==14,"Global save shortcut")
@@ -153,6 +155,15 @@ func run() -> void:
 		await layout(table)
 	choose("validate")
 	check(studio.status.text.contains("validated"),"Validate via menu")
+	choose("large_cia")
+	check(studio.dialog.visible and studio.dialog.current_file.ends_with("-large.cia"),"Large standalone target")
+	studio.dialog.hide()
+	if OS.has_environment("MTE_CTR_HOME"):
+		var big := base.path_join("Headland-large.cia")
+		studio._selected(big)
+		check(nav.locked and not studio._can_leave(),"Large build guards project")
+		while studio.large_job.is_started(): await process_frame
+		check(not nav.locked and studio.last_build==big and FileAccess.file_exists(big),"Large CIA through menu")
 	choose("build")
 	check(studio.dialog.visible and studio.dialog.current_file.ends_with(".cia"),"CIA target")
 	studio.dialog.hide()
@@ -169,7 +180,7 @@ func run() -> void:
 	check(store.create_card(base.path_join("Cove"),draft),"Create cartridge project")
 	studio._opened_project("")
 	await layout("settings")
-	for command in ["pokemon","pokedex","maps","motion","build","output"]:
+	for command in ["pokemon","pokedex","maps","motion","build","large_cia","output"]:
 		blocked(command)
 	choose("link")
 	check(studio.workspace.dialog.visible,"Select source")
@@ -188,6 +199,7 @@ func run() -> void:
 	choose("intro")
 	check(studio.workspace.tab==2,"Legacy presentation")
 	blocked("build")
+	blocked("large_cia")
 	choose("close")
 	studio.free()
 	store._clean(base)

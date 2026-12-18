@@ -6,6 +6,8 @@ const Rules = preload("pokemon_rules.gd")
 const Project = preload("independent.gd")
 const Store = preload("project_store.gd")
 const Motion = preload("motion_data.gd")
+const Large = preload("large_cia.gd")
+var large: Large
 const Rig = preload("trainer_rig.gd")
 const Art = preload("independent_art.gd")
 const Brush = preload("res://addons/map_painter/brush.gd")
@@ -119,9 +121,9 @@ func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact 
 	var count: int = entry.faces.size()/16 if mesh else 0
 	world_triangles += count
 	if world_triangles > 100000:
-		return _fail("Reduce the combined asset library to 100,000 triangles for the 3DS.")
+		return _fail("Reduce resident models to 100,000 triangles." if large else "Reduce the combined models to 100,000 triangles or try Build large .cia for partner models.")
 	if buffer.get_size()+total*2+count*32+16 > LIMIT:
-		return _fail("Native art budget exceeded. Reduce the number of distinct models or texture pages.")
+		return _fail("Reduce field artwork to fit the 12 MiB world budget." if large else "Native art budget exceeded. Try Build large .cia for partner models or reduce field artwork.")
 	_word(width)
 	_word(height)
 	_word(count)
@@ -157,8 +159,42 @@ func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact 
 			buffer.put_u16(roundi(p[i+15]*256))
 	return true
 
+func _partners(data: Dictionary, slots: Array) -> bool:
+	# Keep only dimensions and clip descriptors resident. Process one model
+	# at a time, including its baked poses, even for a full species library.
+	_word(slots.size())
+	var counts := []
+	var resident := world_triangles
+	for slot in slots:
+		var ref: Dictionary = data.assets[slot]
+		var animated: bool = ref.get("animated",false)
+		var rig := Rig.new()
+		var source := Art.new()
+		var model := rig.load_model(ref,"",true) if animated else source.resolve(ref)
+		if model.is_empty(): return _fail(slot+": "+(rig.error if animated else source.error))
+		var world := buffer
+		buffer = StreamPeerBuffer.new()
+		world_triangles = 0
+		var ok := _sprite(model,false,false,true)
+		var sprite := buffer.data_array
+		buffer = world
+		counts.append(world_triangles)
+		world_triangles = resident
+		if not ok: return false
+		buffer.put_data(sprite.slice(0,16))
+		if not large.append(sprite.slice(16)): return _fail(large.error)
+		_word(int(animated))
+		if animated and not rig.write(buffer,model,asset_ids[slot],[],large):
+			return _fail(slot+": "+rig.error)
+	counts.sort()
+	for n in counts.slice(maxi(0,counts.size()-7)): resident += n
+	if resident>100000:
+		return _fail("Keep field artwork and the seven largest partner meshes within 100,000 triangles combined.")
+	return true
+
 func _art(data: Dictionary,species: Dictionary) -> bool:
 	var entries := []
+	var partners := []
 	icon = Tiles._build("x",0).get_image()
 	for code in Project.TERRAIN:
 		var slot := "tile:"+code
@@ -166,15 +202,20 @@ func _art(data: Dictionary,species: Dictionary) -> bool:
 		entries.append(slot)
 	for slot in Project.slots(species):
 		if data.assets.has(slot) and not slot.begins_with("tile:") and slot != "icon":
-			asset_ids[slot] = entries.size()+1
-			entries.append(slot)
+			if large and slot.begins_with("species:"):
+				partners.append(slot)
+			else:
+				asset_ids[slot] = entries.size()+1
+				entries.append(slot)
+	for i in partners.size():
+		asset_ids[partners[i]] = entries.size()+1+i
 	if data.assets.has("icon"):
 		var image := art.resolve(data.assets.icon)
 		if image.is_empty():
 			return _fail(art.error)
 		icon = image.tex
 	if entries.size() > 255:
-		return _fail("Use at most 255 distinct native graphics including the 11 brush slots.")
+		return _fail("Use at most 255 resident graphics including the 11 brush slots." if large else "Use at most 255 native graphics including the 11 brush slots or choose Build large .cia for partners.")
 	_word(entries.size())
 	for slot in entries:
 		var entry: Dictionary
@@ -186,7 +227,7 @@ func _art(data: Dictionary,species: Dictionary) -> bool:
 			entry = {"tex":Tiles._build(slot.right(1),0).get_image()}
 		if not _sprite(entry,slot.begins_with("tile:") and slot.right(1) in "gpscwb",slot=="cover",data.assets.has(slot),Project.IMPACTS.find(slot)):
 			return false
-	return true
+	return not large or _partners(data,partners)
 
 func _party(trainer: Dictionary, ids: Array, alternative: int) -> void:
 	_text(trainer.name)
@@ -406,7 +447,7 @@ func _animations(data: Dictionary, files: PackedStringArray) -> bool:
 		if not groups.has(slot.art): groups[slot.art]=[]
 		groups[slot.art].append(path)
 	for slot in data.assets:
-		if data.assets[slot].get("animated",false):
+		if not large and data.assets[slot].get("animated",false):
 			if not asset_ids.has(slot): return _fail("Missing partner model for "+slot)
 			groups[slot] = []
 	_word(groups.size())
@@ -417,15 +458,22 @@ func _animations(data: Dictionary, files: PackedStringArray) -> bool:
 			return _fail(slot+" • "+rig.error)
 	return true
 
+func _validate() -> bool:
+	var store := Store.new()
+	if not store.is_independent() or not store.validate_active():
+		return _fail(store.error if store.error else "Open a standalone project first.")
+	return true
+
 func compile_world() -> bool:
+	return _validate() and _compile_world(null)
+
+func _compile_world(stream: Large) -> bool:
+	large = stream
 	error = ""
 	asset_ids.clear()
 	world_triangles = 0
 	buffer = StreamPeerBuffer.new()
 	art = Art.new()
-	var store := Store.new()
-	if not store.is_independent() or not store.validate_active():
-		return _fail(store.error if store.error else "Open a standalone project first.")
 	var cfg := Context.read_table("adventure")
 	var data: Dictionary = cfg.standalone
 	var maps := Context.read_table("maps")
@@ -437,7 +485,22 @@ func compile_world() -> bool:
 		return _fail("Native limits are 64 maps, 512 species, 1,024 moves, 128 items and 512 trainers.")
 	battle = Battle.local(cfg,species)
 	var clips := Motion.files(Context.root)
-	var has_motion: bool = not clips.is_empty() or data.assets.values().any(func(ref): return ref.get("animated",false))
+	var has_motion: bool = not clips.is_empty() or (not large and data.assets.values().any(func(ref): return ref.get("animated",false)))
+	audio = preload("audio_bank.gd").new()
+	var sound_table := StreamPeerBuffer.new()
+	if not audio.open(Context.root) or not audio.compile(sound_table,species,maps,trainers,large!=null):
+		return _fail(audio.error)
+	if large:
+		if not large.check_size(audio.bytes): return _fail(large.error)
+		_word(Large.MAGIC)
+		buffer.put_data(large.token)
+		buffer.put_u64(0) # Final length after compiling the partner library.
+		buffer.put_u64(audio.bytes)
+		for id in audio.order:
+			var pcm := audio.samples(audio.tracks[id])
+			if pcm.is_empty(): return _fail(audio.error)
+			if not large.append(pcm): return _fail(large.error)
+		if large.size!=audio.bytes: return _fail("Unexpected audio stream length.")
 	item_keys=items.keys()
 	multi=Profiles.advanced(maps,species,trainers,moves,items)
 	field_rules = multi or FieldRules.needs_rules(maps,species,items,moves,data)
@@ -530,14 +593,16 @@ func compile_world() -> bool:
 	if field_rules: _word(int(has_motion))
 	if has_motion and not _animations(data,clips):
 		return false
-	audio = preload("audio_bank.gd").new()
-	if not audio.open(Context.root) or not audio.compile(buffer,species,maps,trainers):
-		return _fail(audio.error)
+	if sound_table.get_size(): buffer.put_data(sound_table.data_array)
+	if large:
+		buffer.seek(12)
+		buffer.put_u64(large.size)
+		buffer.seek(buffer.get_size())
 	if buffer.get_size() > LIMIT:
-		return _fail("Reduce the project to fit the 12 MiB native data budget.")
+		return _fail("Reduce the 12 MiB resident world. Maps and trainer actions stay in memory." if large else "Reduce the project to 12 MiB or choose Build large .cia to stream partner assets.")
 	return error.is_empty()
 
-func _package(folder: String, target: String) -> bool:
+func _package(folder: String, target: String, big: bool, report: Callable) -> bool:
 	var tools_dir := ProjectSettings.globalize_path("res://../ctr").simplify_path()
 	if OS.has_environment("MTE_CTR_HOME"):
 		tools_dir = OS.get_environment("MTE_CTR_HOME")
@@ -550,15 +615,26 @@ func _package(folder: String, target: String) -> bool:
 	var store := Store.new()
 	var root := folder.path_join("content")
 	var rsf := RSF % [data.uid,Project.product(data.uid),data.uid]
-	if not store._write(root.path_join("world.bin"),buffer.data_array) or not store._write(folder.path_join("title.rsf"),rsf.to_utf8_buffer()) or not store._write(folder.path_join("icon.smdh"),_smdh(cfg.title,data.publisher)):
+	if not store._write(folder.path_join("title.rsf"),rsf.to_utf8_buffer()):
+		return _fail("Could not stage the application settings.")
+	var stream := Large.new() if big else null
+	if stream and not stream.begin(folder,maker,report): return _fail(stream.error)
+	if not _compile_world(stream): return false
+	if not store._write(root.path_join("world.bin"),buffer.data_array) or not store._write(folder.path_join("icon.smdh"),_smdh(cfg.title,data.publisher)):
 		return _fail("Could not stage the native project.")
-	if not audio.append_to(root.path_join("world.bin")):
+	if not big and not audio.append_to(root.path_join("world.bin")):
 		return _fail(audio.error)
 	var result := folder.path_join("game.cia")
 	var log := []
-	var rc := OS.execute(maker,["-f","cia","-target","t","-elf",elf,"-rsf",folder.path_join("title.rsf"),"-DASSETS="+root,"-icon",folder.path_join("icon.smdh"),"-desc","app:4","-o",result],log,true)
+	var args := ["-f","cia","-target","t","-elf",elf,"-rsf",folder.path_join("title.rsf"),"-DASSETS="+root,"-icon",folder.path_join("icon.smdh"),"-desc","app:4","-o",result]
+	if big and not large.finish(args): return _fail(large.error)
+	var rc := OS.execute(maker,args,log,true)
 	if rc != 0 or not FileAccess.file_exists(result):
 		return _fail("makerom failed (%d). %s" % [rc,"\n".join(log).right(480)])
+	if big and not large.parts.is_empty():
+		var joined := folder.path_join("large.cia")
+		if not large.assemble(result,joined,Project.title_id(data.uid).hex_to_int()): return _fail(large.error)
+		result = joined
 	var file := FileAccess.open(result,FileAccess.READ)
 	if not file or file.get_length() < 0x4000 or file.get_32() != 0x2020:
 		return _fail("Invalid CIA container.")
@@ -584,16 +660,18 @@ func _package(folder: String, target: String) -> bool:
 		return _fail("Could not finalize output. Choose a new, writable destination.")
 	return true
 
-func build(path: String) -> bool:
+func build(path: String, big := false, report := Callable()) -> bool:
 	digest = ""
+	error = ""
+	large = null
 	var target := ProjectSettings.globalize_path(path).simplify_path()
 	if not target.is_absolute_path() or target.get_extension().to_lower() != "cia" or FileAccess.file_exists(target) or DirAccess.dir_exists_absolute(target):
 		return _fail("Choose a new .cia file. Existing files are never replaced.")
-	if not compile_world():
-		return false
+	if not _validate(): return false
 	var folder := target + ".build-" + Crypto.new().generate_random_bytes(12).hex_encode()
 	if DirAccess.make_dir_absolute(folder) != OK:
 		return _fail("Cannot create the temporary build folder.")
-	var ok := _package(folder,target)
+	var ok := _package(folder,target,big,report)
+	if large and large.file: large.file.close()
 	Store.new()._clean(folder)
 	return ok

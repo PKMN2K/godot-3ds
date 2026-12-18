@@ -170,7 +170,7 @@ func _studio(node: Node3D, folder: String) -> bool:
 			index+=1
 	return true
 
-func write(buffer: StreamPeerBuffer, model: Dictionary, id: int, files: Array) -> bool:
+func write(buffer: StreamPeerBuffer, model: Dictionary, id: int, files: Array, stream = null) -> bool:
 	var size: Vector3 = model.size
 	var center: Vector3 = model.low+Vector3(size.x*0.5,0,size.z*0.5)
 	var normalize := Transform3D(Basis.IDENTITY,-center).scaled(Vector3.ONE/maxf(0.00001,maxf(size.x,maxf(size.y,size.z))))
@@ -183,7 +183,10 @@ func write(buffer: StreamPeerBuffer, model: Dictionary, id: int, files: Array) -
 		assignments = actions.keys()
 		assignments.sort()
 	buffer.put_u32(assignments.size())
-	buffer.put_data(influences)
+	if stream:
+		if not stream.append(influences): return _fail(stream.error)
+	else:
+		buffer.put_data(influences)
 	var global: Array[Transform3D] = []
 	global.resize(names.size())
 	# Paired hand sockets allow the compiler to remove baked jump travel.
@@ -218,9 +221,10 @@ func write(buffer: StreamPeerBuffer, model: Dictionary, id: int, files: Array) -
 		var bike := not battle and id_slot in [5,6,8] and left>=0 and right>=0
 		var fishing := not battle and id_slot>=9 and id_slot<=14 and rod>=0
 		var extra := samples*12 if fishing else 0
-		if buffer.get_size()+samples*names.size()*48+8+extra>WORLD_LIMIT: return _fail("Shorten the clips to fit the 12 MiB world limit.")
+		if not stream and buffer.get_size()+samples*names.size()*48+8+extra>WORLD_LIMIT: return _fail("Shorten the clips to fit the 12 MiB world limit.")
 		buffer.put_u32(id_slot | (ROD_TRACK if fishing else 0))
 		buffer.put_u32(samples)
+		var frames := StreamPeerBuffer.new() if stream else buffer
 		var grips := PackedVector3Array()
 		for frame in samples:
 			var t := anim.length*frame/(samples-1) if battle else 0.0
@@ -243,9 +247,10 @@ func write(buffer: StreamPeerBuffer, model: Dictionary, id: int, files: Array) -
 				for r in 3:
 					for v in [m.basis.x[r],m.basis.y[r],m.basis.z[r],m.origin[r]]:
 						if absf(v)>100000: return _fail("Joint transform out of range in "+path)
-						buffer.put_float(v)
+						frames.put_float(v)
 		for pos in grips:
-			buffer.put_float(pos.x)
-			buffer.put_float(pos.y)
-			buffer.put_float(pos.z)
+			frames.put_float(pos.x)
+			frames.put_float(pos.y)
+			frames.put_float(pos.z)
+		if stream and not stream.append(frames.data_array): return _fail(stream.error)
 	return true

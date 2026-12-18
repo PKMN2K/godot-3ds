@@ -231,6 +231,7 @@ EDITOR_FILES = {
     "mte/independent.gd",
     "mte/independent_art.gd",
     "mte/independent_build.gd",
+    "mte/large_cia.gd",
     "mte/independent_editor.gd",
     "mte/context.gd",
     "mte/project_store.gd",

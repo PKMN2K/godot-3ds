@@ -31,6 +31,52 @@
 #ifndef TRAINER_SKIN_H
 #define TRAINER_SKIN_H
 
+// One small window per active lane keeps interpolated poses contiguous
+// even when two consecutive samples straddle a content boundary.
+static const float *pose_window(int id, int slot, int first) {
+	enum { WINDOW = 8 };
+	typedef struct {
+		const TrainerClip *clip;
+		int first, end;
+		float values[WINDOW * TRAINER_BONES * 12];
+	} Window;
+	static Window windows[LANES];
+	static int next;
+	const TrainerMotion *rig = motions + id;
+	const TrainerClip *clip = rig->slot + slot;
+	int stride = rig->bones * 12;
+	if (clip->matrices) {
+		return clip->matrices + first * stride;
+	}
+	if (id <= art_count || !rig->weights) {
+		return NULL;
+	}
+	int second = min2(clip->samples - 1, first + 1);
+	for (int i = 0; i < LANES; i++) {
+		const Window *w = windows + i;
+		if (w->clip == clip && first >= w->first && second < w->end) {
+			return w->values + (first - w->first) * stride;
+		}
+	}
+	Window *w = windows + next;
+	next = (next + 1) % LANES;
+	w->clip = NULL;
+	w->first = first;
+	w->end = min2(clip->samples, first + WINDOW);
+	int n = (w->end - first) * stride;
+	if (!stream_read(partner_data[id].clip[slot] + first * stride * sizeof(float), w->values, n * sizeof(float))) {
+		return NULL;
+	}
+	for (int i = 0; i < n; i++) {
+		if (!(w->values[i] >= -100000 && w->values[i] <= 100000)) {
+			stream_error = true;
+			return NULL;
+		}
+	}
+	w->clip = clip;
+	return w->values;
+}
+
 // Skin into the dynamic end of the frame buffer. Actors sharing a mesh can
 // play different actions without writing into the immutable rest vertices.
 static int skin_vertices(int id, int slot, float sample) {
@@ -56,7 +102,11 @@ static int skin_vertices(int id, int slot, float sample) {
 	}
 	int first = min2((int)sample, clip->samples - 1), second = min2(first + 1, clip->samples - 1);
 	float t = sample - first;
-	const float *a = clip->matrices + first * rig->bones * 12, *b = clip->matrices + second * rig->bones * 12;
+	const float *a = pose_window(id, slot, first);
+	if (!a) {
+		return -1;
+	}
+	const float *b = a + (second - first) * rig->bones * 12;
 	for (int i = 0; i < rig->bones * 12; i++) {
 		palette[i] = a[i] + (b[i] - a[i]) * t;
 	}

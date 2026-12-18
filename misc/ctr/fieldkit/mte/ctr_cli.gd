@@ -39,11 +39,11 @@ func _run(args: PackedStringArray) -> String:
 			return store.error
 		print("Created ",Context.root,"  ",Project.title_id(Context.read_table("adventure").standalone.uid))
 		return ""
-	if args.size() == 3 and args[0] == "cia":
+	if args.size() == 3 and args[0] in ["cia","large-cia"]:
 		if not store.activate(args[1]):
 			return store.error
 		var native := NativeBuild.new()
-		if not native.build(args[2]):
+		if not native.build(args[2],args[0]=="large-cia",func(message): print(message)):
 			return native.error
 		print("Built ",args[2],"  ",Project.title_id(Context.read_table("adventure").standalone.uid),"  SHA-256 ",native.digest)
 		return ""
@@ -88,7 +88,7 @@ func _run(args: PackedStringArray) -> String:
 			return card.error
 		print("Built ", args[3], "  SHA-256 ", card.digest)
 		return ""
-	return "Use absolute paths after -- with asset-backup PROJECT NEW_FOLDER [MB [SOURCE...]] or asset-restore ZIP NEW_FOLDER or new NEW_DIRECTORY TITLE or cia project.mteproj NEW_FILE.cia or import SOURCE.3ds NEW_DIRECTORY [ENGLISH_TITLE] or build project.mteproj SOURCE.3ds NEW_OUTPUT.3ds or checkpoint project.mteproj NEW_FILE.mtepack or restore CHECKPOINT NEW_DIRECTORY or maps MODE PROJECT SOURCE [OPTIONS] or unpack ZIP NEW_OUTPUT.3ds"
+	return "Use absolute paths after -- with asset-backup PROJECT NEW_FOLDER [MB [SOURCE...]] or asset-restore ZIP NEW_FOLDER or new NEW_DIRECTORY TITLE or cia|large-cia project.mteproj NEW_FILE.cia or import SOURCE.3ds NEW_DIRECTORY [ENGLISH_TITLE] or build project.mteproj SOURCE.3ds NEW_OUTPUT.3ds or checkpoint project.mteproj NEW_FILE.mtepack or restore CHECKPOINT NEW_DIRECTORY or maps MODE PROJECT SOURCE [OPTIONS] or unpack ZIP NEW_OUTPUT.3ds"
 
 func _initialize() -> void:
 	print(ProjectSettings.get_setting("application/config/name"), " (", Context.EDITION, ")")

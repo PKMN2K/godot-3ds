@@ -32,6 +32,8 @@ var card_path := ""
 var zip_path := ""
 var active_page := ""
 var last_build := ""
+var large_job := Thread.new()
+var large_progress: AcceptDialog
 var last_species := ""
 var last_map := ""
 var mode := ""
@@ -169,6 +171,9 @@ func _opening(section: int) -> void:
 	nav.mark(["icon","cover","intro"][section])
 
 func _can_leave() -> bool:
+	if large_job.is_started():
+		status.text = "Wait for the large CIA build to finish."
+		return false
 	if is_instance_valid(zones) and zones.dirty:
 		status.text = "Save or revert your map changes first."
 		return false
@@ -201,7 +206,7 @@ func _reset_session() -> void:
 func _refresh() -> void:
 	mode = "" if Context.root.is_empty() else ("card" if store.is_card() else ("standalone" if store.is_independent() else "legacy"))
 	var card := active_page=="card" and is_instance_valid(workspace)
-	nav.configure(mode,Context.root,card and not workspace.source_path.is_empty(),card and workspace.busy(),not last_build.is_empty())
+	nav.configure(mode,Context.root,card and not workspace.source_path.is_empty(),(card and workspace.busy()) or large_job.is_started(),not last_build.is_empty())
 
 func _card_view(command: String) -> void:
 	_refresh()
@@ -353,7 +358,8 @@ func _guide() -> void:
 	guide.title = "Playtest in Azahar"
 	guide.dialog_text = "1. Save your changes and choose Playtest → Validate project.\n"
 	if mode=="standalone":
-		guide.dialog_text += "2. Choose Build → Build .cia and install the new file in Azahar.\n"
+		guide.dialog_text += "2. Choose Build → Build .cia or Build large .cia. Install the whole CIA in Azahar.\n"
+		guide.dialog_text += "Large builds stream partner art, actions and audio. Save files over 4 GiB on NTFS or exFAT.\n"
 	elif mode=="card":
 		guide.dialog_text += "2. Choose Build → Build .3ds and open the new image in Azahar.\n"
 	else:
@@ -410,8 +416,8 @@ func _navigate(command: String) -> void:
 					workspace.navigate(command)
 			elif mode=="legacy" and command=="models":
 				_choose("model")
-			elif command=="build":
-				_choose("build")
+			elif command in ["build","large_cia"]:
+				_choose(command)
 			elif nav.entries[command].section=="Database":
 				_records(command)
 			elif mode=="legacy" and command in ["icon","cover","intro"]:
@@ -432,11 +438,11 @@ func _choose(kind: String) -> void:
 	dialog.clear_filters()
 	dialog.current_file = ""
 	match kind:
-		"build":
-			dialog.title = "Build a new standalone Nintendo 3DS CIA"
+		"build", "large_cia":
+			dialog.title = "Build large standalone CIA  •  Over 4 GiB requires NTFS or exFAT on Windows" if kind=="large_cia" else "Build a new standalone Nintendo 3DS CIA"
 			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 			dialog.add_filter("*.cia","Nintendo 3DS installation")
-			dialog.current_file = Context.read_table("adventure").title.validate_filename()+".cia"
+			dialog.current_file = Context.read_table("adventure").title.validate_filename()+("-large.cia" if kind=="large_cia" else ".cia")
 		"source":
 			dialog.title = "Select Omega Ruby Rev 2 or the first ZIP part"
 			dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
@@ -470,9 +476,51 @@ func _choose(kind: String) -> void:
 			dialog.add_filter("*.glb", "GLB model")
 	dialog.popup_centered_ratio(0.8)
 
+func _report_large(message: String) -> void:
+	if is_instance_valid(large_progress):
+		large_progress.dialog_text = message
+
+func _build_large(path: String) -> void:
+	if mode!="standalone" or not _can_leave(): return
+	var native := NativeBuild.new()
+	var notify := func(message): _report_large.call_deferred(message)
+	if large_job.start(native.build.bind(path,true,notify))!=OK:
+		status.text = "Could not start the large CIA build."
+		return
+	_refresh()
+	large_progress = AcceptDialog.new()
+	large_progress.title = "Building large CIA"
+	large_progress.dialog_text = "Compiling maps and preparing streamed assets…"
+	large_progress.get_ok_button().hide()
+	large_progress.dialog_close_on_escape = false
+	large_progress.unresizable = true
+	large_progress.exclusive = true
+	large_progress.borderless = true
+	add_child(large_progress)
+	large_progress.popup_centered(Vector2i(520,100))
+	while large_job.is_alive(): await get_tree().process_frame
+	var result = large_job.wait_to_finish()
+	large_progress.hide()
+	large_progress.queue_free()
+	large_progress = null
+	_refresh()
+	if result:
+		_built(path)
+		var file := FileAccess.open(path,FileAccess.READ)
+		var size := String.humanize_size(file.get_length()) if file else ""
+		status.text = "Built %s   ·   %s   ·   Install the complete CIA in Azahar." % [path,size]
+	else:
+		status.text = native.error if native.error else "The large CIA could not be built."
+
+func _exit_tree() -> void:
+	if large_job.is_started(): large_job.wait_to_finish()
+
 func _selected(path: String) -> void:
 	var ok := false
 	match action:
+		"large_cia":
+			_build_large(path)
+			return
 		"build":
 			var native := NativeBuild.new()
 			if native.build(path):

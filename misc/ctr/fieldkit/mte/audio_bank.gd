@@ -264,7 +264,7 @@ static func events(maps: Dictionary) -> Dictionary:
 		map_index += 1
 	return result
 
-func compile(out: StreamPeerBuffer, species: Dictionary, maps: Dictionary, trainers: Dictionary) -> bool:
+func compile(out: StreamPeerBuffer, species: Dictionary, maps: Dictionary, trainers: Dictionary, pcm := false) -> bool:
 	bytes = 0
 	order.clear()
 	if links.is_empty():
@@ -322,11 +322,11 @@ func compile(out: StreamPeerBuffer, species: Dictionary, maps: Dictionary, train
 		if not source:
 			sources[key] = active[id]
 			order.append(id)
-			bytes += Codec.compressed_size(n)
+			bytes += 2*n if pcm else Codec.compressed_size(n)
 		for v in [active[id],source,n,start,end,roundi(r.fade*24000),int(r.loop)]:
 			out.put_u32(v)
-	if bytes>MAX_BYTES:
-		return fail("Assigned audio exceeds 1 GiB after compression. Trim or unassign longer tracks.")
+	if not pcm and bytes>MAX_BYTES:
+		return fail("Assigned audio exceeds 1 GiB after compression. Choose Build large .cia or trim longer tracks.")
 	out.put_u32(rules.size())
 	for rule in rules:
 		for value in rule:

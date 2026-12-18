@@ -48,10 +48,11 @@ enum { AUDIO_MAGIC = 0x3241554d,
 	BLOCK = 1024,
 	QUEUE = 4 };
 typedef struct {
-	unsigned start, size, loop, end, fade, repeat;
+	uint64_t start;
+	unsigned size, loop, end, fade, repeat;
 } Clip;
 typedef struct {
-	unsigned offset;
+	uint64_t offset;
 	int16_t samples[IMA_SAMPLES];
 } AudioBlock;
 typedef struct {
@@ -63,7 +64,8 @@ typedef struct {
 	unsigned next;
 } Voice;
 static Handle sound_file;
-static unsigned sound_base, sound_size;
+static unsigned sound_base;
+static uint64_t sound_size;
 static Clip clips[MAX_CLIPS + 1];
 static int cry[MAX_SPECIES], themes[MAX_MAPS][7], match[MAX_TRAINERS][4];
 typedef struct {
@@ -85,14 +87,14 @@ static unsigned compressed_size(unsigned samples) {
 }
 
 static int read_audio(void) {
-	if (!sound_file) {
+	if (!sound_file && !sound_size) {
 		return cursor == end_data;
 	}
-	if (word() != AUDIO_MAGIC || sound_size > MAX_SOUND_BYTES) {
+	if (word() != AUDIO_MAGIC || (!large_build && sound_size > MAX_SOUND_BYTES)) {
 		return 0;
 	}
 	int count = bounded(1, MAX_CLIPS);
-	unsigned pos = 0;
+	uint64_t pos = 0;
 	for (int i = 0; i < count; i++) {
 		int id = bounded(1, MAX_CLIPS);
 		int source = bounded(0, MAX_CLIPS);
@@ -115,7 +117,7 @@ static int read_audio(void) {
 			}
 			c->start = clips[source].start;
 		} else {
-			unsigned bytes = compressed_size(c->size);
+			unsigned bytes = large_build ? 2 * c->size : compressed_size(c->size);
 			if (bytes > sound_size - pos) {
 				return 0;
 			}
@@ -157,7 +159,7 @@ static int read_audio(void) {
 	return !failures;
 }
 static void audio_start(void) {
-	if (!sound_file) {
+	if (!sound_file && !sound_size) {
 		return;
 	}
 	sound_state = -1;
@@ -199,9 +201,9 @@ static const int16_t *audio_block(Voice *v, const Clip *c, unsigned first) {
 		2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630,
 		9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767 };
 	static const int8_t adjust[] = { -1, -1, -1, -1, 2, 4, 6, 8 };
-	unsigned offset = c->start + first / IMA_SAMPLES * IMA_BYTES;
+	uint64_t offset = c->start + (large_build ? first * 2 : first / IMA_SAMPLES * IMA_BYTES);
 	for (int i = 0; i < 2; i++) {
-		if (v->cache[i].offset == offset) {
+		if (v->cache[i].offset == offset + 1) {
 			return v->cache[i].samples;
 		}
 	}
@@ -209,13 +211,21 @@ static const int16_t *audio_block(Voice *v, const Clip *c, unsigned first) {
 	if (n > IMA_SAMPLES) {
 		n = IMA_SAMPLES;
 	}
+	AudioBlock *block = &v->cache[v->next];
+	if (large_build) {
+		if (!stream_read(offset, block->samples, 2 * n)) {
+			return NULL;
+		}
+		v->next ^= 1;
+		block->offset = offset + 1;
+		return block->samples;
+	}
 	uint8_t data[IMA_BYTES];
 	if (!read_all(sound_file, offset, data, 4 + n / 2) || data[2] > 88 || data[3]) {
 		return NULL;
 	}
-	AudioBlock *block = &v->cache[v->next];
 	v->next ^= 1;
-	block->offset = offset;
+	block->offset = offset + 1;
 	int value = (int16_t)(data[0] | (data[1] << 8));
 	int index = data[2];
 	block->samples[0] = value;
@@ -367,6 +377,7 @@ static void event_audio(int j) {
 	}
 }
 static void audio_finish(void) {
+	close_stream();
 	if (sound_state == 1) {
 		ndspChnWaveBufClear(0);
 		ndspExit();

@@ -74,7 +74,107 @@ typedef struct {
 	const Influence *weights;
 	TrainerClip slot[PET_FAINT + 1];
 } TrainerMotion;
-static TrainerMotion motions[256];
+static TrainerMotion motions[ART_SLOTS];
+
+// Partner records describe external storage in the same order as the builder.
+// Descriptors remain available for the camera and animation selector. The
+// meshes in a fight, a portrait and short pose windows are loaded on demand.
+typedef struct {
+	uint64_t start, weights, clip[PET_FAINT + 1];
+} PartnerData;
+static PartnerData partner_data[ART_SLOTS];
+
+static unsigned pixel_bytes(const Art *a) {
+	return (a->w * a->h * 2 + 3) & ~3;
+}
+
+static int read_partners(void) {
+	uint64_t pos = sound_size;
+	last_art += bounded(0, MAX_SPECIES);
+	for (int id = art_count + 1; id <= last_art; id++) {
+		Art *a = art + id;
+		PartnerData *packed = partner_data + id;
+		a->w = bounded(1, 512);
+		a->h = bounded(1, 512);
+		a->count = bounded(0, 8192);
+		a->custom = bounded(1, 1);
+		packed->start = pos;
+		pos += pixel_bytes(a) + a->count * sizeof(Face);
+		if (!bounded(0, 1)) {
+			continue;
+		}
+		if (!a->count || word() != (unsigned)id) {
+			return 0;
+		}
+		TrainerMotion *rig = motions + id;
+		rig->bones = bounded(1, TRAINER_BONES);
+		int count = bounded(1, PET_FAINT);
+		packed->weights = pos;
+		pos += 3 * a->count * sizeof(Influence);
+		for (int i = 0; i < count; i++) {
+			int slot = bounded(1, PET_FAINT);
+			TrainerClip *clip = rig->slot + slot;
+			if (!partner_slot(slot) || clip->samples) {
+				return 0;
+			}
+			clip->samples = bounded(2, 301);
+			packed->clip[slot] = pos;
+			pos += clip->samples * rig->bones * 12 * sizeof(float);
+		}
+		if (!rig->slot[PET_IDLE].samples) {
+			return 0;
+		}
+	}
+	if (failures || pos != stream_size) {
+		return 0;
+	}
+	uint8_t last;
+	return !pos || (stream_read(0, &last, 1) && stream_read(pos - 1, &last, 1));
+}
+
+static bool load_partner(int id) {
+	static int loaded;
+	static uint8_t *buffer;
+	if (loaded == id) {
+		return true;
+	}
+	if (!buffer) {
+		buffer = malloc(512 * 512 * 2 + 8192 * sizeof(Face));
+		if (!buffer) {
+			stream_error = true;
+			return false;
+		}
+	}
+	Art *a = art + id;
+	if (!stream_read(partner_data[id].start, buffer, pixel_bytes(a) + a->count * sizeof(Face))) {
+		return false;
+	}
+	if (loaded) {
+		art[loaded].pixels = NULL;
+		art[loaded].faces = NULL;
+	}
+	a->pixels = (const Pixel *)buffer;
+	a->faces = (const Face *)(buffer + pixel_bytes(a));
+	loaded = id;
+	return true;
+}
+
+static bool valid_weights(const Influence *weights, int vertices, int bones) {
+	for (int j = 0; j < vertices; j++) {
+		const Influence *v = weights + j;
+		int sum = 0;
+		for (int k = 0; k < 4; k++) {
+			if (v->joint[k] >= bones) {
+				return false;
+			}
+			sum += v->weight[k];
+		}
+		if (sum != 255) {
+			return false;
+		}
+	}
+	return true;
+}
 
 static int read_motions(void) {
 	int count = bounded(1, art_count);
@@ -100,21 +200,8 @@ static int read_motions(void) {
 		int clips = bounded(1, max_slot);
 		int vertices = art[id].count * 3;
 		rig->weights = take(vertices * sizeof(Influence));
-		if (!rig->weights) {
+		if (!rig->weights || !valid_weights(rig->weights, vertices, rig->bones)) {
 			return 0;
-		}
-		for (int j = 0; j < vertices; j++) {
-			const Influence *v = rig->weights + j;
-			int sum = 0;
-			for (int k = 0; k < 4; k++) {
-				if (v->joint[k] >= rig->bones) {
-					return 0;
-				}
-				sum += v->weight[k];
-			}
-			if (sum != 255) {
-				return 0;
-			}
 		}
 		for (int j = 0; j < clips; j++) {
 			int tag = bounded(1, ROD_TRACK + max_slot);

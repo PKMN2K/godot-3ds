@@ -61,8 +61,9 @@ static shaderProgram_s shader;
 static int locModel, locCamera, locTint;
 static WorldVertex *stream;
 static int cursor3d, staticEnd, vertexLimit;
-static C3D_Tex paper, overlay, texture[256];
-static Mesh meshes[256];
+static C3D_Tex paper, overlay, texture[ART_SLOTS];
+static Mesh meshes[ART_SLOTS];
+static bool partners_ready;
 typedef struct {
 	const TrainerClip *clip;
 	float sample;
@@ -257,6 +258,9 @@ static void sendBatch(int first, C3D_Tex *tex) {
 }
 static void begin_scene(void) {
 	C3D_FrameBegin(0);
+	if (mode != BATTLE) {
+		partners_ready = false;
+	}
 	const Map *m = maps + game.map;
 	bool interior = mode == BATTLE ? (m->backdrop == 2 || m->backdrop == 3) : !!(m->flags & INDOORS);
 	C3D_RenderTargetClear(screen, C3D_CLEAR_ALL, interior ? 0x223047ff : 0x9adceaff, 0);
@@ -303,41 +307,45 @@ static void end_scene(Pixel *lcd) {
 
 // Native meshes share one vertex stream. A reusable object changes only its
 // transform and color, even when the player walks all the way around it.
+static int prepare_mesh(int id) {
+	const Art *a = art + id;
+	Mesh *m = meshes + id;
+	m->tex = sheet(id);
+	if (!m->tex || cursor3d + 3 * a->count > 300000) {
+		return 0;
+	}
+	m->start = cursor3d;
+	m->radius = m->center_x = m->center_z = 0;
+	m->height = a->count ? 0.f : (float)a->h / max2(a->w, a->h);
+	for (int k = 0; k < a->count; k++) {
+		const Face *f = a->faces + k;
+		float bright = f->light / 256.f;
+		uint32_t color = light(0xffffff, bright);
+		for (int i = 0; i < 3; i++) {
+			const Vertex *v = f->vertices + i;
+			m->height = fmaxf(m->height, v->y / 1024.f);
+			float x = v->x / 1024.f, z = v->z / 1024.f;
+			m->radius = fmaxf(m->radius, x * x + z * z);
+			m->center_x += v->x;
+			m->center_z += v->z;
+			vertex(pt(v->x / 1024.f, v->y / 1024.f, v->z / 1024.f), (v->u + .5f) / a->w, (v->v + .5f) / a->h, color);
+		}
+	}
+	m->n = cursor3d - m->start;
+	if (m->n) {
+		// Average the rendered vertices so a long, narrow tail does
+		// not pull the point of contact to the middle of empty space.
+		m->radius = sqrtf(m->radius);
+		m->center_x /= 1024.f * m->n;
+		m->center_z /= 1024.f * m->n;
+	}
+	return 1;
+}
+
 static int prepare_meshes(void) {
 	for (int id = 1; id <= art_count; id++) {
-		const Art *a = art + id;
-		if (id == cover) {
-			continue;
-		}
-		Mesh *m = meshes + id;
-		m->tex = sheet(id);
-		if (!m->tex || cursor3d + 3 * a->count > 300000) {
+		if (id != cover && !prepare_mesh(id)) {
 			return 0;
-		}
-		m->start = cursor3d;
-		m->radius = m->center_x = m->center_z = 0;
-		m->height = a->count ? 0.f : (float)a->h / max2(a->w, a->h);
-		for (int k = 0; k < a->count; k++) {
-			const Face *f = a->faces + k;
-			float bright = f->light / 256.f;
-			uint32_t color = light(0xffffff, bright);
-			for (int i = 0; i < 3; i++) {
-				const Vertex *v = f->vertices + i;
-				m->height = fmaxf(m->height, v->y / 1024.f);
-				float x = v->x / 1024.f, z = v->z / 1024.f;
-				m->radius = fmaxf(m->radius, x * x + z * z);
-				m->center_x += v->x;
-				m->center_z += v->z;
-				vertex(pt(v->x / 1024.f, v->y / 1024.f, v->z / 1024.f), (v->u + .5f) / a->w, (v->v + .5f) / a->h, color);
-			}
-		}
-		m->n = cursor3d - m->start;
-		if (m->n) {
-			// Average the rendered vertices so a long, narrow tail does
-			// not pull the point of contact to the middle of empty space.
-			m->radius = sqrtf(m->radius);
-			m->center_x /= 1024.f * m->n;
-			m->center_z /= 1024.f * m->n;
 		}
 	}
 	staticEnd = cursor3d;
@@ -1379,6 +1387,75 @@ static void impact(float a, Point from, Point to, float height) {
 	}
 }
 #include "arena_scene.h"
+// Reserve the immutable field geometry. Reuse the next range until the
+// combatants change or a field frame uses that range for scenery.
+static bool prepare_partners(bool group, int near_id, int far_id) {
+	static int previous[LANES], end;
+	static Influence *weights;
+	int ids[LANES] = { 0 };
+	if (group) {
+		for (int k = 0; k < LANES; k++) {
+			const Unit *u = unit_at(k);
+			if (u->index >= 0) {
+				ids[k] = species[u->p.id].art;
+			}
+		}
+	} else {
+		ids[0] = species[near_id].art;
+		ids[1] = species[far_id].art;
+	}
+	for (int i = 0; i < LANES; i++) {
+		for (int j = 0; j < i; j++) {
+			if (ids[i] == ids[j]) {
+				ids[i] = 0;
+			}
+		}
+	}
+	if (partners_ready && !memcmp(ids, previous, sizeof ids)) {
+		cursor3d = end;
+		return true;
+	}
+	for (int i = 0; i < LANES; i++) {
+		int id = previous[i];
+		if (id) {
+			C3D_TexDelete(texture + id);
+			texture[id] = (C3D_Tex){ 0 };
+			meshes[id] = (Mesh){ 0 };
+			motions[id].weights = NULL;
+		}
+	}
+	if (!weights) {
+		weights = malloc(LANES * 3 * 8192 * sizeof(Influence));
+		if (!weights) {
+			return false;
+		}
+	}
+	unsigned used = 0;
+	for (int i = 0; i < LANES; i++) {
+		int id = ids[i];
+		if (!id) {
+			continue;
+		}
+		if (id <= art_count || !load_partner(id) || !prepare_mesh(id)) {
+			return false;
+		}
+		TrainerMotion *rig = motions + id;
+		if (!rig->bones) {
+			continue;
+		}
+		int n = 3 * art[id].count;
+		if (!stream_read(partner_data[id].weights, weights + used, n * sizeof(Influence)) || !valid_weights(weights + used, n, rig->bones)) {
+			return false;
+		}
+		rig->weights = weights + used;
+		used += n;
+	}
+	memcpy(previous, ids, sizeof ids);
+	end = cursor3d;
+	partners_ready = true;
+	return true;
+}
+
 static void duel_scene(void) {
 	num_impacts = 0;
 	float t = (clock_ms % 110000u) * (TAU / 1100.f);
@@ -1394,6 +1471,10 @@ static void duel_scene(void) {
 	// temporary form. The roster retains its original species until battle ends.
 	const Partner *thrower = arena_active && fight.actor >= 0 && fight.actor < FOES ? &unit_at(fight.actor)->p : &lead;
 	bool show_group = arena_active && !arrival_samples && phase != THROW && phase != REGISTER && phase != BREAK_OUT;
+	if (last_art > art_count && !prepare_partners(show_group, thrower->id, enemy.id)) {
+		stream_error = true;
+		return;
+	}
 	BattlePose near_pose = { 0 }, far_pose = { 0 };
 	if (!show_group && !arrival_samples) {
 		near_pose = duel_motion(thrower, 0, u);
