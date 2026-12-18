@@ -33,6 +33,7 @@ SystemControlInfo:
 """
 var error := ""
 var digest := ""
+var audio := preload("audio_bank.gd").new()
 var art := Art.new()
 var buffer := StreamPeerBuffer.new()
 var asset_ids := {}
@@ -205,11 +206,13 @@ func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: 
 			var idx := (y*w+x)*4
 			cells[idx] = maxi(1,Project.TERRAIN.find(code)+1)
 			cells[idx+1] = Project.TERRAIN.find(detail)+1
+			cells[idx+3] = int(code=="w" and not detail in "trf" and (not paint.has("block") or paint.block[y][x]!="#"))
 			cells[idx+2] = int(code == "w" or detail in "trf" or (paint.has("block") and paint.block[y][x]=="#"))
 	for rect in row.get("barriers",[]):
 		for y in range(maxi(0,floori(rect[1]-origin.y)),mini(h,ceili(rect[3]-origin.y))):
 			for x in range(maxi(0,floori(rect[0]-origin.x)),mini(w,ceili(rect[2]-origin.x))):
 				cells[(y*w+x)*4+2] = 1
+				cells[(y*w+x)*4+3] = 0
 	if cells[(spawn.y*w+spawn.x)*4+2]:
 		return _fail(row.name + " needs a walkable starting tile.")
 	buffer.put_data(cells)
@@ -395,6 +398,9 @@ func compile_world() -> bool:
 			return false
 	if not _evolutions(species,moves,items,maps):
 		return false
+	audio = preload("audio_bank.gd").new()
+	if not audio.open(Context.root) or not audio.compile(buffer,species,maps,trainers):
+		return _fail(audio.error)
 	if buffer.get_size() > LIMIT:
 		return _fail("Reduce the project to fit the 12 MiB native data budget.")
 	return error.is_empty()
@@ -414,6 +420,8 @@ func _package(folder: String, target: String) -> bool:
 	var rsf := RSF % [data.uid,Project.product(data.uid),data.uid]
 	if not store._write(root.path_join("world.bin"),buffer.data_array) or not store._write(folder.path_join("title.rsf"),rsf.to_utf8_buffer()) or not store._write(folder.path_join("icon.smdh"),_smdh(cfg.title,data.publisher)):
 		return _fail("Could not stage the native project.")
+	if not audio.append_to(root.path_join("world.bin")):
+		return _fail(audio.error)
 	var result := folder.path_join("game.cia")
 	var log := []
 	var rc := OS.execute(maker,["-f","cia","-target","t","-elf",elf,"-rsf",folder.path_join("title.rsf"),"-DASSETS="+root,"-icon",folder.path_join("icon.smdh"),"-desc","app:4","-o",result],log,true)

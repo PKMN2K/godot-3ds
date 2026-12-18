@@ -14,7 +14,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, "mapwork")
-from build import EDITOR_FILES, check_editor
+from build import EDITOR_FILES, check_editor, editor_dependency
+
+assert editor_dependency("ctr/makerom.exe")
+for unrelated in ("ctr/runtime.elf", "ctr/game.rsf", "ctr/3dsxtool.exe", "ctr/single_screen.elf"):
+    assert not editor_dependency(unrelated)
+startup = Path("dual_runtime/runtime.c").read_text(encoding="utf-8")
+assert "gfxGetFramebuffer(GFX_TOP" in startup and "gfxGetFramebuffer(GFX_BOTTOM" in startup
+assert "play(top, bottom," in startup
 
 source = Path("fieldkit")
 dest = Path(sys.argv[1]) / "fieldkit"
@@ -41,7 +48,7 @@ function editor_check() {
 editor_check --import
 editor_check --quit-after 3
 mkdir -p "$work/fieldkit/tests"
-for name in ctr_source ctr_maps mte_project paint_tools paint_document opening standalone pokemon evolution navigation asset_backup project_open; do
+for name in ctr_source ctr_maps mte_project paint_tools paint_document opening standalone pokemon evolution audio navigation asset_backup project_open; do
     file="tests/${name}_test.gd"
     cp "fieldkit/$file" "$work/fieldkit/$file"
     editor_check --script "res://$file"

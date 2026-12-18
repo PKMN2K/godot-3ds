@@ -11,6 +11,7 @@ const Document = preload("res://addons/map_painter/document.gd")
 const TABLES := ["adventure", "maps", "species", "moves", "items", "trainers"]
 const MANIFEST := "project.mteproj"
 const VERSION := 1
+const Audio = preload("audio_bank.gd")
 const MAX_FILE := 64 * 1024 * 1024
 const MAX_PACK := 256 * 1024 * 1024
 const MAX_FILES := 4096
@@ -285,7 +286,7 @@ static func _kit_valid(name: String, data: PackedByteArray) -> bool:
 	return name == "layouts/blender-" + digest.hex_encode() + ".mtetiles"
 
 static func allowed(path: String) -> bool:
-	if path in [MANIFEST, Card.TABLE, Maps.DELTA] or _layout(path) or Sequence.valid_path(path, true) or Independent.media_path(path):
+	if Audio.valid_file(path) or path in [MANIFEST, Card.TABLE, Maps.DELTA] or _layout(path) or Sequence.valid_path(path, true) or Independent.media_path(path):
 		return true
 	for table in TABLES:
 		if path == "data/%s.json" % table:
@@ -322,6 +323,16 @@ func pack(path: String) -> bool:
 	if not path.ends_with(".mtepack") or FileAccess.file_exists(path):
 		return _fail("Choose a new .mtepack filename.")
 	var files: Array[String] = [MANIFEST]
+	if FileAccess.file_exists(Context.root.path_join(Audio.FILE)):
+		var bank := Audio.new()
+		if not bank.open(Context.root):
+			return _fail(bank.error)
+		files.append(Audio.FILE)
+		for row in bank.tracks.values():
+			if DirAccess.open(Context.root).is_link(row.file):
+				return _fail("Linked recordings cannot be saved.")
+			if not files.has(row.file):
+				files.append(row.file)
 	if is_card():
 		if FileAccess.file_exists(Context.root.path_join(Maps.PENDING)):
 			return _fail(Maps.FINISH)
@@ -422,13 +433,13 @@ func restore(path: String, dest: String) -> bool:
 	var total := 0
 	for name in names:
 		var lower := name.to_lower()
-		if not (allowed(name) or (name.ends_with("/") and (name in ["data/", "opening/", "layouts/"] or allowed(name + "model.glb")))) or seen.has(lower):
+		if not (allowed(name) or (name.ends_with("/") and (name in ["data/", "opening/", "layouts/", "audio/"] or allowed(name + "model.glb")))) or seen.has(lower):
 			zip.close()
 			return _fail("Unsafe, unexpected or duplicate checkpoint path: " + name)
 		seen[lower] = true
 	if seen.has(Card.TABLE):
 		for name in names:
-			if name not in [MANIFEST, Card.TABLE, Maps.DELTA, "data/", "layouts/"] and not _layout(name):
+			if name not in [MANIFEST, Card.TABLE, Maps.DELTA, "data/", "layouts/", "audio/"] and not _layout(name) and not Audio.valid_file(name):
 				zip.close()
 				return _fail("Unexpected cartridge checkpoint entry " + name)
 	else:

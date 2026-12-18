@@ -66,6 +66,8 @@ static func valid_path(path: String) -> bool:
 		return true
 	if pieces.size() < 2:
 		return false
+	if path == Store.Audio.FILE:
+		return true
 	if pieces[0] == "data":
 		return pieces.size() == 2 and pieces[1].get_extension() == "json" and pieces[1].get_basename() in Store.TABLES
 	return pieces[0] in MEDIA_DIRS and not group(path).is_empty()
@@ -165,6 +167,8 @@ func collect(root: String, sources: PackedStringArray, cancel: Callable) -> bool
 		return _fail("Cannot back up this project. Check its manifest and data folder.")
 	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(root.path_join(Store.MANIFEST)))
 	var card: bool = manifest.get("target") == Card.TARGET
+	if FileAccess.file_exists(root.path_join(Store.Audio.FILE)) and not _add(root.path_join(Store.Audio.FILE),Store.Audio.FILE):
+		return false
 	if card:
 		if not _add(root.path_join(Card.TABLE),Card.TABLE):
 			return false

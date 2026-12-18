@@ -10,7 +10,9 @@ const Records = preload("res://addons/field_guide/records.gd")
 const TEAL := Color("80e2ca")
 const FAINT := Color("b4c8df")
 const WARN := Color("ffca80")
-const PAGES := ["Stats & abilities","Growth & breeding","Level-up","TM / HM","Tutors","Egg moves","Evolutions"]
+const PAGES := ["Stats & abilities","Growth & breeding","Level-up","TM / HM","Tutors","Egg moves","Evolutions","Cries"]
+var sound_image
+var sound_path := ""
 var card: CardData
 var plan := {}
 var dex := false
@@ -464,6 +466,15 @@ func _show_tab(i: int, keep_scroll := false) -> void:
 			4: _compatibility(["tutor"])
 			5: _egg()
 			6: _evolutions()
+			7:
+				_label(content,"Cry   /   "+species.get(key,"New Pokémon"),TEAL,20)
+				if card and key=="743":
+					_note(content,"This form shares its cry with the base form. Select Keldeo to edit it.")
+				elif adding or dirty():
+					_note(content,"Save this Pokémon before assigning audio.")
+				else:
+					_note(content,"Preview, copy or import a cry. Change pitch, speed and volume without altering the original recording.")
+					_button(content,"Edit cry…",func(): preload("audio_editor.gd").launch(self,"cry",key,sound_image,sound_path))
 	pane.set_deferred("scroll_vertical",previous)
 	_changed()
 

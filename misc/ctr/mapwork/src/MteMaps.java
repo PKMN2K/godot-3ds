@@ -144,10 +144,10 @@ public final class MteMaps {
 		return sync(ws) + " " + report;
 	}
 	private String op(String[] a) throws Exception {
-		if ("build".equals(a[0]) || "build-with-pokemon".equals(a[0])) {
+		if ("build".equals(a[0]) || "build-with-pokemon".equals(a[0]) || "build-audio".equals(a[0])) {
 			check(!Files.exists(pending), "Finish syncing your map workspace first.");
 			try (MapCard card = new MapCard(source, true)) {
-				card.apply(readChanges(card), "build-with-pokemon".equals(a[0]) ? Path.of(a[5]) : null);
+				card.apply(readChanges(card), a.length > 5 && !a[5].equals("-") ? Path.of(a[5]) : null, a.length > 6 ? Path.of(a[6]) : null);
 			}
 			return "Repacked native maps and verified the changed archives.";
 		}
@@ -245,7 +245,16 @@ public final class MteMaps {
 		int rc = 0;
 		try {
 			String result;
-			if ("pokemon-read".equals(args[0])) {
+			if ("audio-read".equals(args[0]) || "audio-build".equals(args[0])) {
+				boolean edit = args[0].equals("audio-build");
+				try (MapCard card = new MapCard(Path.of(args[2]), edit)) {
+					if (edit)
+						card.apply(null, args[3].equals("-") ? null : Path.of(args[3]), Path.of(args[4]));
+					else
+						new AudioCard(card).catalog(Path.of(args[3]));
+				}
+				result = "Audio ready.";
+			} else if ("pokemon-read".equals(args[0])) {
 				try (MapCard card = new MapCard(Path.of(args[2]), false)) {
 					PokemonTables.export(card, Path.of(args[3]));
 				}

@@ -225,6 +225,9 @@ static void finish_round(void) {
 				return;
 			}
 		}
+		if (trainer_id >= 0 && match[trainer_id][3]) {
+			play_clip(&music, match[trainer_id][3], false);
+		}
 		game.map = home;
 		game.x = maps[home].x;
 		game.y = maps[home].y;
@@ -260,6 +263,9 @@ static void finish_round(void) {
 			return;
 		}
 		game.won[trainer_id] = 1;
+		if (match[trainer_id][2]) {
+			play_clip(&music, match[trainer_id][2], false);
+		}
 		game.coins = min2(99999999, game.coins + t->reward);
 		snprintf(note, sizeof note, "%s\nReceived %d coins.\n%s", line, t->reward, t->after);
 		snprintf(heading, sizeof heading, "%s", t->name);
@@ -446,6 +452,7 @@ static void commands(uint32_t pressed, int tx, int ty) {
 		return;
 	}
 	swap_partner(option);
+	play_clip(&call, cry[lead.id], false);
 	move_index = 0;
 	memset(stages[0], 0, sizeof stages[0]);
 	if (menu == REPLACE) {

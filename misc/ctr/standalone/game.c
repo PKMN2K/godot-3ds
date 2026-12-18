@@ -182,6 +182,7 @@ static int read_all(Handle h, uint32_t offset, void *buf, uint32_t size) {
 	}
 	return 1;
 }
+#include "sound.h"
 static int open_world(void) {
 	// makerom places the sole file at the level-3 data offset. Its file record
 	// includes a 64-bit offset relative to that data, and a 64-bit length.
@@ -193,7 +194,19 @@ static int open_world(void) {
 	uint32_t header[10], record[6];
 	int ok = read_all(h, 0, header, sizeof(header)) && header[0] == 40 && header[7] < 4096 && header[9] < 4096 &&
 			read_all(h, header[7], record, sizeof(record)) && !record[2] && !record[3] && !record[5] &&
-			record[4] > 32 && record[4] <= 12 * 1024 * 1024;
+			record[4] > 32 && record[4] <= 280 * 1024 * 1024;
+	uint32_t footer[2];
+	if (ok && read_all(h, header[9] + record[4] - 8, footer, 8) && footer[1] == AUDIO_MAGIC) {
+		if (footer[0] < 32 || footer[0] > record[4] - 8) {
+			ok = 0;
+		} else {
+			sound_base = header[9] + footer[0];
+			sound_size = record[4] - footer[0] - 8;
+			sound_file = h;
+			record[4] = footer[0];
+		}
+	}
+	ok = ok && record[4] <= 12 * 1024 * 1024;
 	if (ok) {
 		void *data = malloc(record[4]);
 		ok = data && read_all(h, header[9], data, record[4]);
@@ -204,7 +217,10 @@ static int open_world(void) {
 			free(data);
 		}
 	}
-	FSFILE_Close(h);
+	if (!ok || !sound_file) {
+		FSFILE_Close(h);
+		sound_file = 0;
+	}
 	return ok;
 }
 static int in_map(int id, int x, int y) {
@@ -375,7 +391,7 @@ static int load_world(void) {
 			}
 		}
 	}
-	if (failures || !read_evolutions() || cursor != end_data) {
+	if (failures || !read_evolutions() || !read_audio() || cursor != end_data) {
 		return 0;
 	}
 	for (int i = 0; i < num_maps; i++) {
@@ -690,7 +706,7 @@ static int can_walk(int x, int y) {
 		return 0;
 	}
 	const Map *m = maps + game.map;
-	if (cell(m, x, y)->wall) {
+	if (cell(m, x, y)->wall && !(travel == 4 && cell(m, x, y)->reserved)) {
 		return 0;
 	}
 	for (int j = 0; j < m->n; j++) {
@@ -736,6 +752,9 @@ static void start_trainer(int idx) {
 	trainer_id = idx;
 	party_index = 0;
 	next_trainer();
+	if (match[idx][0]) {
+		play_clip(&music, match[idx][0], clips[match[idx][0]].fade > 0);
+	}
 	say(trainers[idx].name, trainers[idx].before, BATTLE);
 }
 static unsigned evolution_pending;
@@ -766,6 +785,7 @@ static void interact(void) {
 		return;
 	}
 	const Event *v = m->events + best;
+	event_audio(best);
 	char line[124];
 	switch (v->kind) {
 		case TALK:
@@ -805,6 +825,7 @@ static void arrive(void) {
 		const Event *v = m->events + j;
 		int x = game.x - v->x, y = game.y - v->y;
 		if (!x && !y && v->kind == WARP) {
+			event_audio(j);
 			game.map = v->ref;
 			game.x = v->dx;
 			game.y = v->dy;
@@ -822,6 +843,7 @@ static void arrive(void) {
 					}
 				}
 				if (clear) {
+					event_audio(j);
 					start_trainer(v->ref);
 					return;
 				}
@@ -1095,7 +1117,8 @@ static void input(uint32_t held, int tx, int ty) {
 	stepy = dy;
 	game.x += dx;
 	game.y += dy;
-	stepTicks = (held & KEY_B) ? 5 : 9;
+	stepTicks = travel == 3 ? 4 : (held & KEY_B) ? 5
+												 : 9;
 	if (dx && dy) {
 		stepTicks = stepTicks * 14 / 10;
 	}
@@ -1248,12 +1271,16 @@ static void inventory(void) {
 }
 int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	static int loaded;
+	if (!upper || !lower || upper == lower) {
+		return 1;
+	}
 	top = upper;
 	bottom = lower;
 	if (!loaded) {
 		loaded = load_world() && graphics_init() ? 1 : -1;
 		if (loaded > 0) {
 			start_party();
+			audio_start();
 		}
 	}
 	if (loaded < 0) {
@@ -1265,10 +1292,35 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	}
 	frame++;
 	rng += held;
+	int previous_mode = mode;
 	input(held, tx, ty);
+	if (sound_state == 1 && mode != TITLE) {
+		if (mode == BATTLE && previous_mode != BATTLE) {
+			if (!sound_battle) {
+				int id = trainer_id < 0 ? themes[game.map][5] : match[trainer_id][1];
+				if (id) {
+					play_clip(&music, id, clips[id].fade > 0);
+				}
+				sound_battle = 1;
+				play_clip(&call, cry[enemy.id], false);
+				pending_cry = cry[lead.id];
+			} else if (enemy.hp && previous_mode == MESSAGE) {
+				play_clip(&call, cry[enemy.id], false);
+			}
+		}
+		if (mode == FIELD && (sound_battle || game.map != sound_map || (previous_mode == FIELD && (held & KEY_Y)))) {
+			bool entering = !sound_battle;
+			sound_battle = 0;
+			map_music(entering);
+		}
+		pump_sound();
+	}
 	begin_scene();
 	if (mode == TITLE) {
 		landing();
+		if (sound_state < 0) {
+			center(bottom, 160, 222, "Audio off - check /3ds/dspfirm.cdc", 1, GOLD, 48);
+		}
 	} else if (mode == BATTLE) {
 		battle();
 	} else {
@@ -1285,5 +1337,9 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 		}
 	}
 	end_scene(upper);
-	return !!(held & KEY_START) && !!(held & KEY_SELECT);
+	if ((held & KEY_START) && (held & KEY_SELECT)) {
+		audio_finish();
+		return 1;
+	}
+	return 0;
 }

@@ -98,6 +98,10 @@ final class PokemonTables {
 		}
 	}
 
+	static GFMessageFile soundLabels(MapCard card, boolean locations) throws IOException {
+		return new GFMessageFile(new Archive(card, "text").read(locations ? 90 : 98));
+	}
+
 	static void export(MapCard card, Path destination) throws IOException {
 		try (BufferedWriter out = Files.newBufferedWriter(destination, StandardOpenOption.CREATE_NEW)) {
 			Archive texts = new Archive(card, "text");

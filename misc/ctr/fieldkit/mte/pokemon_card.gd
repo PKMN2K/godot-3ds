@@ -252,7 +252,7 @@ static func build_rows(plan: Dictionary) -> String:
 			lines.append(field+"\t"+id+"\t"+Marshalls.utf8_to_base64(value))
 	return "\n".join(lines)
 
-static func repack(target: String, plan: Dictionary, project: String, has_maps: bool, edits: String) -> Dictionary:
+static func repack(target: String, plan: Dictionary, project: String, has_maps: bool, edits: String, audio := "") -> Dictionary:
 	var args := [project,target,plan.source_sha256] if has_maps else [target]
 	var stage := ""
 	if not edits.is_empty():
@@ -269,6 +269,11 @@ static func repack(target: String, plan: Dictionary, project: String, has_maps: 
 	var mode := "build" if has_maps else "pokemon-build"
 	if has_maps and stage:
 		mode = "build-with-pokemon"
+	if audio:
+		if not stage:
+			args.append("-")
+		args.append(audio)
+		mode = "build-audio" if has_maps else "audio-build"
 	var result := Maps.run(mode,args)
 	if stage:
 		DirAccess.remove_absolute(stage)

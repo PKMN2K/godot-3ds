@@ -26,8 +26,11 @@ final class MapCard implements Closeable, MapChanges.Original {
 	static final long SIZE = 1L << 31;
 	final RandomAccessFile file;
 	final int exe, rom, data, blob, oldEnd;
-	final byte[] header, meta;
-	final ByteBuffer h, m;
+	final byte[] header;
+	byte[] meta;
+	final ByteBuffer h;
+	ByteBuffer m;
+	private int soundDir = -1;
 	final List<Entry> entries = new ArrayList<>();
 	final Map<String, Entry> archives = new HashMap<>();
 	private final Set<Integer> seen = new HashSet<>();
@@ -92,6 +95,8 @@ final class MapCard implements Closeable, MapChanges.Original {
 		int d = m.getInt(12) + rel;
 		check(depth <= 32 && seen.add(d), "Repeated directory.");
 		String dir = parent + new String(meta, d + 24, m.getInt(d + 20), java.nio.charset.StandardCharsets.UTF_16LE);
+		if (dir.equals("sound"))
+			soundDir = rel;
 		if (!dir.isEmpty())
 			dir += "/";
 		for (int c = m.getInt(d + 8); c != -1; c = m.getInt(m.getInt(12) + c + 4))
@@ -116,7 +121,33 @@ final class MapCard implements Closeable, MapChanges.Original {
 		check(e != null && e.length <= 256 << 20, "Missing or oversized " + type);
 		return get(blob + e.offset, e.length);
 	}
-	private byte[] code() throws IOException {
+	// Insert a directory record and hash chain, then append the stream after all
+	// original RomFS entries. Account for metadata growth separately from file data.
+	void addSound(String name, byte[] dataBytes) throws IOException {
+		check(soundDir >= 0 && !archives.containsKey("sound/" + name), "Cannot add music to this filesystem.");
+		byte[] text = name.getBytes(java.nio.charset.StandardCharsets.UTF_16LE);
+		int relative = m.getInt(32), pos = m.getInt(28) + relative;
+		int size = up(32 + text.length, 4);
+		meta = Arrays.copyOf(meta, up(pos + size, 16));
+		m = le(meta);
+		m.putInt(32, relative + size).putInt(36, meta.length);
+		int hash = soundDir ^ 123456789;
+		for (char c : name.toCharArray())
+			hash = Integer.rotateRight(hash, 5) ^ c;
+		int bucket = m.getInt(20) + 4 * Integer.remainderUnsigned(hash, m.getInt(24) / 4);
+		int head = m.getInt(12) + soundDir + 12;
+		m.putInt(pos, soundDir).putInt(pos + 4, m.getInt(head)).putInt(head, relative);
+		m.putInt(pos + 24, m.getInt(bucket)).putInt(bucket, relative);
+		m.putInt(pos + 28, text.length).position(pos + 32).put(text);
+		Entry e = new Entry();
+		e.row = pos;
+		e.offset = Math.toIntExact(h.getLong(rom + 68) + this.data - blob);
+		e.replacement = dataBytes;
+		entries.add(e);
+		archives.put("sound/" + name, e);
+	}
+
+	byte[] code() throws IOException {
 		check(h.getLong(exe) == 0x65646f632eL && h.getInt(exe + 8) == 0, "Expected the original .code slot.");
 		byte[] code = Arrays.copyOfRange(header, exe + 512, exe + 512 + h.getInt(exe + 12));
 		if ((header[APP + 0x20d] & 1) != 0)
@@ -146,11 +177,13 @@ final class MapCard implements Closeable, MapChanges.Original {
 			Files.deleteIfExists(temp);
 		}
 	}
-	private byte[] prefix(MapChanges changes) throws IOException {
-		byte[] ips = zonePatch(changes);
-		if (ips == null)
+	private byte[] prefix(MapChanges changes, byte[] modified) throws IOException {
+		byte[] ips = changes == null ? null : zonePatch(changes);
+		if (ips == null && modified == null)
 			return header;
-		byte[] next = Ips.apply(code(), ips);
+		byte[] next = modified == null ? code() : modified;
+		if (ips != null)
+			next = Ips.apply(next, ips);
 		int old = h.getInt(exe + 12), growth = up(next.length, MEDIA) - up(old, MEDIA);
 		check(growth > 0 && rom + growth < 16 << 20, "Unexpected executable size.");
 		byte[] out = Arrays.copyOf(header, header.length + growth);
@@ -197,24 +230,34 @@ final class MapCard implements Closeable, MapChanges.Original {
 		apply(changes, null);
 	}
 	void apply(MapChanges changes, Path edits) throws IOException {
-		byte[] out = changes == null ? header : prefix(changes);
-		ByteBuffer b = le(out);
-		int growth = out.length - header.length, r = rom + growth;
+		apply(changes, edits, null);
+	}
+	void apply(MapChanges changes, Path edits, Path audio) throws IOException {
 		if (changes != null)
 			for (var item : changes.changed.entrySet())
 				archives.get(relative(item.getKey())).replacement = item.getValue();
 		if (edits != null)
 			PokemonTables.merge(this, edits);
+		byte[] modified = null;
+		if (audio != null) {
+			AudioCard bank = new AudioCard(this);
+			bank.apply(audio);
+			modified = bank.codeBytes();
+		}
+		byte[] out = prefix(changes, modified);
+		ByteBuffer b = le(out);
+		int growth = out.length - header.length, r = rom + growth;
+		int metadata = meta.length - (blob - data);
 		int extra = 0;
 		for (Entry e : entries) {
-			e.shift = extra + growth;
+			e.shift = extra + growth + metadata;
 			m.putLong(e.row + 8, e.offset + extra);
 			if (e.replacement != null) {
 				m.putLong(e.row + 16, e.replacement.length);
 				extra += up(Math.max(0, e.replacement.length - e.length), 16);
 			}
 		}
-		int logical = Math.toIntExact(h.getLong(rom + 68) + extra);
+		int logical = Math.toIntExact(h.getLong(rom + 68) + extra + metadata);
 		int padded = up(logical, BLOCK), l2 = padded / 128, l1 = up(l2, BLOCK) / 128, master = up(l1, BLOCK) / 128;
 		check(master + 96 <= 1024, "Too much data for the Rev 2 integrity header.");
 		long end = (long)out.length + padded + up(l1, BLOCK) + up(l2, BLOCK);
@@ -256,7 +299,7 @@ final class MapCard implements Closeable, MapChanges.Original {
 				file.write(zeros, 0, Math.min(n, zeros.length));
 			right = pos;
 		}
-		move(blob, right, growth);
+		move(blob, right, growth + metadata);
 		put(out.length, meta);
 		put((long)out.length + logical, new byte[padded - logical]);
 		b.putInt(r + 8, master);

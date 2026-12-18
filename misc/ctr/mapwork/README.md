@@ -13,13 +13,41 @@ The same ten menus stay at the top of Studio in both project types. The row belo
 | Events | Edit map events, NPC dialog and warps |
 | Database | Edit Pokémon and Pokédex separately. Standalone projects also have moves, trainers and items |
 | Characters | Place NPCs or assign standalone player and rival artwork |
-| Assets | Assign artwork or open the map tools for models and scenery |
+| Assets | Import music and cries, assign artwork or open the map tools for models and scenery |
 | Presentation | Edit the game label or choose standalone title artwork and introduction |
 | Game Settings | Change startup settings or reattach the original .3ds |
 | Playtest | Validate project data and find the dual-screen test instructions |
 | Build | Create a .cia or .3ds and find the last successful build in this session |
 
 In a cartridge project, choose **Game Settings → Select original .3ds** to reconnect the source. Map tools open a zone list with instructions for the selected task. Choose a zone and open it in Porymap3D. Save and close that separate window to return to Studio. Changes must finish syncing before you build.
+
+## Add a cry or music
+
+Open **Assets → Music & cries**. Select **+ Add music** or **+ Add cry**, then choose a WAV, MP3, Ogg Vorbis, BCWAV or BCSTM recording. Nintendo files must use little-endian DSP ADPCM and one or two channels. Import converts to 24 kHz mono. Use a recording under 64 MiB and at most ten minutes long.
+
+1. Choose **Preview** to hear the library sound. Adjust pitch in semitones, speed, volume, loop start and end in seconds, or the fade time. Zero for the loop end means the end of the clip.
+2. **Save edits** affects every use of that entry. Use **Save as copy** before making a variation. Search by name or category to reuse any recording.
+3. Under **Where it plays**, choose the target. **Assign selected** saves the sound settings and the assignment. **Listen** plays the current assignment. **Restore original** removes the assignment and keeps the imported sound available.
+4. Choose **Database → Pokémon → Cries** to open directly on a saved Pokémon or form. The Pokédex remains separate.
+
+The project keeps its own recordings. Include the audio folder and data/audio.json when moving a project manually. A checkpoint includes the audio and has a 256 MiB total limit. Use **Project → Asset backups** for larger projects. Project audio is private to the project and its backups.
+
+### Standalone
+
+- **World → Map properties · Music** sets the default theme, day (6 am to 6 pm), night, cycling, surfing and wild battle music. Time is checked when choosing the map theme. Set **Keep previous music** on a destination for seamless transitions.
+- **Events → Audio commands** attaches one action to a saved map event. Play, stop, fade in, fade out, pause, resume or restore the map theme. A fanfare, effect or cry plays once over the music. Start cycling, start surfing and walk select the movement mode and matching theme. A fade command uses one second if no fade is set.
+- **Database → Trainer themes** has encounter, battle, victory and defeat music for each trainer. An assigned cry plays on entry to battle, partner changes and evolution.
+- The library supports 1,024 sounds. Games stream up to 256 MiB of assigned PCM audio from the dual-screen CIA. Only assigned recordings enter the game.
+
+For standalone playback put your own DSP firmware at `/3ds/dspfirm.cdc` on the system or Azahar SD card. With a verified Rev 2 image attached in a cartridge project, **Assets → Music & cries → Set up SD audio** can copy it to the SD card root you select. Existing firmware stays intact. No firmware ships in the editor. The game shows a warning and continues silently when audio initialization fails.
+
+### New from 3DS
+
+- Attach the original unencrypted Omega Ruby Rev 2 image. Use **Preview original** or **Make editable copy** to bring an existing sound into the library. To copy a cry, leave the destination selected and search the original sounds for the donor.
+- **World → Map properties · Music** assigns an imported song to a map using a free slot. Assigning that same song to another map reuses the slot. **Use on map** also lets you pick a built-in track. To free a slot, restore any maps that use it and then restore the slot.
+- There are 27 additional streams backed by previously silent music IDs. The editor reserves silence used by startup and stock maps. Custom scripts calling another formerly silent ID may now play music. A named slot changes a shared theme throughout the game. **Shared event music** and **Shared trainer themes** change existing themes. Per-event playback commands, per-trainer rules and time-based map overrides are standalone features.
+- Each assigned cry appends a separate wave and updates the selected cry record. There are 824 addressable Pokémon and form records. Keldeo's alternate form shares its base cry. Keep each cry at or below 2.83 seconds. The game still applies its native performance effects.
+- Cartridge builds accept up to 160 MiB of assigned PCM, subject to available card space. The original image is read-only. Build to a new filename and check the specific scene in Azahar with both screens visible.
 
 ## Edit Pokémon
 

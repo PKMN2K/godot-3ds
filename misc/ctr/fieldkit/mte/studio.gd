@@ -1,5 +1,6 @@
 extends Control
 ## Desktop authoring only. Games run on the Nintendo 3DS target.
+const AudioEditor = preload("audio_editor.gd")
 const Navigation = preload("navigation.gd")
 const NativeBuild = preload("independent_build.gd")
 const Context = preload("context.gd")
@@ -119,8 +120,8 @@ func _home() -> void:
 		caption.add_theme_font_size_override("font_size",21)
 		column.add_child(caption)
 		var detail := Label.new()
-		detail.text = {"standalone":"Start with a blank map and build a .cia without a game image.",
-			"source":"Choose a Rev 2 game image and build a new .3ds file.",
+		detail.text = {"standalone":"Start with a blank map and build a dual-screen .cia without a game image.",
+			"source":"Choose a Rev 2 game image and build a dual-screen .3ds file.",
 			"open":"Choose project.mteproj and recover any missing assets from backups."}[command]
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		detail.add_theme_color_override("font_color",Navigation.MUTED)
@@ -286,6 +287,15 @@ func _navigate(command: String) -> void:
 		"save": _save_current()
 		"validate": _validate()
 		"guide": _guide()
+		"music","map_music","event_audio","trainer_audio":
+			if not _can_leave():
+				return
+			var section: String = {"map_music":"map","event_audio":"event","trainer_audio":"trainer","music":"map"}[command]
+			if mode=="card":
+				var card_section: String = {"map_music":"zone","event_audio":"shared_event","trainer_audio":"shared_trainer","music":"card"}[command]
+				AudioEditor.launch(self,card_section,"",workspace.card,workspace.source_path)
+			else:
+				AudioEditor.launch(self,section,last_map if section=="map" else "")
 		"output":
 			if not FileAccess.file_exists(last_build) or OS.shell_show_in_file_manager(last_build)!=OK:
 				status.text = "Could not open the build folder. Last build: "+last_build

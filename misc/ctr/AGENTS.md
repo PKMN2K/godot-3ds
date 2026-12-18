@@ -1,5 +1,5 @@
 # Monster Tamer Essentials OR
 
-For MTE-OR, ship Windows authoring tools and build the game as a Nintendo 3DS image. Keep desktop game exports and embedded gameplay sessions retired.
+For MTE-OR, ship Windows authoring tools and build the game as a Nintendo 3DS image. All game builds must use both the upper display and lower touch screen. Keep desktop game exports and embedded gameplay sessions retired.
 
 Check gameplay in a dual-screen 3DS environment using the compiled image. Show both screens in gameplay captures and identify the emulator or hardware used. Use the editor tests and static map previews for authoring checks only. The Bellshore runtime in the source tree is historical reference material.

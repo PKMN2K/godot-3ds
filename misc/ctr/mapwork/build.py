@@ -184,6 +184,10 @@ EDITOR_FILES = {
     "mte/studio.tscn",
     "mte/studio.gd",
     "mte/navigation.gd",
+    "mte/audio_bank.gd",
+    "mte/audio_card.gd",
+    "mte/audio_editor.gd",
+    "mte/audio_codec.gd",
     "mte/asset_dialog.gd",
     "mte/asset_catalog.gd",
     "mte/asset_backup.gd",
@@ -232,6 +236,12 @@ for addon, files in {
     EDITOR_FILES.update(f"addons/{addon}/{name}" for name in files)
 
 
+def editor_dependency(path):
+    # Studio supplies its own dual-screen ARM game. Exclude the separate
+    # Godot scene exporter, its runtime, and its optional output formats.
+    return path.startswith("notices/") or path in ("Godot-CTR.exe", "Godot-CTR.console.exe", "ctr/makerom.exe")
+
+
 def check_editor(folder):
     for name in sorted(EDITOR_FILES):
         path = folder / name
@@ -241,6 +251,9 @@ def check_editor(folder):
             text = path.read_text(encoding="utf-8")
             if any(token in text for token in ("res://game/", "res://dual_screen/", "preview.tscn", "bellshore_demo")):
                 raise ValueError(f"Desktop game reference in {name}")
+            normalized = text.lower().replace("_", "").replace("-", "").replace(" ", "")
+            if "singlescreen" in normalized or "onescreenmode" in normalized:
+                raise ValueError(f"MTE-OR requires both Nintendo 3DS displays in {name}")
 
 
 def package(pory, godot, output, jar, runtime):
@@ -252,7 +265,7 @@ def package(pory, godot, output, jar, runtime):
         out.write(runtime, "MTE-OR/ctr/mte.elf")
         for name in godot.namelist():
             path = name.removeprefix("Godot-CTR/")
-            if path.startswith(("ctr/", "notices/")) or path in ("Godot-CTR.exe", "Godot-CTR.console.exe"):
+            if editor_dependency(path):
                 out.writestr("MTE-OR/" + path, godot.read(name))
         for name in pory.namelist():
             path = name.removeprefix("Porymap3D/")

@@ -392,9 +392,13 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 	output.close()
 	source.close()
 	var edits := Pokemon.build_rows(plan)
-	if ok and (has_maps or not edits.is_empty()):
-		_progress(callback, 86, "Repacking Pokémon, maps and events")
-		var report := Pokemon.repack(ProjectSettings.globalize_path(tmp),plan,project_root,has_maps,edits)
+	var audio := preload("audio_card.gd").new()
+	if ok and not audio.prepare(project_root):
+		ok = _fail(audio.error)
+	var has_audio := not audio.stage.is_empty()
+	if ok and (has_maps or not edits.is_empty() or has_audio):
+		_progress(callback, 86, "Repacking Pokémon, maps, events and audio")
+		var report := Pokemon.repack(ProjectSettings.globalize_path(tmp),plan,project_root,has_maps,edits,audio.stage)
 		if not report.ok:
 			ok = _fail(report.message)
 		else:
@@ -404,10 +408,11 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 			else:
 				ok = _scan(rebuilt)
 				rebuilt.close()
+	audio.clear()
 	if ok:
 		_progress(callback, 88, "Checking the finished image")
 		digest = FileAccess.get_sha256(tmp)
-		if digest.is_empty() or (not has_maps and plan.species.is_empty() and plan.get("pokemon",{}).is_empty() and plan.get("pokedex",{}).is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
+		if digest.is_empty() or (not has_audio and not has_maps and plan.species.is_empty() and plan.get("pokemon",{}).is_empty() and plan.get("pokedex",{}).is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
 			ok = _fail("Output checksum failed. No build was kept.")
 	if ok and (FileAccess.file_exists(destination) or DirAccess.rename_absolute(tmp, destination) != OK):
 		ok = _fail("The destination already exists or could not be finalized.")

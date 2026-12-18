@@ -12,7 +12,8 @@ FLAGS := $(ARCH) -O2 -ffunction-sections -fdata-sections -fno-strict-aliasing \
 MODULES := attribs base buffers drawArrays effect immediate framebuffer renderqueue texenv texture uniforms
 DRIVERS := gpu gx gxqueue shaderProgram shbin
 OBJECTS := $(addprefix build/c3d-,$(addsuffix .o,$(MODULES))) \
-           $(addprefix build/driver-,$(addsuffix .o,$(DRIVERS))) build/shader.o
+           $(addprefix build/driver-,$(addsuffix .o,$(DRIVERS))) build/shader.o \
+           build/cfgu.o build/dsp.o build/ndsp.o build/ndsp-channel.o build/ndsp-filter.o
 
 .PHONY: all clean sdk
 all: sdk build/field.shbin
@@ -45,6 +46,15 @@ build/field.shbin: field.v.pica build/assembler
 
 build/shader.o: build/field.shbin
 	$(CROSS)objcopy -I binary -O elf32-littlearm -B arm --set-section-alignment .data=4 $< $@
+
+build/cfgu.o build/dsp.o: build/%.o: $(LIB)/source/services/%.c
+	$(CC) $(FLAGS) -c $< -o $@
+
+build/ndsp%.o: $(LIB)/source/ndsp/ndsp%.c
+	$(CC) $(FLAGS) -c $< -o $@
+
+build/ndsp.o: $(LIB)/source/ndsp/ndsp.c
+	$(CC) $(FLAGS) -c $< -o $@
 
 build/driver-%.o: $(LIB)/source/gpu/%.c
 	$(CC) $(FLAGS) -c $< -o $@

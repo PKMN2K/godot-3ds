@@ -187,6 +187,7 @@ static bool evolve(unsigned triggers, int item) {
 		History *h = journey.partners;
 		Partner old = lead;
 		lead.id = path->target;
+		play_clip(&call, cry[lead.id], false);
 		lead.hp = bound(old.hp + ceiling_hp(&lead) - ceiling_hp(&old), 1, ceiling_hp(&lead));
 		for (int mi = 0; mi < slots(&lead); mi++) {
 			const Move *m = technique(&lead, mi);

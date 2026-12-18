@@ -16,18 +16,18 @@ const SECTIONS := {
 	},
 	"World": {
 		"maps":"Maps & terrain", "new_map":"New map…", "encounters":"Wild encounters",
-		"tiles":"Tilesets & objects", "sync":"Sync map changes"
+		"map_music":"Map properties · Music", "tiles":"Tilesets & objects", "sync":"Sync map changes"
 	},
 	"Events": {
-		"events":"Map events", "talk":"NPCs & dialog", "warp":"Warps", "trainer":"Trainer battles",
+		"events":"Map events", "event_audio":"Audio commands", "talk":"NPCs & dialog", "warp":"Warps", "trainer":"Trainer battles",
 		"pickup":"Item pickups", "shop":"Shops", "heal":"Healing points", "storage":"Storage", "spawn":"Player spawn"
 	},
 	"Database": {
 		"pokemon":"Pokémon", "pokedex":"Pokédex", "-records":"",
-		"moves":"Moves", "trainers":"Trainers", "items":"Items"
+		"moves":"Moves", "trainers":"Trainers", "trainer_audio":"Trainer themes", "items":"Items"
 	},
 	"Characters": {"hero":"Player", "rival":"Rival", "actors":"NPCs"},
-	"Assets": {"art":"Game artwork", "models":"Models & terrain"},
+	"Assets": {"music":"Music & cries", "art":"Game artwork", "models":"Models & terrain"},
 	"Presentation": {"title":"Game title", "icon":"Launcher icon", "cover":"Title screen", "intro":"Introduction"},
 	"Game Settings": {"settings":"General", "start":"Starting conditions", "bag":"Starting bag", "link":"Select original .3ds…"},
 	"Playtest": {"validate":"Validate project", "check":"Check map", "guide":"Testing in Azahar…"},
@@ -143,7 +143,7 @@ func reason(command: String) -> String:
 		return "Build a game in this session first."
 	if command in ["link","sync"] and mode!="card":
 		return "Available in New from 3DS projects."
-	if mode=="legacy" and command in ["pokedex","build","output","settings","tiles","title"]:
+	if mode=="legacy" and command in ["music","map_music","event_audio","trainer_audio","pokedex","build","output","settings","tiles","title"]:
 		return "This tool needs a standalone or cartridge project."
 	if mode!="standalone" and command in STANDALONE and not (mode=="legacy" and command=="icon"):
 		return "Available in standalone projects."
@@ -161,8 +161,8 @@ func configure(kind: String, path: String, attached: bool, busy: bool, built: bo
 	output_ready = built
 	project.text = path.get_file() if path else "Monster Tamer Essentials OR"
 	project.tooltip_text = path.path_join("project.mteproj") if path else ""
-	target.text = {"":"Nintendo 3DS","card":"New from 3DS   ·   .3ds" if linked else "New from 3DS   ·   Select original image",
-		"standalone":"Standalone   ·   .cia","legacy":"Fieldkit   ·   Editing only"}[mode]
+	target.text = {"":"Dual-screen 3DS","card":"Dual-screen 3DS   ·   .3ds" if linked else "New from 3DS   ·   Select original image",
+		"standalone":"Dual-screen 3DS   ·   .cia","legacy":"Fieldkit   ·   Editing only"}[mode]
 	if busy:
 		target.text = "Working…"
 	for command in entries:
@@ -171,6 +171,8 @@ func configure(kind: String, path: String, attached: bool, busy: bool, built: bo
 		var name_text: String = SECTIONS[item.section][command]
 		if command=="build" and mode in ["standalone","card"]:
 			name_text = "Build .cia…" if mode=="standalone" else "Build .3ds…"
+		elif mode=="card" and command in ["event_audio","trainer_audio"]:
+			name_text = "Shared event music" if command=="event_audio" else "Shared trainer themes"
 		elif mode=="card" and command=="title":
 			name_text = "English app label"
 		elif mode=="legacy":

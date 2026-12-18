@@ -176,6 +176,8 @@ func _show_entries() -> void:
 	status.text = ""
 	editor = PokemonEditor.new()
 	editor.card = catalog
+	editor.sound_image = card
+	editor.sound_path = source_path
 	editor.plan = plan.duplicate(true)
 	editor.dex = show_dex
 	editor.size_flags_vertical = SIZE_EXPAND_FILL
