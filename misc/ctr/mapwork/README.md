@@ -2,6 +2,15 @@
 
 MTE-OR offers standalone games and edits to an existing Omega Ruby Rev 2 game. Source projects use Porymap3D 0.5 for native map and event editing. The companion runs in its own desktop window. Studio selects the project and zone, syncs saved edits, creates portable checkpoints and builds a dual-screen game card.
 
+## Take your project and custom assets with you
+
+1. Save your settings, records and maps. Close Porymap3D and wait for map sync. In Studio, choose **Asset backups… → Back up project**.
+2. Studio includes the editable project, saved map edits, project artwork and supported files under `CustomAssets`. Choose **Add folder…** for external Blender or OBJ originals, materials and textures. Use **Add files…** for individual assets.
+3. Choose **Create ZIPs…** and name a new folder outside your working project. The default is 200 MB per ZIP. Wait for **Verified**, then choose **Open folder**. Copy every numbered ZIP to your backup location. Keep the set private.
+4. To resume, choose **Asset backups… → Restore from ZIP → Choose a ZIP…** on the home screen. Keep the ZIPs together, select any one, and name a new project folder. Studio opens the restored copy. Extra originals are under `CustomAssets`. For a cartridge project, reattach the same original image with **Select original .3ds**.
+
+This is a local export. Store the ZIPs somewhere safe before removing an old workspace. Save the editor, original ROM and player saves separately. The [backup guide](fieldkit/mte/README.md#asset-backups) lists supported files and recovery steps.
+
 ## Start a game without a ROM
 
 Extract the editor into a fresh folder and run **Open-MTE-OR.cmd**. Choose **New standalone** for a blank map and editable records. Use **Game, assets & CIA** to choose your title and assign artwork. Use **Database** for species, moves, trainers and items. In **Maps & events**, paint the map and place NPCs and exits. Save your changes, then use **Game, assets & CIA → Build .cia…**. Install the test build in Azahar and show both screens.
@@ -81,8 +90,8 @@ Designs can span up to 8 × 8 regions. An object must fit inside one region. Who
 ## Storage and recovery
 
 - MapWork holds local game files, the executable, pristine snapshots and the workspace. Keep the project private. Do not move or edit its files with the window open.
-- A checkpoint includes the plan, manifest, optional data/field.mted and .p3l, .p3t and .mtetiles files saved directly under layouts. It excludes source .blend and .obj files. Keep those separately for future edits. It omits the original image, extracted game tree, executable, save and machine paths. Map changes can contain game-derived data. Keep these checkpoints private. The limits are 64 MiB per file, 256 MiB total and 4,096 entries.
-- If the editor closes unexpectedly, open **Maps & events → Sync changes**. Pending changes block builds and checkpoints until sync completes. If an extraction is damaged, back up the whole project first. Restore a checked checkpoint into a fresh directory and reattach the original.
+- A checkpoint includes the plan, manifest, optional data/field.mted and .p3l, .p3t and .mtetiles files saved directly under layouts. It excludes source .blend and .obj files. Choose **Asset backups…** to include those originals alongside your editable project. It omits the original image, extracted game tree, executable, save and machine paths. Map changes can contain game-derived data. Keep these checkpoints private. The limits are 64 MiB per file, 256 MiB total and 4,096 entries.
+- If the editor closes unexpectedly, open **Maps & events → Sync changes**. Pending changes block builds, checkpoints and asset backups until sync completes. If an extraction is damaged, back up the whole project first. Restore a checked checkpoint into a fresh directory and reattach the original.
 - For an expanded map table the builder regenerates the matching executable changes from the original code and new table. It repacks archives in a temporary copy, updates file locations and integrity tables and preserves secondary partitions. Do not layer the same changes over the rebuilt image. Modified cards are unsigned and intended for emulator testing.
 - The separate animation editor exports its own mod. Those standalone exports are outside the map checkpoint.
 

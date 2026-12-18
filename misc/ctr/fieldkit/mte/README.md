@@ -13,6 +13,48 @@ On Windows, after putting the fork's executable next to the Fieldkit folder, run
 
 Windows hosts Studio and MapWorkshop. The game target is a dual-screen Nintendo 3DS image. Use **Build .cia…** for a standalone project and **Build .3ds** for a cartridge project. In Azahar select a layout that displays both screens and keep test saves in a separate profile. A map model preview is an authoring aid. Verify movement, events and touch input in the rebuilt game.
 
+## Asset backups
+
+Use **Asset backups…** to move work between computers or resume later. **Save checkpoint** still makes a compact `.mtepack`. A numbered ZIP set contains the editable project itself, so you can restore it even if you no longer have that checkpoint.
+
+### Create a set
+
+1. Save changes in each editor. For ROM hacks, save editable layouts under `layouts`, compile your map when ready, then save and close Porymap3D. Wait for synchronization to finish. Use **Maps & events → Sync changes** if a session was interrupted.
+2. Open **Asset backups… → Back up project**. Use **Add folder…** to include an external asset collection and its subfolders. Use **Add files…** for individual files. Select a common parent to keep an OBJ, MTL and textures together. Pack external Blender resources or use relative references inside that tree. The editor does not search other drives or rewrite external links.
+3. Leave the maximum at **200 MB** or select a value from 10 to 200 MB. Click **Create ZIPs…**. The picker starts in Downloads when available. Enter a new folder name outside the working project. Keep the files unchanged while the editor writes and verifies the set.
+4. Choose **Open folder** and copy all numbered ZIPs together. The success message reports how many entries were skipped. See `RESTORE.txt` inside the ZIP for those file types. The editor creates local files and never uploads them. Keep an independent copy before removing your old workspace.
+
+### Contents
+
+| ZIP folder | What it contains |
+| --- | --- |
+| Project | The project identity and saved data. Cartridge projects include their settings, original image fingerprint and saved map changes. Standalone projects include the six game tables and artwork assignments. |
+| Maps and Tilesets | Layouts, palettes and converted brush libraries. |
+| Models, Artwork, Animation, Audio and other media | Recognized project media, including unused local assets in the scanned folders. |
+| Sources | Original files under `CustomAssets` plus any files or folders you chose for this backup. The relative folder structure is preserved. |
+| Segments | Pieces of individual files too large for a single ZIP. Studio joins them during restore. |
+
+Studio scans `models`, `layouts`, `opening`, `assets`, `audio`, `textures`, `animations`, `sprites`, `music`, `sounds`, `tilesets`, `art` and `CustomAssets` under the project. External selections apply to the current session. Keep your own originals inside `CustomAssets` to include them automatically next time. Recovered external sources are placed there too.
+
+Common supported formats include BLEND, OBJ, MTL, GLB, FBX, SMD, PNG, WEBP, PSD, WAV, OGG, MP3, MIDI, MP4, P3L, P3T and MTETILES. The extension list is in `mte/asset_catalog.gd`. Backup support does not change game import formats or rendering limits. Pack glTF buffers into a GLB before export. Loose BIN files, executables, scripts, nested ZIPs, dotfiles, original ROMs, extracted MapWork trees, game builds and player saves are outside the backup. Use dedicated source folders and check the skipped types. Map edits can include game-derived information. Keep your sets private.
+
+### Resume
+
+From the welcome screen, open **Asset backups… → Restore from ZIP → Choose a ZIP…**. Select any part from one trusted set. Keep all the original ZIP names together in the same folder. Enter a fresh project folder name. The editor checks the set identity, segment order, paths, size and SHA-256 of each entry, then validates the project and opens it. The project ID stays the same. A ROM hack still needs the original matching .3ds for map editing and builds. A standalone game needs no ROM. Open the restored `project.mteproj` on subsequent visits.
+
+If a part is missing or damaged, replace it from the same backup and retry. Keep differently dated sets in separate folders. Cancel stops the job and removes its staging folder. Normal ZIP tools can browse whole assets. Use Studio for a complete project restore because the ZIP folders organize assets by type and the manifest maps them back to the project.
+
+Each ZIP has its own `mte-assets.json` index and recovery guide. The maximum is measured in decimal MB including ZIP overhead. Sizes may be smaller because of compression and available space. There is a limit of 100,000 files and 9,999 ZIPs per set. The original checkpoint limits and the game's input limits are unchanged.
+
+### Command line for backups
+
+From the Fieldkit directory, use absolute paths. The ZIP limit defaults to 200 MB when omitted. Provide it before any extra source paths.
+
+```sh
+godot --headless --script res://mte/ctr_cli.gd -- asset-backup /games/Bay/project.mteproj /backups/Bay-01 200 /art/Town /art/Theme.ogg
+godot --headless --script res://mte/ctr_cli.gd -- asset-restore /backups/Bay-01/Bay-Assets-001-of-002.zip /games/Bay-Restored
+```
+
 ## Build a standalone game
 
 1. Start Studio, choose **New standalone**, then enter a name inside an existing parent folder. Studio creates a folder with project.mteproj, a blank map, a player and editable starter records. No cartridge data is required.
@@ -20,7 +62,7 @@ Windows hosts Studio and MapWorkshop. The game target is a dual-screen Nintendo 
 3. In **Database**, select a species, move, trainer or item. Edit the form or use **Duplicate** to make a new record with a unique ID. **Advanced JSON** exposes the entire record. Save the record before switching. After creating a new species, return to the artwork page to assign its graphic.
 4. In **Maps & events**, use **+ New** for more maps. Set a wild encounter table before painting tall grass. Paint terrain, collision and detail, and place the spawn and events on the Events tab. Choose **Check map** and **Save maps**. Return to the game page to choose which map to start on.
 5. Choose **Build .cia…** and pick a new filename. Studio compiles the tables and artwork and packages the ARM game with your title, icon, publisher, product code and title ID. Install the CIA in an isolated Azahar profile. Open it in a dual-screen layout.
-6. **Save checkpoint** includes the six tables, identity, assigned images and models, and referenced converted libraries. Save your original Blender and OBJ sources separately. **Restore checkpoint** creates an editable copy with the same identity. Rebuilding a project preserves its identity. Use **Change installation ID…** before installing a separate fork alongside it.
+6. **Save checkpoint** includes the six tables, identity, assigned images and models, and referenced converted libraries. Use **Asset backups…** to include original Blender and OBJ sources. **Restore checkpoint** creates an editable copy with the same identity. Rebuilding a project preserves its identity. Use **Change installation ID…** before installing a separate fork alongside it.
 
 ### Art and terrain
 
@@ -102,7 +144,7 @@ My Adventure/
 
 The manifest contains format `mte-project`, numeric version 1, a generated stable project ID and a display title. The schema of the six JSON tables is the Fieldkit schema. Models are self-contained GLB files. Opening media are stored separately. The editable project does not need a Godot project file or compiled ROM.
 
-A .mtepack is a standard ZIP with the manifest, the six tables, referenced opening media and supported GLB files, preserving their relative paths. It does not package player saves, scratch drafts, code, external textures, .blend sources, retail ROMs or build products. Keep those authoring sources separately for now. Restore rejects unsafe paths, duplicate entries, unsupported versions and invalid data; ordinary ZIP (no comments, multipart or ZIP64) only. Limits: 64 MiB/file, 256 MiB total, at most 4096 entries. Only restore packages and load models from sources you trust. This is a development format, not yet a complete hardened external asset importer.
+A .mtepack is a standard ZIP with the manifest, the six tables, referenced opening media and supported GLB files, preserving their relative paths. It does not package player saves, scratch drafts, code, external textures, .blend sources, retail ROMs or build products. Use **Asset backups…** to include authoring sources. Restore rejects unsafe paths, duplicate entries, unsupported versions and invalid data; ordinary ZIP (no comments, multipart or ZIP64) only. Limits: 64 MiB/file, 256 MiB total, at most 4096 entries. Only restore packages and load models from sources you trust. This is a development format, not yet a complete hardened external asset importer.
 
 ## Regression checks
 

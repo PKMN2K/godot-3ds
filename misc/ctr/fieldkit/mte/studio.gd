@@ -7,6 +7,8 @@ const OpeningEditor = preload("opening_editor.gd")
 const Database = preload("database.gd")
 const IndependentEditor = preload("independent_editor.gd")
 const CardEditor = preload("ctr_editor.gd")
+const AssetDialog = preload("asset_dialog.gd")
+var assets := AssetDialog.new()
 var store := Store.new()
 var status := Label.new()
 var location := Label.new()
@@ -50,6 +52,7 @@ func _ready() -> void:
 	_button(projects, "Open project", func(): _choose("open"))
 	_button(projects, "Restore checkpoint", func(): _choose("restore"))
 	workspace_buttons.append(_button(projects, "Save checkpoint", func(): _choose("pack")))
+	_button(projects, "Asset backups…", _asset_backups)
 	import_model = _button(projects, "Import GLB", func(): _choose("model"))
 	workspace_buttons.append(import_model)
 	header.add_child(nav)
@@ -68,8 +71,19 @@ func _ready() -> void:
 	dialog.access = FileDialog.ACCESS_FILESYSTEM
 	dialog.file_selected.connect(_selected)
 	dialog.dir_selected.connect(_selected)
+	add_child(assets)
+	assets.restored.connect(_restored_backup)
 	_home()
 	_refresh()
+
+func _asset_backups() -> void:
+	if _can_leave():
+		assets.open_panel()
+
+func _restored_backup() -> void:
+	_refresh()
+	_show_page("card" if store.is_card() else ("standalone" if store.is_independent() else "maps"),true)
+	status.text = "Restored an editable copy. Select the original .3ds to resume map edits." if store.is_card() else "Restored an editable copy. Extra originals are in CustomAssets."
 
 func _button(parent: Node, text: String, callback: Callable) -> Button:
 	var button := Button.new()
@@ -107,6 +121,9 @@ func _opening(section: int) -> void:
 		workspace._switch(section)
 
 func _can_leave() -> bool:
+	if assets.busy():
+		status.text = "Finish or cancel the asset backup first."
+		return false
 	if active_page == "standalone" and workspace.dirty():
 		status.text = "Save or reload game settings first."
 		return false
