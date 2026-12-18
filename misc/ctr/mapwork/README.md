@@ -1,6 +1,14 @@
-# Monster Tamer Essentials OR | Maps & events
+# Monster Tamer Essentials OR | Windows editor
 
 MTE-OR offers standalone games and edits to an existing Omega Ruby Rev 2 game. Source projects use Porymap3D 0.5 for native map and event editing. The companion runs in its own desktop window. Studio selects the project and zone, syncs saved edits, creates portable checkpoints and builds a dual-screen game card.
+
+## Edit Pokémon
+
+Open or create a project. For an existing project made with **New from 3DS**, attach the original image first. Choose **Pokémon** to edit stats, types, abilities, breeding, move lists and evolution paths. Choose **Pokédex** to edit entries, classification and measurements independently. Save one Pokémon before switching to another.
+
+In **Evolutions**, choose **+ Add evolution**, then select the target, method and requirement. To add another way to evolve, use a second row. For a level-based evolution, choose **Level up** and set the level. Choose **Save Pokémon** when finished.
+
+An Omega Ruby build includes your saved edits. Standalone games now execute evolution rules. Choose **Custom evolution** for multiple requirements. Use **X** in the Bag to give or take a held item, or **A** to use a Linking Cord. Breeding, machine and tutor teaching, ability effects and the Pokédex screen remain unavailable in standalone games. See [the editor guide](fieldkit/mte/README.md#edit-pokémon-and-pokédex-entries) for all seven tabs and the limits of each project type.
 
 ## Open a saved project
 
@@ -19,7 +27,7 @@ This is a local export. Store the ZIPs somewhere safe before removing an old wor
 
 ## Start a game without a ROM
 
-Extract the editor into a fresh folder and run **Open-MTE-OR.cmd**. Choose **New standalone** for a blank map and editable records. Use **Game, assets & CIA** to choose your title and assign artwork. Use **Database** for species, moves, trainers and items. In **Maps & events**, paint the map and place NPCs and exits. Save your changes, then use **Game, assets & CIA → Build .cia…**. Install the test build in Azahar and show both screens.
+Extract the editor into a fresh folder and run **Open-MTE-OR.cmd**. Choose **New standalone** for a blank map and editable records. Use **Game, assets & CIA** to choose your title and assign artwork. Use **Pokémon** for species data, **Pokédex** for entries and **Moves, trainers & items** for the other records. In **Maps & events**, paint the map and place NPCs and exits. Save your changes, then use **Game, assets & CIA → Build .cia…**. Install the test build in Azahar and show both screens.
 
 To edit a sample, use **Restore checkpoint** with its .mtepack file. A restored project keeps its title ID. Choose **Change installation ID…** if you want a separate installation. The [Studio guide](fieldkit/mte/README.md#build-a-standalone-game) covers asset formats, controls and limits. The upper screen renders maps and battles in 3D. Assign models for solid characters and terrain. PNG and JPEG artwork stays flat. The lower screen shows the map, portraits and touch controls.
 

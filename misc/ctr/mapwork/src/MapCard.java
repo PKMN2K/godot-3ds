@@ -194,11 +194,17 @@ final class MapCard implements Closeable, MapChanges.Original {
 		return out.toByteArray();
 	}
 	void apply(MapChanges changes) throws IOException {
-		byte[] out = prefix(changes);
+		apply(changes, null);
+	}
+	void apply(MapChanges changes, Path edits) throws IOException {
+		byte[] out = changes == null ? header : prefix(changes);
 		ByteBuffer b = le(out);
 		int growth = out.length - header.length, r = rom + growth;
-		for (var item : changes.changed.entrySet())
-			archives.get(relative(item.getKey())).replacement = item.getValue();
+		if (changes != null)
+			for (var item : changes.changed.entrySet())
+				archives.get(relative(item.getKey())).replacement = item.getValue();
+		if (edits != null)
+			PokemonTables.merge(this, edits);
 		int extra = 0;
 		for (Entry e : entries) {
 			e.shift = extra + growth;

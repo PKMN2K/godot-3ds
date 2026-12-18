@@ -51,6 +51,11 @@ typedef struct {
 	Collection collection;
 	uint32_t sum;
 } Snapshot;
+typedef struct {
+	Snapshot party;
+	EvolutionProgress progress;
+	uint32_t sum;
+} JourneySave;
 static Collection roster;
 #define lead (roster.team[0])
 static Partner enemy;
@@ -85,6 +90,7 @@ static Partner new_member(int id, int level) {
 static void start_party(void) {
 	roster.count = 1;
 	lead = new_member(game.id, game.level);
+	init_history(0, game.id, (unsigned)osGetTime());
 }
 static void rest_team(void) {
 	for (int i = 0; i < team_size(); i++) {
@@ -92,6 +98,9 @@ static void rest_team(void) {
 	}
 }
 static void swap_partner(int i) {
+	History history = journey.partners[0];
+	journey.partners[0] = journey.partners[i];
+	journey.partners[i] = history;
 	Partner old = lead;
 	lead = roster.team[i];
 	roster.team[i] = old;
@@ -148,6 +157,8 @@ static int persist(int write) {
 				write ? FS_OPEN_CREATE | FS_OPEN_WRITE : FS_OPEN_READ, 0) < 0) {
 		return 0;
 	}
+	static JourneySave save;
+	memset(&save, 0, sizeof save);
 	Snapshot data = { 0 };
 	Progress *p = &data.meta;
 	uint32_t done = 0;
@@ -161,19 +172,37 @@ static int persist(int write) {
 		p->check = checksum(p, offsetof(Progress, check));
 		data.collection = roster;
 		data.sum = checksum(&data, offsetof(Snapshot, sum));
-		ok = FSFILE_Write(h, &done, 0, &data, sizeof data, FS_WRITE_FLUSH) >= 0 && done == sizeof data;
+		save.party = data;
+		save.progress = journey;
+		save.sum = checksum(&save, offsetof(JourneySave, sum));
+		ok = FSFILE_Write(h, &done, 0, &save, sizeof save, FS_WRITE_FLUSH) >= 0 && done == sizeof save;
 	} else {
 		u64 bytes = 0;
-		ok = FSFILE_GetSize(h, &bytes) >= 0 && (bytes == sizeof(Progress) || bytes == sizeof(Snapshot)) && read_all(h, 0, &data, bytes) && p->magic == MAGIC && p->project == game.project && p->uid == game.uid && p->check == checksum(p, offsetof(Progress, check)) && in_map(p->map, p->x, p->y) && !cell(maps + p->map, p->x, p->y)->wall && p->coins >= 0 && p->coins <= 99999999;
+		ok = FSFILE_GetSize(h, &bytes) >= 0 && (bytes == sizeof(Progress) || bytes == sizeof(Snapshot) || bytes == sizeof(JourneySave)) && read_all(h, 0, &save, bytes);
+		data = save.party;
+		ok = ok && p->magic == MAGIC && p->project == game.project && p->uid == game.uid && p->check == checksum(p, offsetof(Progress, check)) && in_map(p->map, p->x, p->y) && !cell(maps + p->map, p->x, p->y)->wall && p->coins >= 0 && p->coins <= 99999999;
 		if (ok) {
 			ok = bytes == sizeof(Progress) ? upgrade_party(&data) : data.sum == checksum(&data, offsetof(Snapshot, sum));
 		}
 		if (ok) {
 			ok = valid_party(&data.collection);
 		}
+		if (ok && bytes == sizeof(JourneySave)) {
+			ok = save.sum == checksum(&save, offsetof(JourneySave, sum));
+			for (int i = 0; i < data.collection.count && ok; i++) {
+				const History *h = &save.progress.partners[i];
+				ok = h->held <= num_items && h->gender <= 2 && h->personality <= 1;
+			}
+		}
 		if (ok) {
 			game = *p;
 			roster = data.collection;
+			journey = save.progress;
+			if (bytes != sizeof(JourneySave)) {
+				for (int i = 0; i < roster.count; i++) {
+					init_history(i, roster.team[i].id, game.project + 1171u * i);
+				}
+			}
 		}
 	}
 	FSFILE_Close(h);

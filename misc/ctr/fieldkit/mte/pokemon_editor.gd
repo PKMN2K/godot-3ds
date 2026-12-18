@@ -1,0 +1,891 @@
+extends VBoxContainer
+## One editor for gameplay data and a separate Pokédex, both backed by the same
+## species keys. Authoring never writes to the selected game image.
+signal closed
+signal saved(plan: Dictionary)
+const Rules = preload("pokemon_rules.gd")
+const CardData = preload("pokemon_card.gd")
+const Context = preload("context.gd")
+const Store = preload("project_store.gd")
+const Records = preload("res://addons/field_guide/records.gd")
+const TEAL := Color("80e2ca")
+const FAINT := Color("b4c8df")
+const WARN := Color("ffca80")
+const PAGES := ["Stats & abilities","Growth & breeding","Level-up","TM / HM","Tutors","Egg moves","Evolutions"]
+var card: CardData
+var plan := {}
+var dex := false
+var store := Store.new()
+var species := {}
+var targets := {}
+var map_data := {}
+var locations := {}
+var items := {}
+var moves := {}
+var source := ""
+var adventure := {}
+var key := ""
+var row := {}
+var prior := {}
+var adding := false
+var section := 0
+var menu := ItemList.new()
+var search := LineEdit.new()
+var header := Label.new()
+var info := Label.new()
+var save: Button
+var revert: Button
+var extra: Button
+var tabs := HFlowContainer.new()
+var pane := ScrollContainer.new()
+var content := VBoxContainer.new()
+var controls := {}
+var total: Label
+var chooser := ConfirmationDialog.new()
+var query := LineEdit.new()
+var choices := ItemList.new()
+var pick_from := {}
+var pick_action: Callable
+
+func _label(parent: Control, value: String, tint := Color.WHITE, size := 16) -> Label:
+	var l := Label.new()
+	l.text = value
+	l.add_theme_font_size_override("font_size",size)
+	l.add_theme_color_override("font_color",tint)
+	parent.add_child(l)
+	return l
+
+func _note(parent: Control, value: String, tint := FAINT) -> Label:
+	var l := _label(parent,value,tint,15)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = SIZE_EXPAND_FILL
+	return l
+
+func _line(parent: Control) -> HBoxContainer:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation",8)
+	parent.add_child(line)
+	return line
+
+func _panel(parent: Control) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.size_flags_horizontal = SIZE_EXPAND_FILL
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("1b2b40")
+	style.set_corner_radius_all(7)
+	style.set_content_margin_all(12)
+	p.add_theme_stylebox_override("panel",style)
+	parent.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation",7)
+	p.add_child(v)
+	return v
+
+func _button(parent: Control, title: String, fn: Callable) -> Button:
+	var b := Button.new()
+	b.text = title
+	b.custom_minimum_size.y = 33
+	b.pressed.connect(fn)
+	parent.add_child(b)
+	return b
+
+func _field(parent: Control, caption: String, control: Control) -> void:
+	var h := _line(parent)
+	_label(h,caption,FAINT).custom_minimum_size.x = 142
+	control.size_flags_horizontal = SIZE_EXPAND_FILL
+	h.add_child(control)
+	controls[caption] = control
+
+func _number(value, low: int, high: int, fn: Callable) -> SpinBox:
+	var b := SpinBox.new()
+	b.min_value = low
+	b.max_value = high
+	b.value = value
+	b.custom_minimum_size.x = 82
+	b.update_on_text_changed = true
+	b.value_changed.connect(func(n):
+		fn.call(int(n))
+		_changed()
+	)
+	return b
+
+func _amount(parent: Control, label: String, field: String, low: int, high: int) -> void:
+	_field(parent,label,_number(row[field],low,high,func(v): row[field]=v))
+
+func _text_input(parent: Control, caption: String, field: String, limit: int) -> void:
+	var edit := LineEdit.new()
+	edit.max_length = limit
+	edit.text = row[field]
+	edit.text_changed.connect(func(v):
+		row[field] = v
+		_changed()
+	)
+	_field(parent,caption,edit)
+
+func _enum(catalog: Dictionary, selected, fn: Callable) -> OptionButton:
+	var select := OptionButton.new()
+	select.fit_to_longest_item = false
+	select.size_flags_horizontal = SIZE_EXPAND_FILL
+	for opt in catalog:
+		select.add_item(catalog[opt])
+		var i := select.item_count-1
+		select.set_item_metadata(i,opt)
+		if opt==selected:
+			select.select(i)
+	select.item_selected.connect(func(i):
+		fn.call(select.get_item_metadata(i))
+		_changed()
+	)
+	return select
+
+func _select(parent: Control, caption: String, field: String, catalog: Dictionary) -> void:
+	_field(parent,caption,_enum(catalog,row[field],func(value): row[field]=value))
+
+func _indices(data: Array, start := 0) -> Dictionary:
+	var result := {}
+	for i in range(start,data.size()):
+		result[i] = data[i]
+	return result
+
+func _pick(title: String, catalog: Dictionary, current, fn: Callable) -> Button:
+	var b := Button.new()
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(100,32)
+	b.clip_text = true
+	b.size_flags_horizontal = SIZE_EXPAND_FILL
+	b.text = catalog.get(current,"Choose…")
+	b.tooltip_text = "Search " + title.to_lower() + " by name or ID"
+	b.pressed.connect(func():
+		pick_from = catalog
+		pick_action = func(id):
+			b.text = catalog[id]
+			fn.call(id)
+			_changed()
+		chooser.title = title
+		query.clear()
+		_filter_choices("")
+		chooser.popup_centered(Vector2i(510,460))
+		query.grab_focus()
+	)
+	return b
+
+func _filter_choices(value: String) -> void:
+	choices.clear()
+	for id in pick_from:
+		var title: String = pick_from[id]
+		if value.is_empty() or title.containsn(value) or str(id)==value.trim_prefix("#"):
+			var i := choices.add_item(title + ("  •  "+str(id) if card and id!="" else ""))
+			choices.set_item_metadata(i,id)
+	if choices.item_count:
+		choices.select(0)
+	chooser.get_ok_button().disabled = not choices.item_count
+
+func _accept_choice() -> void:
+	if not choices.get_selected_items().is_empty():
+		chooser.hide()
+		pick_action.call(choices.get_item_metadata(choices.get_selected_items()[0]))
+
+func _ready() -> void:
+	_build_panel()
+	if card:
+		_card_names()
+		moves = card.tables.moves
+		items = card.tables.items
+	else:
+		_load_local()
+	key = str(species.keys()[0])
+	_refresh_menu()
+	_load(key)
+
+func _card_names() -> void:
+	targets = card.tables.names.duplicate()
+	for id in plan.get("pokemon",{}):
+		if plan.pokemon[id].has("name"):
+			targets[id] = plan.pokemon[id].name
+	species = {}
+	for id in card.species:
+		if not card.forms.has(id):
+			species[id] = targets[id]
+		elif not dex:
+			species[id] = targets[card.forms[id]]+"  ·  "+card.species[id].get_slice("  ·  ",1)
+
+func _build_panel() -> void:
+	var main := _line(self)
+	main.size_flags_vertical = SIZE_EXPAND_FILL
+	var rail := _panel(main)
+	rail.get_parent().custom_minimum_size.x = 252
+	rail.get_parent().size_flags_horizontal = SIZE_FILL
+	_label(rail,"Pokédex" if dex else "Pokémon",TEAL,21)
+	search.placeholder_text = "Search name or number" if card else "Search name or ID"
+	search.clear_button_enabled = true
+	rail.add_child(search)
+	search.text_changed.connect(func(_s): _refresh_menu())
+	menu.size_flags_vertical = SIZE_EXPAND_FILL
+	menu.allow_reselect = true
+	rail.add_child(menu)
+	menu.item_selected.connect(_choose)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = SIZE_EXPAND_FILL
+	main.add_child(body)
+	var top := _line(body)
+	header.size_flags_horizontal = SIZE_EXPAND_FILL
+	header.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	header.add_theme_font_size_override("font_size",21)
+	top.add_child(header)
+	if card:
+		_button(top,"Back to cartridge",_close)
+		extra = _button(top,"Reset to original",_reset)
+	elif not dex:
+		extra = _button(top,"Duplicate…",_duplicate)
+	revert = _button(top,"Revert",func(): _load(key))
+	save = _button(top,"Save entry" if dex else "Save Pokémon",_save)
+	save.add_theme_color_override("font_color",TEAL)
+	body.add_child(tabs)
+	tabs.visible = not dex
+	for i in PAGES.size():
+		var b := _button(tabs,PAGES[i],_show_tab.bind(i))
+		b.toggle_mode = true
+	body.add_child(pane)
+	pane.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pane.size_flags_vertical = SIZE_EXPAND_FILL
+	content.size_flags_horizontal = SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation",8)
+	pane.add_child(content)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_theme_color_override("font_color",WARN)
+	body.add_child(info)
+	add_child(chooser)
+	var holder := VBoxContainer.new()
+	chooser.add_child(holder)
+	query.placeholder_text = "Filter by name or ID"
+	query.clear_button_enabled = true
+	holder.add_child(query)
+	choices.size_flags_vertical = SIZE_EXPAND_FILL
+	holder.add_child(choices)
+	query.text_changed.connect(_filter_choices)
+	query.text_submitted.connect(func(_v): _accept_choice())
+	choices.item_activated.connect(func(_i): _accept_choice())
+	chooser.confirmed.connect(_accept_choice)
+	chooser.ok_button_text = "Choose"
+
+func _names(table: String) -> Dictionary:
+	var result := {}
+	var rows := Context.read_table(table)
+	for id in rows:
+		result[id] = rows[id].name
+	return result
+
+func _load_local() -> void:
+	source = FileAccess.get_file_as_string(Context.table_path("species"))
+	species = _names("species")
+	targets = species
+	map_data = Context.read_table("maps")
+	locations = _names("maps")
+	items = _names("items")
+	moves = _names("moves")
+	adventure = Context.read_table("adventure")
+
+func dirty() -> bool:
+	return adding or row!=prior
+
+func _changed() -> void:
+	var changed := dirty()
+	revert.disabled = not changed
+	save.disabled = not changed
+	if extra:
+		extra.disabled = changed
+	search.editable = not changed
+	info.text = "Save or revert before choosing another Pokémon." if changed else ""
+	if adding:
+		info.text = "Enter a new name in Stats & abilities. A unique project ID will be made for you."
+	if card and not dex and section==6:
+		var problem := Rules.check_evolutions(key,row.evolutions,true,{},{},{})
+		info.text = problem if problem else "Cartridge slots used   %d / 8" % Rules.native_paths(row.evolutions).size()
+		if changed and not problem:
+			info.text += "    •    Save or revert before switching."
+	if not changed and not card:
+		if dex:
+			info.text = "Project data only. The standalone game has no Pokédex screen yet."
+		elif section==6:
+			info.text = "The first matching path wins. Check the trigger before saving."
+		elif section in [1,3,4,5]:
+			info.text = "Gender and starting friendship affect evolutions. Breeding, EVs, machines and tutors are saved for editing only."
+		else:
+			info.text = "In standalone games, abilities are labels. EV yields and extra ability slots are stored for editing."
+
+func _close() -> void:
+	if dirty():
+		_changed()
+		return
+	closed.emit()
+
+func _refresh_menu() -> void:
+	menu.clear()
+	var q := search.text.strip_edges()
+	for id in species:
+		var num: String = card.forms.get(id,id) if card else id
+		var prefix := "#%03d   " % int(num) if card else ""
+		var name: String = species[id]
+		var hint := q.trim_prefix("#")
+		if card and hint.is_valid_int():
+			hint = str(int(hint))
+		if q and not name.containsn(q):
+			if card and num!=hint:
+				continue
+			if not card and not num.containsn(hint):
+				continue
+		var i := menu.add_item(prefix+name)
+		menu.set_item_metadata(i,id)
+		menu.set_item_tooltip(i,name+"  /  "+str(id))
+		if card and (plan.get("pokedex" if dex else "pokemon",{}).has(id) or (not dex and plan.species.has(id))):
+			menu.set_item_custom_fg_color(i,TEAL)
+		if id==key:
+			menu.select(i)
+	if menu.item_count:
+		menu.ensure_current_is_visible()
+
+func _choose(index: int) -> void:
+	if dirty():
+		menu.deselect_all()
+		for i in menu.item_count:
+			if menu.get_item_metadata(i)==key:
+				menu.select(i)
+		_changed()
+		return
+	_load(menu.get_item_metadata(index))
+
+func _load(id: String) -> void:
+	key = id
+	adding = false
+	if card:
+		row = card.record(id,dex,plan)
+	elif dex:
+		row = {"height":100,"weight":100,"category":"","entry":"","alternate":"","color":0,"number":0}
+		row.merge(adventure.standalone.get("pokedex",{}).get(id,{}),true)
+	else:
+		row = JSON.parse_string(source)[id]
+		var evo := []
+		if row.has("evolution"):
+			evo.append([4,row.evolution.level,row.evolution.id])
+			row.erase("evolution")
+		row.merge({"ability2":"","hidden":"","ev":{"hp":0,"atk":0,"def":0,"spa":0,"spd":0,"spe":0},
+			"wild":["","",""],"gender":127,"hatch":20,"friendship":70,"growth":0,"group1":1,"group2":1,
+			"tm":[],"hm":[],"tutor":[],"egg":[],"evolutions":evo})
+	prior = row.duplicate(true)
+	var num: String = card.forms.get(key,key) if card else key
+	header.text = ("#%03d   " % int(num) if card else "") + species[key]
+	_show_tab(section)
+
+func _reset() -> void:
+	if card and not dirty():
+		row = card.original(key,dex)
+		_show_tab(section)
+		if dirty():
+			info.text = "Original values loaded. Save to apply the reset, or revert to keep the saved version."
+
+func _duplicate() -> void:
+	if dirty() or card or dex:
+		return
+	adding = true
+	row.name = row.name+" Copy"
+	header.text = "New Pokémon"
+	_show_tab(0)
+	controls.Name.grab_focus()
+	controls.Name.select_all()
+
+func _new_id() -> String:
+	var stem := ""
+	for c in row.name.strip_edges().to_lower():
+		if c in "abcdefghijklmnopqrstuvwxyz0123456789_":
+			stem += c
+	if not stem.is_valid_ascii_identifier():
+		stem = "species_"+stem
+	var result := stem
+	var suffix := 2
+	while species.has(result):
+		result = stem+"_"+str(suffix)
+		suffix += 1
+	return result
+
+func _save() -> bool:
+	var selected := _new_id() if adding else key
+	var problem := Rules.check_dex(row,card!=null) if dex else Rules.check_species(selected,row,card!=null,targets,moves,items,map_data)
+	if problem:
+		info.text = problem
+		return false
+	if card:
+		if Context.read_table("cartridge")!=plan:
+			info.text = "The project changed outside this window. Reopen it before saving."
+			return false
+		var updated := card.with_record(plan,key,dex,row)
+		if not store.save_card(updated):
+			info.text = store.error
+			return false
+		plan = updated
+		_card_names()
+		saved.emit(plan)
+	else:
+		if dex:
+			var cfg := adventure.duplicate(true)
+			if not cfg.standalone.has("pokedex"):
+				cfg.standalone.pokedex = {}
+			cfg.standalone.pokedex[key] = row.duplicate(true)
+			if not store.save_independent(cfg,adventure):
+				info.text = store.error
+				return false
+		else:
+			if adding and species.size()>=512:
+				info.text = "A standalone game supports up to 512 species."
+				return false
+			if not row.name.strip_edges() or (adding and species.values().has(row.name)):
+				info.text = "Enter a new Pokémon name."
+				return false
+			problem = Records.save("species",selected,JSON.stringify(row,"  ",false),source,adding)
+			if problem:
+				info.text = problem
+				return false
+		_load_local()
+		if adding:
+			search.clear()
+	_load(selected)
+	_refresh_menu()
+	info.text = ("Pokédex entry saved for " if dex else "Pokémon data saved for ")+species[selected]+"."
+	return true
+
+func _show_tab(i: int, keep_scroll := false) -> void:
+	section = i
+	var previous := pane.scroll_vertical if keep_scroll else 0
+	controls.clear()
+	for child in content.get_children():
+		content.remove_child(child)
+		child.queue_free()
+	for j in tabs.get_child_count():
+		tabs.get_child(j).set_pressed_no_signal(i==j)
+	if dex:
+		_dex()
+	else:
+		match i:
+			0: _profile()
+			1: _growth()
+			2: _learn()
+			3: _compatibility(["tm","hm"])
+			4: _compatibility(["tutor"])
+			5: _egg()
+			6: _evolutions()
+	pane.set_deferred("scroll_vertical",previous)
+	_changed()
+
+func _profile() -> void:
+	var h := _line(content)
+	var stats := _panel(h)
+	var summary := _line(stats)
+	_label(summary,"Base stats",TEAL,18).size_flags_horizontal = SIZE_EXPAND_FILL
+	total = _label(summary,"",Color.WHITE,17)
+	_total()
+	for i in [0,1,2,4,5,3]:
+		var stat: String = Rules.STATS[i]
+		_field(stats,Rules.LABELS[i],_number(row.base[stat],1,255,func(v):
+			row.base[stat]=v
+			_total()
+		))
+		var gauge := ProgressBar.new()
+		gauge.max_value = 255
+		gauge.value = row.base[stat]
+		gauge.show_percentage = false
+		gauge.custom_minimum_size.y = 5
+		gauge.modulate = TEAL
+		stats.add_child(gauge)
+		controls[Rules.LABELS[i]].value_changed.connect(func(n): gauge.value=n)
+	var data := _panel(h)
+	_label(data,"Identity",TEAL,18)
+	if row.has("name"):
+		_text_input(data,"Name","name",12 if card else 48)
+	var primary := {}
+	var secondary := {"":"None"}
+	for type in Rules.TYPES:
+		primary[type] = type.capitalize()
+	secondary.merge(primary)
+	_field(data,"Primary type",_enum(primary,row.types[0],func(v): row.types[0]=v))
+	_field(data,"Second type",_enum(secondary,row.types[1] if row.types.size()>1 else "",func(v):
+		row.types.resize(1)
+		if v!="":
+			row.types.append(v)
+	))
+	_amount(data,"Catch rate","catch_rate",1,255)
+	_amount(data,"Base experience","yield",1,9999)
+	_label(data,"Abilities",TEAL,18)
+	for field in ["ability","ability2","hidden"]:
+		var title: String = {"ability":"Primary","ability2":"Secondary","hidden":"Hidden"}[field]
+		if card:
+			_field(data,title,_pick(title+" ability",card.tables.abilities,row[field],func(v): row[field]=v))
+		else:
+			_text_input(data,title,field,100)
+	if card:
+		_note(data,"For a single regular ability, choose the same one in both regular slots.")
+
+func _total() -> void:
+	total.text = "Total   %d" % int(row.base.values().reduce(func(a,b): return a+b,0))
+
+func _growth() -> void:
+	var h := _line(content)
+	var data := _panel(h)
+	_label(data,"Growth & breeding",TEAL,18)
+	_select(data,"Growth rate","growth",_indices(Rules.GROWTH))
+	_amount(data,"Base friendship","friendship",0,255)
+	_select(data,"Gender ratio","gender",Rules.GENDER)
+	_select(data,"Egg group 1","group1",_indices(Rules.GROUPS,1))
+	_select(data,"Egg group 2","group2",_indices(Rules.GROUPS,1))
+	_amount(data,"Hatch cycles","hatch",1,255)
+	_label(data,"Wild held items",TEAL,18)
+	var available := {"":"None"}
+	available.merge(items)
+	for i in 3:
+		_field(data,["Common","Rare","Special"][i],_pick("Wild held item",available,row.wild[i],func(v): row.wild[i]=v))
+	var evs := _panel(h)
+	_label(evs,"EV yield",TEAL,18)
+	_note(evs,"Effort values awarded for defeating this Pokémon. Each stat can award 0–3 points.")
+	for i in [0,1,2,4,5,3]:
+		var stat: String = Rules.STATS[i]
+		_field(evs,Rules.LABELS[i],_number(row.ev[stat],0,3,func(v): row.ev[stat]=v))
+	_note(evs,"Use the same egg group twice for a single group. Choose Undiscovered for Pokémon that cannot breed.")
+
+func _remove(values: Array, index: int) -> void:
+	values.remove_at(index)
+	_show_tab(section,true)
+
+func _shift(values: Array, index: int, amount: int) -> void:
+	var entry = values.pop_at(index)
+	values.insert(index+amount,entry)
+	_show_tab(section,true)
+
+func _order(parent: Control, values: Array, i: int) -> void:
+	_button(parent,"↑",_shift.bind(values,i,-1)).disabled = i==0
+	_button(parent,"↓",_shift.bind(values,i,1)).disabled = i==values.size()-1
+
+func _add_row(list: Array, item) -> void:
+	list.append(item)
+	_show_tab(section)
+	pane.set_deferred("scroll_vertical",99999)
+
+func _learn() -> void:
+	var v := _panel(content)
+	var bar := _line(v)
+	_label(bar,"Level-up moves  ·  %d / 64" % row.learn.size(),TEAL,18).size_flags_horizontal = SIZE_EXPAND_FILL
+	_button(bar,"Sort by level",_sort_levels)
+	_button(bar,"+ Add move",func(): _add_row(row.learn,[row.learn.back()[0],moves.keys()[0]])).disabled = row.learn.size()>=64
+	_note(v,"Start at level 1. Use the arrows to order moves learned at the same level.")
+	for i in row.learn.size():
+		var pair: Array = row.learn[i]
+		var h := _line(v)
+		_label(h,"Level",FAINT)
+		h.add_child(_number(pair[0],1,100,func(n): pair[0]=n))
+		h.add_child(_pick("Move",moves,pair[1],func(id): pair[1]=id))
+		_order(h,row.learn,i)
+		_button(h,"Remove",_remove.bind(row.learn,i)).disabled = row.learn.size()==1
+
+func _sort_levels() -> void:
+	var ordered := []
+	for level in range(1,101):
+		for pair in row.learn:
+			if pair[0]==level:
+				ordered.append(pair)
+	row.learn = ordered
+	_show_tab(section,true)
+
+func _compatibility(groups: Array) -> void:
+	var v := _panel(content)
+	var h := _line(v)
+	var filter := LineEdit.new()
+	filter.size_flags_horizontal = SIZE_EXPAND_FILL
+	filter.placeholder_text = "Filter by move or machine"
+	filter.clear_button_enabled = true
+	h.add_child(filter)
+	var only := CheckButton.new()
+	only.text = "Compatible only"
+	h.add_child(only)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation",10)
+	v.add_child(grid)
+	var refresh := func():
+		for cell in grid.get_children():
+			cell.visible = (not only.button_pressed or cell.button_pressed) and cell.text.containsn(filter.text.strip_edges())
+	filter.text_changed.connect(func(_v): refresh.call())
+	only.toggled.connect(func(_on): refresh.call())
+	for field in groups:
+		var ids: Array = CardData.MOVES[field] if card else moves.keys()
+		for i in ids.size():
+			var id = i if card else ids[i]
+			var label: String = moves[str(ids[i])]
+			var prefix := ""
+			if field!="tutor":
+				prefix = ("%s%02d   " % [field.to_upper(),i+1]) if card else field.to_upper()+"   "
+			var box := CheckBox.new()
+			box.size_flags_horizontal = SIZE_EXPAND_FILL
+			box.clip_text = true
+			box.text = prefix+label
+			box.tooltip_text = box.text
+			box.button_pressed = row[field].has(id)
+			grid.add_child(box)
+			box.toggled.connect(func(on):
+				var selected: Array = row[field]
+				if on:
+					selected.append(id)
+				else:
+					selected.erase(id)
+				selected.sort()
+				_changed()
+				refresh.call()
+			)
+			controls[box.text] = box
+
+func _egg() -> void:
+	var v := _panel(content)
+	if card and card.forms.has(key):
+		var base: String = card.forms[key]
+		_label(v,"Shared with "+targets[base],TEAL,18)
+		_note(v,"Select the base species to change these egg moves.")
+		for id in card.record(base,false,plan).egg:
+			_label(v,moves[id])
+		return
+	var bar := _line(v)
+	_label(bar,"Egg moves  ·  %d" % row.egg.size(),TEAL,18).size_flags_horizontal = SIZE_EXPAND_FILL
+	var available := moves.duplicate()
+	for id in row.egg:
+		available.erase(id)
+	if not available.is_empty() and row.egg.size()<64:
+		var add := _pick("Add egg move",available,null,func(id): _add_row(row.egg,id))
+		add.text = "+ Add egg move"
+		add.size_flags_horizontal = SIZE_SHRINK_END
+		add.custom_minimum_size.x = 170
+		bar.add_child(add)
+	_note(v,"Moves inherited through breeding. Set egg moves on the species that hatches.")
+	for i in row.egg.size():
+		var h := _line(v)
+		var options := available.duplicate()
+		options[row.egg[i]] = moves[row.egg[i]]
+		h.add_child(_pick("Egg move",options,row.egg[i],func(id):
+			row.egg[i]=id
+			_show_tab(section,true)
+		))
+		_order(h,row.egg,i)
+		_button(h,"Remove",_remove.bind(row.egg,i))
+
+func _methods(current := 0) -> Dictionary:
+	var methods := {}
+	for m in Rules.METHODS:
+		if card and m>34 and m not in Rules.CART_EXTRA:
+			continue
+		if not card and m in Rules.CART_ONLY and m!=current:
+			continue
+		methods[m] = "Trade substitute (item)" if card and m==47 else Rules.METHODS[m][0]
+	return methods
+
+func _initial(method: int):
+	match Rules.argument(method):
+		"item": return "cord" if method==47 and items.has("cord") else items.keys()[0]
+		"move": return moves.keys()[0]
+		"species": return targets.keys()[0]
+		"type": return 0
+		"level": return 16
+		"beauty": return 170
+		"map": return locations.keys()[0]
+		"weather","wins","reputation": return 1
+		"uses": return [moves.keys()[0],5]
+		"stat": return [1,50]
+		"objective","flag":
+			var ids := Rules.events(map_data,method==46).keys()
+			return "" if ids.is_empty() else ids[0]
+		"custom": return [0,"",0,[[4,16],[50,0]]]
+	return 0
+
+func _change_method(path: Array, method: int) -> void:
+	var different := Rules.argument(method)!=Rules.argument(int(path[0]))
+	path[0] = method
+	if different or method==47:
+		path[1] = _initial(method)
+	_show_tab(section,true)
+
+func _requirement(v: Control, path: Array) -> void:
+	var method := int(path[0])
+	var kind := Rules.argument(method)
+	var set_arg := func(value): path[1]=value
+	match kind:
+		"item","move","species","map":
+			var values: Dictionary = {"move":moves,"item":items,"species":targets,"map":locations}[kind]
+			_field(v,"Required "+kind,_pick("Required "+kind,values,path[1],set_arg))
+		"level","beauty","wins","reputation":
+			var limit: int = {"level":100,"beauty":255,"wins":65535,"reputation":512}[kind]
+			_field(v,kind.capitalize(),_number(path[1],1,limit,set_arg))
+		"type":
+			var types := {}
+			for j in Rules.TYPES.size():
+				types[j] = Rules.TYPES[j].capitalize()
+			_field(v,"Party type" if method==39 else "Move type",_enum(types,path[1],set_arg))
+		"weather":
+			_field(v,"Weather",_enum(_indices(Rules.WEATHER),path[1],set_arg))
+			_note(v,"Set each map’s weather in Maps & events. This is a map setting, without visual effects.")
+		"stat":
+			_field(v,"Stat",_enum(_indices(Rules.FIELD_NAMES),path[1][0],func(n): path[1][0]=n))
+			_field(v,"At least",_number(path[1][1],1,999,func(n): path[1][1]=n))
+		"uses":
+			_field(v,"Move",_pick("Move",moves,path[1][0],func(n): path[1][0]=n))
+			_field(v,"Times used",_number(path[1][1],1,65535,func(n): path[1][1]=n))
+		"objective","flag":
+			var choices_for_event := Rules.events(map_data,method==46)
+			if choices_for_event.is_empty():
+				_note(v,"Add a talk event in Maps & events first." if method==46 else "Add a trainer or pickup in Maps & events first.",WARN)
+			else:
+				_field(v,"Event",_pick("Event",choices_for_event,path[1],set_arg))
+		"custom":
+			_custom(v,path[1])
+	match method:
+		44: _note(v,"Earn one point for each different trainer defeated.")
+		45: _note(v,"The objective completes when you beat the selected trainer or collect the selected pickup.")
+		46: _note(v,"Speaking to the selected character or reading the sign sets this flag.")
+		47: _note(v,"Choose an existing usable evolution item as the trade substitute. This does not add an item to Omega Ruby." if card else "Use the chosen item from the Bag on your lead partner. It is consumed on success.")
+	if not card and method in Rules.CART_ONLY:
+		_note(v,"This older method needs the cartridge game. Choose a standalone method before building.",WARN)
+
+func _custom(v: Control, rule: Array) -> void:
+	var triggers := {0:"Level up",2:"Use an item"} if card else _indices(Rules.TRIGGERS)
+	_field(v,"Check when",_enum(triggers,rule[0],func(trigger):
+		rule[0] = trigger
+		rule[1] = items.keys()[0] if trigger==2 else ""
+		if card:
+			rule[3] = [[51,0]] if trigger==2 else [[4,16]]
+		_show_tab(section,true)
+	))
+	if rule[0]==2:
+		_field(v,"Use this item",_pick("Item",items,rule[1],func(i): rule[1]=i))
+	_field(v,"Require",_enum({0:"All conditions",1:"Any condition"},rule[2],func(n): rule[2]=n))
+	var opts := {}
+	if card:
+		for k in ([51,52] if rule[0]==2 else Rules.CART_CLAUSES):
+			opts[k] = Rules.CLAUSES.get(k,Rules.METHODS.get(k,[""])[0])
+		_note(v,"Each alternative takes a cartridge slot. All supports level + time, level + gender, friendship + time or held item + time.")
+	else:
+		opts = Rules.CLAUSES.duplicate()
+	var list: Array = rule[3]
+	for i in list.size():
+		var clause: Array = list[i]
+		var h := _line(v)
+		_label(h,"Condition %d" % (i+1),TEAL)
+		var selector := _enum(opts,clause[0],func(kind):
+			clause[0] = kind
+			clause[1] = _initial(kind)
+			_show_tab(section,true)
+		)
+		h.add_child(selector)
+		controls["Condition "+str(i+1)] = selector
+		_button(h,"Remove",_remove.bind(list,i)).disabled = list.size()==1
+		_requirement(v,clause)
+	var next := 0
+	for k in opts:
+		if not list.any(func(c): return int(c[0])==k):
+			next = k
+			break
+	var extra := _button(v,"+ Add condition",func(): _add_row(list,[next,_initial(next)]))
+	extra.disabled = list.size()>=8 or not next
+
+func _add_evolution() -> void:
+	for id in targets:
+		if id!=key:
+			_add_row(row.evolutions,[4,16,id])
+			return
+
+func _evolutions() -> void:
+	var top := _line(content)
+	_label(top,"Evolution paths  ·  %d / 8" % row.evolutions.size(),TEAL,18).size_flags_horizontal = SIZE_EXPAND_FILL
+	_button(top,"+ Add evolution",_add_evolution).disabled = row.evolutions.size()>=8 or targets.size()<2
+	var parents := []
+	if card:
+		for id in species:
+			var edits: Dictionary = plan.get("pokemon",{}).get(id,{})
+			if edits.has("evolutions"):
+				for path in edits.evolutions:
+					if path[2]==key and not parents.has(species[id]):
+						parents.append(species[id])
+			else:
+				var raw: PackedByteArray = card.tables.evolutions[id]
+				for p in range(0,48,6):
+					if raw.decode_u16(p+4)==int(key) and not parents.has(species[id]):
+						parents.append(species[id])
+	else:
+		var existing: Dictionary = JSON.parse_string(source)
+		for id in existing:
+			if existing[id].get("evolution",{}).get("id")==key:
+				parents.append(species[id])
+			for path in existing[id].get("evolutions",[]):
+				if path[2]==key and not parents.has(species[id]):
+					parents.append(species[id])
+	if not parents.is_empty() and not adding:
+		_note(content,"Evolves from   •   "+", ".join(parents),TEAL)
+	_note(content,"Each row is a possible evolution. Choose the target and method, then set its requirement. The order matters when several conditions match.")
+	if not row.evolutions.size():
+		_note(_panel(content),"No evolution paths yet. Add a path to select a target." if targets.size()>1 else "Create another species before adding a path.")
+	for i in row.evolutions.size():
+		var path: Array = row.evolutions[i]
+		var v := _panel(content)
+		var h := _line(v)
+		_label(h,str(i+1),TEAL)
+		h.add_child(_pick("Evolves into",targets,path[2],func(id): path[2]=id))
+		var method := _enum(_methods(int(path[0])),path[0],func(id): _change_method(path,id))
+		controls["Method "+str(i+1)] = method
+		method.custom_minimum_size.x = 233
+		h.add_child(method)
+		_order(h,row.evolutions,i)
+		_button(h,"Remove",_remove.bind(row.evolutions,i))
+		_requirement(v,path)
+		if int(path[0]) in [1,2,3,16,19,20,21,22,25,26,27,29,35,36,37,38,39,43]:
+			_note(v,"This evolution takes place on level-up when the condition is met.")
+		if int(path[0]) in [40,41,42,44]:
+			_note(v,"Checked after a victory. Only the winning lead evolves.")
+		if int(path[0]) in [7,12,13,14,28,30,34]:
+			_note(v,"This method uses special game rules. Test it in the target game.",WARN)
+
+func _dex() -> void:
+	var h := _line(content)
+	var left := _panel(h)
+	_label(left,"Pokédex details",TEAL,18)
+	if not card:
+		_amount(left,"Regional no.","number",0,9999)
+	_text_input(left,"Classification","category",32)
+	_select(left,"Color","color",_indices(Rules.COLORS))
+	_amount(left,"Height (cm)","height",1,65535)
+	var weight := SpinBox.new()
+	weight.step = 0.1
+	weight.min_value = 0.1
+	weight.max_value = 6553.5
+	weight.value = float(row.weight)/10.0
+	weight.update_on_text_changed = true
+	weight.value_changed.connect(func(n):
+		row.weight = roundi(n*10.0)
+		_changed()
+	)
+	_field(left,"Weight (kg)",weight)
+	var metrics := _note(left,"")
+	var measure := func(_n):
+		var inches := roundi(float(row.height)/2.54)
+		metrics.text = "%d ft %d in    •    %.1f lb" % [floori(inches/12.0),inches%12,float(row.weight)*0.220462262]
+	measure.call(0)
+	controls["Height (cm)"].value_changed.connect(measure)
+	weight.value_changed.connect(measure)
+	if card:
+		_note(left,"Weight can affect battles. The two text fields update the English Pokédex. Check line breaks on the 3DS screen.")
+	else:
+		_note(left,"Use 0 for a Pokémon outside the regional list.")
+	var text := _panel(h)
+	for field in ["entry","alternate"]:
+		var label := "Entry" if field=="entry" else "Alternate entry"
+		_label(text,label,TEAL,18)
+		var edit := TextEdit.new()
+		edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+		edit.custom_minimum_size.y = 132
+		edit.text = row[field]
+		text.add_child(edit)
+		edit.text_changed.connect(func():
+			row[field] = edit.text
+			_changed()
+		)
+		controls[label] = edit

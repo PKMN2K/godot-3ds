@@ -59,6 +59,9 @@ var file_hash := ""
 var event_mode := false
 var dirty_mark := Label.new()
 var world_button: Button
+const Evo = preload("res://mte/pokemon_rules.gd")
+var climate: OptionButton
+var landmark: OptionButton
 
 
 func _load_art() -> void:
@@ -227,6 +230,17 @@ func _header(shell: Node) -> void:
 	picker.item_selected.connect(func(i): _show_map(picker.get_item_metadata(i)))
 	_button(bar, "+ New", _new_map, "Create a blank map, crossroads or riverside")
 	_button(bar, "Reload", _reload_request, "Reload maps from disk")
+	if not Context.root.is_empty() and Context.read_table("adventure").has("standalone"):
+		climate = OptionButton.new()
+		landmark = OptionButton.new()
+		for pair in [[climate,"weather",Evo.WEATHER],[landmark,"landmark",Evo.LANDMARKS]]:
+			var field: String = pair[1]
+			var box: OptionButton = pair[0]
+			_option(bar,box,112 if field=="weather" else 146)
+			box.tooltip_text = "Evolution "+field+" for this map"
+			for entry in pair[2]:
+				box.add_item(entry)
+			box.item_selected.connect(func(i): _climate(field,i))
 	_gap(bar)
 	dirty_mark.clip_text = true
 	dirty_mark.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -386,10 +400,21 @@ func _tool(key: String) -> void:
 		title.text = "%d × %d    ·    %s" % [size.x, size.y, label]
 
 
+func _climate(field: String, value: int) -> void:
+	board.end_stroke()
+	if doc.maps.has(board.id):
+		doc.begin(board.id)
+		doc.maps[board.id][field] = value
+		if doc.finish(): _edited()
+
+
 func _show_map(key: String) -> void:
 	if not doc.maps.has(key):
 		return
 	board.display(key, key != board.id)
+	if climate:
+		climate.select(int(doc.maps[key].get("weather",0)))
+		landmark.select(int(doc.maps[key].get("landmark",0)))
 	picker.clear()
 	for id in doc.maps:
 		picker.add_item(doc.maps[id].name)

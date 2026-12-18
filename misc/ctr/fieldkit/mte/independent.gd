@@ -1,6 +1,7 @@
 extends RefCounted
 ## Identity and project data for native games with no cartridge dependency.
 const Context = preload("context.gd")
+const Rules = preload("pokemon_rules.gd")
 const Sequence = preload("res://opening/sequence.gd")
 const TARGET := "standalone-3ds"
 const TERRAIN := "gpscwbtrfxh"
@@ -43,7 +44,8 @@ static func template(title: String) -> Dictionary:
 			"splash":{"name":"Ripple","type":"water","category":"special","power":55,"accuracy":95,"pp":20}},
 		"species":{"dew":first,"moss":second},
 		"items":{"tonic":{"name":"Tonic","effect":"heal","description":"Restores 20 HP.","price":80},
-			"prism":{"name":"Prism","effect":"catch","description":"Catch a wild creature.","price":100}},
+			"prism":{"name":"Prism","effect":"catch","description":"Catch a wild creature.","price":100},
+			"cord":{"name":"Linking Cord","effect":"hold","description":"Use on a compatible partner to evolve it.","price":300}},
 		"trainers":{"scout":{"name":"Scout","reward":100,"before":"Ready to practice?","after":"Good match!",
 			"party":[{"id":"moss","level":3}]}}
 	}
@@ -85,6 +87,29 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 	for key in cfg.inventory:
 		if not items.has(key) or not is_integer(cfg.inventory[key], 9999):
 			return "Check the starting count for " + key
+	var dex = data.get("pokedex",{})
+	if not dex is Dictionary:
+		return "Check the Pokédex entries."
+	var assigned := {}
+	for id in dex:
+		if not species.has(id):
+			return "Missing species for Pokédex entry "+str(id)
+		var problem := Rules.check_dex(dex[id],false)
+		if problem:
+			return problem
+		var number := int(dex[id].get("number",0))
+		if number>0:
+			if assigned.has(number):
+				return "Regional number %d is already assigned to another Pokémon." % number
+			assigned[number] = id
+	var moves := Context.read_table("moves")
+	for id in species:
+		var problem := Rules.check_species(id,species[id],false,species,moves,items,maps)
+		if problem:
+			return species[id].name+" • "+problem
+	for map in maps.values():
+		if not Rules.whole(map.get("weather",0),0,Rules.WEATHER.size()-1) or not Rules.whole(map.get("landmark",0),0,3):
+			return "Check the map weather and evolution landmark."
 	var choices := slots(species)
 	var dir := DirAccess.open(Context.root)
 	if not dir or dir.is_link("models") or dir.is_link("opening") or dir.is_link("data"):

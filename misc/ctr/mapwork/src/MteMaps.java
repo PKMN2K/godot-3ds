@@ -144,10 +144,10 @@ public final class MteMaps {
 		return sync(ws) + " " + report;
 	}
 	private String op(String[] a) throws Exception {
-		if ("build".equals(a[0])) {
+		if ("build".equals(a[0]) || "build-with-pokemon".equals(a[0])) {
 			check(!Files.exists(pending), "Finish syncing your map workspace first.");
 			try (MapCard card = new MapCard(source, true)) {
-				card.apply(readChanges(card));
+				card.apply(readChanges(card), "build-with-pokemon".equals(a[0]) ? Path.of(a[5]) : null);
 			}
 			return "Repacked native maps and verified the changed archives.";
 		}
@@ -245,7 +245,17 @@ public final class MteMaps {
 		int rc = 0;
 		try {
 			String result;
-			if ("unpack".equals(args[0])) {
+			if ("pokemon-read".equals(args[0])) {
+				try (MapCard card = new MapCard(Path.of(args[2]), false)) {
+					PokemonTables.export(card, Path.of(args[3]));
+				}
+				result = "Pokémon records ready.";
+			} else if ("pokemon-build".equals(args[0])) {
+				try (MapCard card = new MapCard(Path.of(args[2]), true)) {
+					card.apply(null, Path.of(args[3]));
+				}
+				result = "Pokémon archives verified.";
+			} else if ("unpack".equals(args[0])) {
 				unpack(Path.of(args[2]), Path.of(args[3]));
 				result = "Image extracted.";
 			} else {

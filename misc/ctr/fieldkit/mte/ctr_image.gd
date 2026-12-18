@@ -1,5 +1,7 @@
 extends RefCounted
 ## Source-backed game card target. No key handling or signing.
+const Pokemon = preload("pokemon_card.gd")
+const Rules = preload("pokemon_rules.gd")
 const Maps = preload("map_tools.gd")
 ## All offsets are derived again from the local source, never from a project.
 const TARGET := "ctr-source"
@@ -29,7 +31,7 @@ var _records := PackedByteArray()
 var _prefix := PackedByteArray()
 
 static func validate(plan: Dictionary) -> String:
-	if plan.size() != 5 or plan.get("version") != 1 or plan.get("product") != PRODUCT:
+	if plan.size() != 5 + int(plan.has("pokemon")) + int(plan.has("pokedex")) or plan.get("version") != 1 or plan.get("product") != PRODUCT:
 		return "Expected a version 1 CTR-P-ECRA build plan."
 	var sha = plan.get("source_sha256")
 	if not sha is String or sha.length() != 64 or not sha.is_valid_hex_number(false) or sha.begins_with("-") or sha.begins_with("+") or sha != sha.to_lower():
@@ -52,7 +54,7 @@ static func validate(plan: Dictionary) -> String:
 		for value in values:
 			if not (value is int or value is float) or value < 1 or value > 255 or int(value) != value:
 				return "Each stat and catch rate must be a whole number from 1 to 255."
-	return ""
+	return Rules.check_plan(plan)
 
 func _fail(message: String) -> bool:
 	error = message
@@ -300,6 +302,7 @@ func _assemble(source: FileAccess, output: FileAccess, plan: Dictionary, callbac
 	_title(plan.english_title)
 	output.store_buffer(_prefix)
 	var patches := _patches(plan.species)
+	Pokemon.patch_personal(plan,_records,_person,CHUNK,patches)
 	var leaves := PackedByteArray()
 	var base_leaves := PackedByteArray()
 	source.seek(_data)
@@ -388,9 +391,10 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 	var ok := _assemble(source, output, plan, callback)
 	output.close()
 	source.close()
-	if ok and has_maps:
-		_progress(callback, 86, "Rebuilding native maps, events and integrity tables")
-		var report := Maps.run("build", [project_root, ProjectSettings.globalize_path(tmp), plan.source_sha256])
+	var edits := Pokemon.build_rows(plan)
+	if ok and (has_maps or not edits.is_empty()):
+		_progress(callback, 86, "Repacking Pokémon, maps and events")
+		var report := Pokemon.repack(ProjectSettings.globalize_path(tmp),plan,project_root,has_maps,edits)
 		if not report.ok:
 			ok = _fail(report.message)
 		else:
@@ -403,7 +407,7 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 	if ok:
 		_progress(callback, 88, "Checking the finished image")
 		digest = FileAccess.get_sha256(tmp)
-		if digest.is_empty() or (not has_maps and plan.species.is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
+		if digest.is_empty() or (not has_maps and plan.species.is_empty() and plan.get("pokemon",{}).is_empty() and plan.get("pokedex",{}).is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
 			ok = _fail("Output checksum failed. No build was kept.")
 	if ok and (FileAccess.file_exists(destination) or DirAccess.rename_absolute(tmp, destination) != OK):
 		ok = _fail("The destination already exists or could not be finalized.")

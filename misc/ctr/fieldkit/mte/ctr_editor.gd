@@ -8,7 +8,12 @@ const Store = preload("project_store.gd")
 const Maps = preload("map_tools.gd")
 const MapPanel = preload("map_panel.gd")
 const Card = preload("ctr_image.gd")
-const LABELS := ["HP", "Attack", "Defense", "Speed", "Sp. Atk", "Sp. Def", "Catch rate"]
+const PokemonEditor = preload("pokemon_editor.gd")
+const CardData = preload("pokemon_card.gd")
+var catalog: CardData
+var editor: PokemonEditor
+var show_dex := false
+var last_mon := "1"
 var store := Store.new()
 var plan := {}
 var original := {}
@@ -20,13 +25,12 @@ var task := ""
 var pending := ""
 var destination := ""
 var dialog := FileDialog.new()
+var intro := VBoxContainer.new()
 var source_row := HBoxContainer.new()
 var info := Label.new()
 var options := VBoxContainer.new()
 var maps := MapPanel.new()
 var english := LineEdit.new()
-var species := SpinBox.new()
-var inputs: Array[SpinBox] = []
 var edits := Label.new()
 var progress := ProgressBar.new()
 var status := Label.new()
@@ -48,8 +52,9 @@ func _button(parent: Node, value: String, handler: Callable) -> Button:
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 12)
-	_text(self, "Nintendo 3DS  •  Dual screen", 22)
-	_text(self, "Omega Ruby  •  CTR-P-ECRA  •  Rev 2     |     Adding zones expands the game executable in the build. The original image stays unchanged.")
+	add_child(intro)
+	_text(intro, "Nintendo 3DS  •  Dual screen", 22)
+	_text(intro, "Omega Ruby  •  CTR-P-ECRA  •  Rev 2     |     Adding zones expands the game executable in the build. The original image stays unchanged.")
 	add_child(source_row)
 	_button(source_row, "Select original .3ds", _select.bind(false))
 	source_row.add_child(info)
@@ -66,30 +71,14 @@ func _ready() -> void:
 	english.max_length = 63
 	english.text_changed.connect(func(value): plan.english_title = value.strip_edges(); _summary())
 	options.add_child(HSeparator.new())
-	var selector := HBoxContainer.new()
-	options.add_child(selector)
-	_text(selector, "National number    ")
-	species.min_value = 1
-	species.max_value = 721
-	species.custom_minimum_size.x = 110
-	selector.add_child(species)
-	species.value_changed.connect(func(_number): _load_row())
-	_button(selector, "Reset species", _reset_row)
-	selector.add_child(edits)
-	var grid := GridContainer.new()
-	grid.columns = LABELS.size()
-	grid.add_theme_constant_override("h_separation", 10)
-	options.add_child(grid)
-	for label in LABELS:
-		_text(grid, label)
-	for column in LABELS.size():
-		var box := SpinBox.new()
-		box.min_value = 1
-		box.max_value = 255
-		box.size_flags_horizontal = SIZE_EXPAND_FILL
-		box.value_changed.connect(func(_number): _edit_row())
-		grid.add_child(box)
-		inputs.append(box)
+	var data := HBoxContainer.new()
+	options.add_child(data)
+	_button(data,"Pokémon",open_entries.bind(false))
+	_button(data,"Pokédex",open_entries.bind(true))
+	data.add_child(edits)
+	_text(options,"Pokémon    •    Edit stats, abilities, growth, moves and evolutions.")
+	_text(options,"Pokédex     •    Edit English entries, classification, measurements and color.")
+	options.add_child(HSeparator.new())
 	var actions := HBoxContainer.new()
 	options.add_child(actions)
 	_button(actions, "Save settings", _save)
@@ -119,38 +108,67 @@ func busy() -> bool:
 	return thread.is_started()
 
 func dirty() -> bool:
-	return plan != original
+	return plan != original or (is_instance_valid(editor) and editor.dirty())
 
-func _load_row() -> void:
-	var id := int(species.value)
-	var row: Array = plan.species.get(str(id), card.stats(id))
-	for i in inputs.size():
-		inputs[i].set_value_no_signal(row[i])
-	_summary()
-
-func _edit_row() -> void:
-	var id := int(species.value)
-	var row := inputs.map(func(box): return int(box.value))
-	if row == card.stats(id):
-		plan.species.erase(str(id))
+func open_entries(dex: bool) -> void:
+	if busy() or is_instance_valid(editor) or (dirty() and not _save()):
+		return
+	show_dex = dex
+	if catalog == null:
+		catalog = CardData.new()
+		_start("records",catalog.read.bind(source_path,card._records))
+		status.text = "Loading Pokémon, moves and Pokédex entries…"
+		progress.hide()
 	else:
-		plan.species[str(id)] = row
-	_summary()
+		_show_entries()
 
-func _reset_row() -> void:
-	plan.species.erase(str(int(species.value)))
-	_load_row()
+func _show_entries() -> void:
+	intro.hide()
+	status.hide()
+	options.hide()
+	source_row.hide()
+	status.text = ""
+	editor = PokemonEditor.new()
+	editor.card = catalog
+	editor.plan = plan.duplicate(true)
+	editor.dex = show_dex
+	editor.size_flags_vertical = SIZE_EXPAND_FILL
+	editor.saved.connect(func(updated):
+		plan = updated.duplicate(true)
+		original = plan.duplicate(true)
+		_summary()
+	)
+	editor.closed.connect(_leave_entries)
+	add_child(editor)
+	editor._load(catalog.forms.get(last_mon,last_mon) if show_dex else last_mon)
+	editor._refresh_menu()
+
+func _leave_entries() -> void:
+	if editor.dirty():
+		return
+	last_mon = editor.key
+	editor.hide()
+	editor.queue_free()
+	editor = null
+	intro.show()
+	status.show()
+	options.show()
+	source_row.show()
+	_summary()
 
 func _summary() -> void:
-	edits.text = "   %d edited   %s" % [plan.species.size(), "•   Unsaved changes" if dirty() else ""]
+	edits.text = "    %d Pokémon  •  %d Pokédex entries edited" % [plan.species.size()+plan.get("pokemon",{}).size(),plan.get("pokedex",{}).size()]
 	status.text = ""
 
 func _revert() -> void:
 	plan = original.duplicate(true)
 	english.text = plan.english_title
-	_load_row()
+	_summary()
 
 func _save() -> bool:
+	if Context.read_table("cartridge")!=original:
+		status.text = "The project changed externally. Reopen the project before saving."
+		return false
 	if not store.save_card(plan):
 		status.text = store.error
 		return false
@@ -193,6 +211,8 @@ func unpack(archive: String, output: String, create_at: String) -> void:
 func attach(path: String, create_at := "") -> void:
 	pending = path
 	destination = create_at
+	catalog = null
+	last_mon = "1"
 	card = Card.new()
 	_start("create" if not create_at.is_empty() else "link", card.inspect.bind(path, _post))
 
@@ -233,7 +253,7 @@ func _progress(value: int, message: String) -> void:
 
 func _finish_error(message: String) -> void:
 	source_row.show()
-	options.visible = task in ["maps", "build"]
+	options.visible = task in ["maps", "build", "records"]
 	progress.hide()
 	status.text = message
 	if task in ["create", "unpack"]:
@@ -246,6 +266,13 @@ func _process(_delta: float) -> void:
 	var result = thread.wait_to_finish()
 	progress.hide()
 	source_row.show()
+	if task == "records":
+		if result==null or result!="":
+			catalog = null
+			_finish_error(str(result) if result else "Could not open the Pokémon data.")
+		else:
+			_show_entries()
+		return
 	if task == "unpack":
 		if result and result.ok:
 			attach(pending, destination)
@@ -286,7 +313,7 @@ func _process(_delta: float) -> void:
 	english.placeholder_text = card.english_name + "  (original)"
 	options.show()
 	_revert()
-	status.text = "Open Maps & events for terrain, NPCs and warps. Allow 2 GiB for each build."
+	status.text = "Choose Pokémon, Pokédex or Maps & events to start editing. Allow 2 GiB for each build."
 
 func _exit_tree() -> void:
 	if thread.is_started():

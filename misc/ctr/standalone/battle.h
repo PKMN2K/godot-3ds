@@ -62,6 +62,7 @@ static bool has_type(const Partner *p, int type) {
 	const int *ids = species[p->id].types_id;
 	return type >= 0 && (ids[0] == type || ids[1] == type);
 }
+#include "evolution.h"
 static int effectiveness(int type, const Partner *p) {
 	if (type < 0) {
 		return 4;
@@ -153,6 +154,9 @@ static void execute_move(int side) {
 	const Move *m = selected(side);
 	if (action[side] >= 0) {
 		p->pp[action[side]]--;
+		if (!side) {
+			used_move((int)(m - moves));
+		}
 	}
 	strikeFrame = frame;
 	activeSide = side;
@@ -231,11 +235,17 @@ static void finish_round(void) {
 	if (enemy.hp) {
 		return;
 	}
+	History *h = journey.partners;
+	h->defeated[enemy.id / 32] |= 1u << (enemy.id % 32);
 	int previous = lead.level;
 	int gain = lead.level == 100 ? 0 : max2(1, species[enemy.id].reward * enemy.level * (trainer_id >= 0 ? 3 : 2) / 14);
 	lead.xp += gain;
 	while (lead.level < 100 && lead.xp >= growth(lead.level)) {
 		level_up(&lead);
+	}
+	if (lead.level > previous) {
+		h->pending = 1;
+		h->friendship = min2(255, h->friendship + 5 * (lead.level - previous));
 	}
 	char line[512];
 	int len = snprintf(line, sizeof line, "%.24s earned %d XP.", species[lead.id].name, gain);
@@ -258,6 +268,13 @@ static void finish_round(void) {
 		page = 0;
 	} else {
 		say("Victory", line, FIELD);
+	}
+	if (h->wins < 65535) {
+		h->wins++;
+	}
+	evolution_pending = (1u << EVO_WIN) | (h->pending ? 1u << EVO_LEVEL : 0u) | (trainer_id >= 0 ? 1u << EVO_EVENT : 0u);
+	for (int i = 0; i < team_size(); i++) {
+		journey.partners[i].pending = 0;
 	}
 }
 static void begin_round(int slot, bool usedItem) {
@@ -320,6 +337,7 @@ static void catch_wild(int item) {
 			return;
 		}
 	}
+	init_history(roster.count, enemy.id, rng);
 	roster.team[roster.count++] = enemy;
 	game.seen[enemy.id] = max2(game.seen[enemy.id], enemy.level);
 	say(species[enemy.id].name, roster.count <= 6 ? "Joined your party." : "Your party is full. Sent to storage.", FIELD);

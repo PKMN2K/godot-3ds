@@ -4,6 +4,7 @@ const Context = preload("context.gd")
 const Store = preload("project_store.gd")
 const Painter = preload("res://addons/map_painter/painter.gd")
 const OpeningEditor = preload("opening_editor.gd")
+const PokemonEditor = preload("pokemon_editor.gd")
 const Database = preload("database.gd")
 const IndependentEditor = preload("independent_editor.gd")
 const CardEditor = preload("ctr_editor.gd")
@@ -22,6 +23,9 @@ var action := ""
 var restore_path := ""
 var card_path := ""
 var zip_path := ""
+var pokemon: Button
+var pokedex: Button
+var database: Button
 var standalone: Button
 var openings: Array[Button] = []
 var import_model: Button
@@ -60,7 +64,10 @@ func _ready() -> void:
 	header.add_child(nav)
 	standalone = _button(nav, "Game, assets & CIA", func(): _show_page("standalone"))
 	workspace_buttons.append(_button(nav, "Maps & events", func(): _show_page("maps")))
-	workspace_buttons.append(_button(nav, "Database", func(): _show_page("database")))
+	pokemon = _button(nav, "Pokémon", func(): _show_page("pokemon"))
+	pokedex = _button(nav, "Pokédex", func(): _show_page("pokedex"))
+	database = _button(nav, "Database", func(): _show_page("database"))
+	workspace_buttons.append_array([pokemon,pokedex,database])
 	openings.append(_button(nav, "Opening & title", func(): _opening(0)))
 	openings.append(_button(nav, "Professor intro", func(): _opening(2)))
 	workspace_buttons.append_array(openings)
@@ -144,7 +151,7 @@ func _can_leave() -> bool:
 		status.text = "Save or reload game settings first."
 		return false
 	if active_page == "card" and (workspace.busy() or workspace.dirty()):
-		status.text = "Wait for the 3DS operation to finish." if workspace.busy() else "Save or revert 3DS settings first."
+		status.text = "Wait for the 3DS operation to finish." if workspace.busy() else "Save or revert your open record or 3DS settings first."
 		return false
 	if active_page == "opening" and workspace.dirty():
 		status.text = "Save or revert your opening changes first."
@@ -152,7 +159,7 @@ func _can_leave() -> bool:
 	if active_page == "maps" and workspace.doc.dirty():
 		status.text = "Save or reload maps first."
 		return false
-	if active_page == "database" and workspace.dirty():
+	if active_page in ["database","pokemon","pokedex"] and workspace.dirty():
 		status.text = "Save or revert the current record first."
 		return false
 	return true
@@ -160,6 +167,9 @@ func _can_leave() -> bool:
 func _refresh() -> void:
 	nav.visible = not Context.root.is_empty() and not store.is_card()
 	standalone.visible = nav.visible and store.is_independent()
+	pokemon.visible = standalone.visible
+	pokedex.visible = standalone.visible
+	database.text = "Moves, trainers & items" if standalone.visible else "Database"
 	import_model.visible = nav.visible and not standalone.visible
 	for button in openings:
 		button.visible = import_model.visible
@@ -276,7 +286,7 @@ func _validate() -> void:
 func _show_page(page: String, force := false) -> void:
 	if not force and (page == active_page or not _can_leave()):
 		return
-	if page not in ["standalone", "card", "opening", "maps", "database"]:
+	if page not in ["standalone", "card", "opening", "maps", "database", "pokemon", "pokedex"]:
 		return
 	_clear()
 	active_page = page
@@ -292,6 +302,9 @@ func _show_page(page: String, force := false) -> void:
 			workspace = OpeningEditor.new()
 		"maps":
 			workspace = Painter.new()
+		"pokemon","pokedex":
+			workspace = PokemonEditor.new()
+			workspace.dex = page=="pokedex"
 		"database":
 			workspace = Database.new()
 	workspace.size_flags_vertical = SIZE_EXPAND_FILL

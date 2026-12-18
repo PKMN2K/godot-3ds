@@ -30,6 +30,7 @@
 
 // Native standalone games use the existing dual_runtime initialization and both LCDs.
 #include "runtime.h"
+#include <3ds/os.h>
 #include <3ds/services/fs.h>
 #include <3ds/services/hid.h>
 #include <math.h>
@@ -45,7 +46,7 @@
 #define MAX_SPECIES 512
 #define MAX_MOVES 1024
 #define MAX_EVENTS 256
-#define WORLD_MAGIC 0x3345544d
+#define WORLD_MAGIC 0x3445544d
 #define MAGIC 0x3245544d
 typedef uint16_t Pixel;
 typedef const char *Text;
@@ -212,6 +213,7 @@ static int in_map(int id, int x, int y) {
 static const Cell *cell(const Map *m, int x, int y) {
 	return m->cells + y * m->w + x;
 }
+#include "evolution_data.h"
 static int load_world(void) {
 	if (!open_world() || word() != WORLD_MAGIC) {
 		return 0;
@@ -373,7 +375,7 @@ static int load_world(void) {
 			}
 		}
 	}
-	if (failures || cursor != end_data) {
+	if (failures || !read_evolutions() || cursor != end_data) {
 		return 0;
 	}
 	for (int i = 0; i < num_maps; i++) {
@@ -706,6 +708,11 @@ enum { COMMAND,
 	REPLACE };
 static int menu, option, escapes, stages[2][6], enemyFirst;
 static void challenge(int idx, int level) {
+	if (trainer_id < 0 || !party_index) {
+		for (int i = 0; i < team_size(); i++) {
+			journey.partners[i].pending = 0;
+		}
+	}
 	strikeFrame = -100;
 	enemy = new_member(idx, level);
 	mode = BATTLE;
@@ -731,6 +738,7 @@ static void start_trainer(int idx) {
 	next_trainer();
 	say(trainers[idx].name, trainers[idx].before, BATTLE);
 }
+static unsigned evolution_pending;
 static void interact(void) {
 	const Map *m = maps + game.map;
 	int best = -1, distance = 999;
@@ -761,6 +769,8 @@ static void interact(void) {
 	char line[124];
 	switch (v->kind) {
 		case TALK:
+			journey.story[game.map][best / 32] |= 1u << (best % 32);
+			evolution_pending = 1u << EVO_EVENT;
 			say(v->name, v->text, FIELD);
 			break;
 		case TRAINER:
@@ -771,6 +781,7 @@ static void interact(void) {
 			say(v->name, v->text, FIELD);
 			break;
 		case PICKUP:
+			evolution_pending = 1u << EVO_EVENT;
 			game.pickups[game.map][best / 32] |= 1u << (best % 32);
 			game.stock[v->ref] = min2(9999, game.stock[v->ref] + v->dx);
 			snprintf(line, sizeof line, "Received %d x %s.", v->dx, items[v->ref].name);
@@ -847,6 +858,25 @@ static void choose_item(uint32_t pressed) {
 	if (pressed & KEY_DOWN) {
 		choice = (choice + 1) % n;
 	}
+	if (mode == BAG && (pressed & KEY_X)) {
+		History *h = journey.partners;
+		int old = (int)h->held - 1;
+		if (old >= 0 && game.stock[old] >= 9999) {
+			say("Bag", "Make room in the bag first.", BAG);
+		} else if (old == choice) {
+			game.stock[old]++;
+			h->held = 0;
+			say("Held item", "Item returned to your bag.", BAG);
+		} else if (game.stock[choice]) {
+			if (old >= 0) {
+				game.stock[old]++;
+			}
+			game.stock[choice]--;
+			h->held = choice + 1;
+			say("Now holding", items[choice].name, BAG);
+		}
+		return;
+	}
 	if (!(pressed & KEY_A)) {
 		return;
 	}
@@ -865,6 +895,8 @@ static void choose_item(uint32_t pressed) {
 		} else {
 			say("Shop", "Check your funds and bag space.", MARKET);
 		}
+	} else if (evolve(1u << EVO_ITEM, choice)) {
+		return;
 	} else if (game.stock[choice] && items[choice].effect == 0 && lead.hp < max_hp(lead.id, lead.level)) {
 		game.stock[choice]--;
 		lead.hp = min2(lead.hp + 20, max_hp(lead.id, lead.level));
@@ -969,6 +1001,11 @@ static void input(uint32_t held, int tx, int ty) {
 			page = lines(0);
 			if (!note[page]) {
 				mode = follow;
+				if (mode == FIELD && evolution_pending) {
+					unsigned triggers = evolution_pending;
+					evolution_pending = 0;
+					evolve(triggers, -1);
+				}
 			}
 		}
 		return;
@@ -1181,7 +1218,10 @@ static void inventory(void) {
 		center(bottom, 160, 152, s, 1, WHITE, 45);
 		snprintf(s, sizeof s, "XP %d / %d", p->xp, growth(p->level));
 		center(bottom, 160, 176, p->level == 100 ? "MAX LEVEL" : s, 1, MINT, 45);
-		center(bottom, 160, 212, "Left / Right    A Lead    B Back", 1, CYAN, 46);
+		const History *h = &journey.partners[choice];
+		snprintf(s, sizeof s, "Wins %u   Friends %u   Rep %d   %s", h->wins, h->friendship, reputation(), h->held ? items[h->held - 1].name : "");
+		center(bottom, 160, 193, s, 1, WHITE, 48);
+		center(bottom, 160, 216, "Left / Right    A Lead    B Back", 1, CYAN, 46);
 		return;
 	}
 	int n = mode == BOX ? roster.count : num_items;
@@ -1199,7 +1239,12 @@ static void inventory(void) {
 		panel(bottom, 12, y, 296, 22, i == choice ? MINT : INK);
 		label(bottom, 24, y + 7, s, 1, i == choice ? NIGHT : WHITE, 45);
 	}
-	center(bottom, 160, 211, "Up / Down    A Select    B Close", 1, WHITE, 48);
+	if (mode == BAG) {
+		int held = journey.partners[0].held;
+		snprintf(s, sizeof s, "Holding  %s", held ? items[held - 1].name : "Nothing");
+		center(bottom, 160, 203, s, 1, GOLD, 48);
+	}
+	center(bottom, 160, 222, mode == BAG ? "A Use   X Give / Take   B Close" : "Up / Down    A Select    B Close", 1, WHITE, 48);
 }
 int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	static int loaded;

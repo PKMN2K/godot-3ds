@@ -4,12 +4,12 @@ MTE-OR produces a dual-screen Nintendo 3DS game. Windows hosts the editor. Start
 
 ## Build a standalone game
 
-Choose **New standalone** to work without a ROM. Open **Game, assets & CIA** for the launch identity, starting settings and artwork. Edit **Database** and **Maps & events**, then choose **Build .cia…**. Install the result in Azahar. See [the standalone guide](mte/README.md#build-a-standalone-game) for the native toolchain, game controls and limitations.
+Choose **New standalone** to work without a ROM. Open **Game, assets & CIA** for the launch identity, starting settings and artwork. Edit **Pokémon**, **Pokédex**, **Moves, trainers & items** and **Maps & events**, then choose **Build .cia…**. Check [what the standalone game uses](mte/README.md#edit-pokémon-and-pokédex-entries) before testing. Install the result in Azahar. See [the standalone guide](mte/README.md#build-a-standalone-game) for the native toolchain, game controls and limitations.
 
 ## Build and playtest from a 3DS source
 
 1. Choose **New from 3DS** with an original unencrypted Omega Ruby Rev 2 image, or open a [3DS source project](mte/README.md#build-a-3ds-source-project).
-2. Choose **Maps & events** to edit maps and place events. [Design map](../mapwork/README.md) imports .blend and .obj brushes. Save the layout, compile it to the zone, save the map and close MapWorkshop to sync.
+2. Choose **Pokémon** for stats, abilities, learnsets and evolution paths. Use **Pokédex** for entries and measurements. Save and return with **Back to cartridge**. Choose **Maps & events** to edit maps and place events. [Design map](../mapwork/README.md) imports .blend and .obj brushes. Save the layout, compile it to the zone, save the map and close MapWorkshop to sync.
 3. Choose **Build .3ds** and select a new file. Open it in an isolated Azahar profile with both screens visible. Confirm the field on the top screen and the corresponding touch controls on the bottom screen. Check map transitions, collision and events on that build.
 4. Save a checkpoint to carry your settings, layouts, converted tilesets and map changes to another machine. A checkpoint is an editable project backup.
 

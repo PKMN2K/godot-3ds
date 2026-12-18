@@ -88,14 +88,22 @@ func _real(path: String, dir: String) -> void:
 		await process_frame
 	check(page.builder.digest == plan.source_sha256, "byte-identical clean rebuild")
 	check(not Card.new().build(path, clean, plan), "refuse output overwrite")
-	page.species.value = 252
-	var old_hp := int(page.inputs[0].value)
+	page.open_entries(false)
+	while page.busy():
+		await process_frame
+	if not check(is_instance_valid(page.editor),"Open Pokémon"):
+		studio.free()
+		return
+	page.editor._load("252")
+	var old_hp := int(page.editor.controls["HP"].value)
 	var hp := 1 + old_hp % 255
-	page.inputs[0].value = hp
+	page.editor.controls["HP"].value = hp
 	check(page.dirty() and not studio._can_leave(), "unsaved edits block navigation")
-	page._reset_row()
-	check(not page.dirty() and int(page.inputs[0].value) == old_hp, "reset species")
-	page.inputs[0].value = hp
+	page.editor._reset()
+	check(not page.dirty() and int(page.editor.controls["HP"].value)==old_hp,"reset species")
+	page.editor.controls["HP"].value = hp
+	check(page.editor._save(), "save Pokémon")
+	page._leave_entries()
 	page.english.text = "3DS source test"
 	page.english.text_changed.emit(page.english.text)
 	check(page._save(), "save edits")
@@ -112,8 +120,12 @@ func _real(path: String, dir: String) -> void:
 	if not check(page.options.visible, "relink source"):
 		studio.free()
 		return
-	page.species.value = 252
-	check(int(page.inputs[0].value) == hp and not page.dirty(), "loaded edited row")
+	page.open_entries(false)
+	while page.busy():
+		await process_frame
+	page.editor._load("252")
+	check(int(page.editor.controls["HP"].value)==hp and not page.dirty(),"loaded edited row")
+	page._leave_entries()
 	var changed := dir.path_join("edited.3ds")
 	page.dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 	page._chosen(changed)

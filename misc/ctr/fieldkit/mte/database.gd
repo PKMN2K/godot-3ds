@@ -3,7 +3,7 @@ extends VBoxContainer
 const Context = preload("context.gd")
 const Records = preload("res://addons/field_guide/records.gd")
 const Fields = preload("record_fields.gd")
-const TABLES := ["species", "moves", "trainers", "items"]
+var tables := ["species", "moves", "trainers", "items"]
 var fields: Fields
 var switch_view: Button
 var table := OptionButton.new()
@@ -19,11 +19,13 @@ var adding := false
 var updating := false
 
 func _ready() -> void:
+	if not Context.root.is_empty() and Context.read_table("adventure").has("standalone"):
+		tables = ["moves", "trainers", "items"]
 	var bar := HBoxContainer.new()
 	add_child(bar)
 	for widget in [table, entry, duplicate_button, copy_id, save_button]:
 		bar.add_child(widget)
-	for id in TABLES:
+	for id in tables:
 		table.add_item(id.capitalize())
 	entry.size_flags_horizontal = SIZE_EXPAND_FILL
 	copy_id.placeholder_text = "Unique record ID"
@@ -70,7 +72,7 @@ func _switch_view() -> void:
 	if parser.parse(code.text) != OK or not parser.data is Dictionary or Records.index('{"row":'+code.text+'}').size() != 1:
 		message.text = "Correct the JSON and any repeated keys first."
 		return
-	var id: String = TABLES[table.selected]
+	var id: String = tables[table.selected]
 	var issue := Records.validate(id,parser.data)
 	if not issue.is_empty():
 		message.text = issue
@@ -88,8 +90,8 @@ func _id() -> String:
 	return entry.get_item_text(entry.selected) if entry.selected >= 0 else ""
 
 func _load_table(desired := "") -> void:
-	source = FileAccess.get_file_as_string(Context.table_path(TABLES[table.selected]))
-	var parsed := Context.read_table(TABLES[table.selected])
+	source = FileAccess.get_file_as_string(Context.table_path(tables[table.selected]))
+	var parsed := Context.read_table(tables[table.selected])
 	entry.clear()
 	for key in parsed:
 		entry.add_item(key)
@@ -107,7 +109,7 @@ func _select() -> void:
 	code.text = original
 	code.clear_undo_history()
 	if fields and fields.visible:
-		fields.edit(TABLES[table.selected],JSON.parse_string(original))
+		fields.edit(tables[table.selected],JSON.parse_string(original))
 	updating = false
 	_refresh()
 
@@ -119,7 +121,7 @@ func _refresh() -> void:
 	entry.disabled = changed or entry.item_count == 0
 	duplicate_button.disabled = entry.disabled
 	save_button.disabled = not changed
-	message.text = "Save or revert before switching." if changed else "Editing " + TABLES[table.selected] + " / " + _id()
+	message.text = "Save or revert before switching." if changed else "Editing " + tables[table.selected] + " / " + _id()
 
 func _duplicate() -> void:
 	adding = true
@@ -133,7 +135,7 @@ func _save() -> void:
 	if not key.is_valid_ascii_identifier():
 		message.text = "Use an identifier with letters, digits and underscores."
 		return
-	var issue := Records.save(TABLES[table.selected], key, code.text, source, adding)
+	var issue := Records.save(tables[table.selected], key, code.text, source, adding)
 	if not issue.is_empty():
 		message.text = issue
 		return

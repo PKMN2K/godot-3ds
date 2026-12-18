@@ -86,23 +86,29 @@ func _run() -> void:
 	studio._show_page("maps")
 	check(studio.active_page == "maps" and Tiles.overrides.has("g"),"Painter failed to load terrain")
 	check(studio.workspace.doc.maps.has("start"),"Missing starting map")
-	studio._show_page("database")
-	check(studio.active_page == "database","Database unavailable")
-	var database = studio.workspace
-	var hp: SpinBox = database.fields.inputs["HP"]
+	studio._show_page("pokemon")
+	var pokemon = studio.workspace
+	var hp: SpinBox = pokemon.controls["HP"]
 	hp.value = 63
-	check(database.dirty() and not studio._can_leave(),"Unsaved record")
-	database._switch_view()
-	check(database.code.visible and JSON.parse_string(database.code.text).base.hp == 63,"Advanced view lost edits")
-	database._switch_view()
-	database._save()
+	check(pokemon.dirty() and not studio._can_leave(),"Unsaved record")
+	pokemon._show_tab(2)
+	pokemon._show_tab(0)
+	check(pokemon.controls["HP"].value==63,"Changing tabs lost edits")
+	check(pokemon._save(),"Save Pokémon")
 	check(Context.read_table("species").dew.base.hp == 63,"Stat was not saved")
-	for i in [1,2,3]:
+	studio._show_page("database")
+	var database = studio.workspace
+	for i in [0,1,2]:
 		database.table.select(i)
 		database._load_table()
-		check(database.fields.inputs.has(["HP","Power","Reward","Price"][i]),"Missing fields")
-		if i == 1:
+		check(database.fields.inputs.has(["Power","Reward","Price"][i]),"Missing fields")
+		if i == 0:
 			check(database.fields.inputs.has("Priority") and database.fields.inputs.has("Condition"),"Missing battle fields")
+			database.fields.inputs["Power"].value = 57
+			database._switch_view()
+			check(database.code.visible and JSON.parse_string(database.code.text).power == 57,"Advanced view lost edits")
+			database._switch_view()
+			database._save()
 	database._duplicate()
 	database.copy_id.text = "stone"
 	var item: LineEdit = database.fields.inputs["Name"]
@@ -116,7 +122,7 @@ func _run() -> void:
 	var native := Build.new()
 	check(native.compile_world(),native.error)
 	var bytes := native.buffer.data_array
-	check(bytes.size() > 100 and bytes.decode_u32(0)==0x3345544d and bytes.decode_u32(4)==uid.hex_to_int(),"World header")
+	check(bytes.size() > 100 and bytes.decode_u32(0)==0x3445544d and bytes.decode_u32(4)==uid.hex_to_int(),"World header")
 	var backup := base.path_join("test.mtepack")
 	check(store.pack(backup),store.error)
 	check(store.create_independent(base.path_join("second"),"New project"),store.error)

@@ -2,6 +2,7 @@ extends RefCounted
 ## Build a fresh CIA from a native ARM application, this project's artwork and
 ## its editable tables. No input game image, template game or title patching.
 const Context = preload("context.gd")
+const Rules = preload("pokemon_rules.gd")
 const Project = preload("independent.gd")
 const Store = preload("project_store.gd")
 const Art = preload("independent_art.gd")
@@ -259,6 +260,79 @@ func _moves(moves: Dictionary) -> void:
 				roundi(move.get("recoil",0.0)*4096.0),roundi(move.get("drain",0.0)*4096.0)]:
 			_word(value)
 
+# Append evolutions after the maps so every referenced index can be validated by the game.
+func _evo_clause(method: int, val, refs: Dictionary) -> void:
+	var a := 0
+	var b := 0
+	match Rules.argument(method):
+		"item","move","species","map":
+			a = refs[Rules.argument(method)].find(val)
+		"type":
+			# Card order and the standalone element chart use different indexes.
+			a = Records.TYPES.find(Rules.TYPES[int(val)])
+		"stat":
+			a = int(val[0])
+			b = int(val[1])
+		"uses":
+			a = refs.move.find(val[0])
+			b = int(val[1])
+		"flag","objective":
+			a = refs.event.get(val,-1)
+		_:
+			a = int(val)
+	if a<0:
+		error = "Missing reference in an evolution condition."
+	_word(method)
+	_word(a)
+	_word(b)
+
+func _evolutions(species: Dictionary, moves: Dictionary, items: Dictionary, maps: Dictionary) -> bool:
+	var refs := {"species":species.keys(),"move":moves.keys(),"item":items.keys(),"map":maps.keys(),"event":{}}
+	for id in maps:
+		var m: Dictionary = maps[id]
+		_word(m.get("weather",0))
+		_word(m.get("landmark",0))
+		for i in m.events.size():
+			var key := str(id)+"/"+str(m.events[i].id)
+			refs.event[key] = refs.map.find(id)*256+i
+	for id in species:
+		var mon: Dictionary = species[id]
+		var paths: Array = mon.get("evolutions",[])
+		if mon.has("evolution") and not mon.has("evolutions"):
+			paths = [[4,mon.evolution.level,mon.evolution.id]]
+		var issue := Rules.check_evolutions(id,paths,false,species,moves,items,maps)
+		if issue:
+			return _fail(mon.name+" • "+issue)
+		_word(mon.get("gender",127))
+		_word(mon.get("friendship",70))
+		_word(paths.size())
+		for path in paths:
+			var k := int(path[0])
+			if k in Rules.CART_ONLY:
+				return _fail(mon.name+" • "+Rules.METHODS[k][0]+" requires a cartridge. Choose an alternative such as Linking Cord in Evolutions.")
+			var trigger := 0
+			var item := -1
+			var any_of := 0
+			var tests := [[k,path[1]]]
+			if k==48:
+				var rule: Array = path[1]
+				trigger = int(rule[0])
+				if trigger==2: item = refs.item.find(rule[1])
+				any_of = int(rule[2])
+				tests = rule[3]
+			elif k in [8,17,18,47]:
+				trigger = 2
+				item = refs.item.find(path[1])
+			elif k in [40,41,42,44]:
+				trigger = 1
+			elif k in [45,46]:
+				trigger = 3
+			for n in [refs.species.find(path[2]),trigger,item,any_of,tests.size()]:
+				_word(n)
+			for c in tests:
+				_evo_clause(int(c[0]),c[1],refs)
+	return error.is_empty()
+
 func compile_world() -> bool:
 	error = ""
 	asset_ids.clear()
@@ -277,7 +351,7 @@ func compile_world() -> bool:
 	var trainers := Context.read_table("trainers")
 	if maps.size()>64 or species.size()>512 or moves.size()>1024 or items.size()>128 or trainers.size()>512:
 		return _fail("Native limits are 64 maps, 512 species, 1,024 moves, 128 items and 512 trainers.")
-	_word(0x3345544d)
+	_word(0x3445544d)
 	_word(data.uid.hex_to_int())
 	_word(Context.project_id.sha256_text().left(8).hex_to_int())
 	_text(cfg.title)
@@ -319,6 +393,8 @@ func compile_world() -> bool:
 	for row in maps.values():
 		if not _map(row,maps.keys(),species.keys(),items.keys(),trainers.keys()):
 			return false
+	if not _evolutions(species,moves,items,maps):
+		return false
 	if buffer.get_size() > LIMIT:
 		return _fail("Reduce the project to fit the 12 MiB native data budget.")
 	return error.is_empty()

@@ -14,7 +14,22 @@ static func table_path(id: String) -> String:
 
 static func read_table(id: String) -> Dictionary:
 	var value = JSON.parse_string(FileAccess.get_file_as_string(table_path(id)))
+	# JSON parses numbers as floats. Cartridge slot membership, equality, and
+	# conflict checks require the same integer IDs as the original game tables.
+	if id == "cartridge" and value is Dictionary:
+		return _card_integers(value)
 	return value if value is Dictionary else {}
+
+static func _card_integers(value):
+	if value is float and is_finite(value) and absf(value)<2147483648.0 and floor(value)==value:
+		return int(value)
+	if value is Dictionary:
+		for key in value:
+			value[key] = _card_integers(value[key])
+	elif value is Array:
+		for i in value.size():
+			value[i] = _card_integers(value[i])
+	return value
 
 static func scope() -> String:
 	return "demo" if root.is_empty() else root.sha256_text().left(20)

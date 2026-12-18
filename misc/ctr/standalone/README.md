@@ -15,11 +15,23 @@ godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- new /
 godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- cia /tmp/cove/project.mteproj /tmp/cove.cia
 ```
 
-The compiler reads the active project's six data tables and referenced art. It constructs an SMDH with the project title, publisher and icon, an application descriptor and a one-file RomFS. The ARM code parses the versioned world in memory. Lengths, strings and mesh buffers are four-byte aligned. Update the magic in both game.c and independent_build.gd when changing that layout. The 12 MiB limit covers the compiled world. MTE3 stores texture pixels in RGB565 with zero reserved for transparency. Meshes keep their three coordinates, UVs and face lighting. Rebuild earlier standalone checkpoints with a matched compiler and runtime.
+The compiler reads the active project's six data tables and referenced art. It constructs an SMDH with the project title, publisher and icon, an application descriptor and a one-file RomFS. The ARM code parses the versioned world in memory. Lengths, strings and mesh buffers are four-byte aligned. Update the magic in both game.c and independent_build.gd when changing that layout. The 12 MiB limit covers the compiled world. MTE4 appends map conditions and each species’ evolution paths after the map table. It stores texture pixels in RGB565 with zero reserved for transparency. Meshes keep their three coordinates, UVs and face lighting. Rebuild earlier standalone checkpoints with a matched compiler and runtime.
 
 The upper display uses citro3d and a PICA200 vertex program for perspective, texture mapping and depth testing in the field and in battles. The runtime reuses imported meshes, batches small terrain tiles and generates the default characters and scenery in 3D. The editor thumbnail and lower LCD remain 2D. An assigned image is a flat surface. Use GLB or a converted mesh for volume. Hold L or R to orbit and press Select for the next camera angle. L and R together reset north.
 
 The game reads the element chart and move attributes from the compiled database. Combatant state includes each individual's HP, PP, experience and condition. The active six are the first six entries. The new save format accepts the older single-partner format, brings over species and levels, refills PP and starts partial XP at zero. Older builds cannot read a full party. Keep a copy of your original save before updating.
+
+### Evolution checks
+
+The compiler writes typed conditions and validates map, move, item, species and event references. The 3DS reader checks them again before play. Gender, friendship, held items, move counts, wins and defeated opponents travel with each partner. Quest objectives use existing trainer and pickup state. Talking to an NPC or reading a sign records a story flag. Previous save formats are migrated on load. Back up a save before updating.
+
+The [editor guide](../fieldkit/mte/README.md#custom-evolutions) documents conditions and controls. For ROM-free gameplay checks, set MTE_CTR_HOME to the new build and run the following with an empty output folder.
+
+```sh
+godot --headless --path misc/ctr/fieldkit --script res://tests/evolution_test.gd -- /path/to/output
+```
+
+The fixtures share a test identity. Use a fresh Azahar profile for each and display both screens. For the battle cases start a new game, press A beside the Scout and use Nudge. The All case checks eight conditions together. The blocked case must keep Dewling at level 6. For the Cord case open the Bag and use the Linking Cord, then save and restart to verify the evolved partner. For the flag case walk one tile right and interact with the sign.
 
 The project ID and title ID persist through checkpoints. The runtime checks both before restoring progress. A game update should preserve record order, event order and map coordinates because the save uses numeric indexes. For story changes that would invalidate progress, give the test build a separate identity. Back up the emulator profile before testing changes.
 
