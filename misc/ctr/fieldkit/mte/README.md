@@ -17,6 +17,17 @@ Windows hosts Studio and MapWorkshop. The game target is a dual-screen Nintendo 
 
 Use **Asset backups…** to move work between computers or resume later. **Save checkpoint** still makes a compact `.mtepack`. A numbered ZIP set contains the editable project itself, so you can restore it even if you no longer have that checkpoint.
 
+### Open a project with its backups
+
+Select **Open project** and choose `project.mteproj`. Studio offers two ways to continue.
+
+- **Open project only** uses the files already in the project folder. If an assigned asset is missing, the dialog stays open so you can select a backup.
+- **Add backup ZIPs…** lets you select any numbered part of a matching backup. Keep its other parts in the same folder. Add other sets if you need them, then select **Open with backups**. Studio verifies the sets and copies missing assets into the project. Existing files, settings, records, map edits and layouts take priority. When multiple sets contain a missing path, the first set listed supplies it.
+
+Studio checks the project ID and type and, for cartridge projects with saved settings, the original image fingerprint. It verifies each ZIP and rejoins split assets before opening the project. Keep the project closed in other editors until recovery finishes. If validation fails, Studio rolls back the files it added.
+
+If only `project.mteproj` remains and there is no project data, use **Recover and open** with one matching set to recover the saved data and assets. For incomplete data tables, damaged existing files, or a full return to an older snapshot, use **Asset backups… → Restore from ZIP** and choose a new folder. You can then inspect that copy without changing your current project.
+
 ### Create a set
 
 1. Save changes in each editor. For ROM hacks, save editable layouts under `layouts`, compile your map when ready, then save and close Porymap3D. Wait for synchronization to finish. Use **Maps & events → Sync changes** if a session was interrupted.

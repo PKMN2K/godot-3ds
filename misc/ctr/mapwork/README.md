@@ -2,6 +2,12 @@
 
 MTE-OR offers standalone games and edits to an existing Omega Ruby Rev 2 game. Source projects use Porymap3D 0.5 for native map and event editing. The companion runs in its own desktop window. Studio selects the project and zone, syncs saved edits, creates portable checkpoints and builds a dual-screen game card.
 
+## Open a saved project
+
+Choose **Open project** and select `project.mteproj`. Select **Open project only** to use the local files. To fill in missing artwork, layouts or source files, use **Add backup ZIPs…** and select one part of each matching set. Keep the numbered parts together. Choose **Open with backups**. Local files stay in place and the first listed backup supplies each missing file.
+
+If you have only the project file, choose one matching backup and **Recover and open**. To restore an entire snapshot in a new folder, use **Asset backups… → Restore from ZIP**.
+
 ## Take your project and custom assets with you
 
 1. Save your settings, records and maps. Close Porymap3D and wait for map sync. In Studio, choose **Asset backups… → Back up project**.

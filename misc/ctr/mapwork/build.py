@@ -193,6 +193,8 @@ EDITOR_FILES = {
     "mte/independent_editor.gd",
     "mte/context.gd",
     "mte/project_store.gd",
+    "mte/project_open.gd",
+    "mte/project_recovery.gd",
     "mte/ctr_editor.gd",
     "mte/ctr_cli.gd",
     "mte/ctr_image.gd",

@@ -9,7 +9,8 @@ const Context = preload("context.gd")
 const IO_BLOCK := 2 * 1024 * 1024
 const GUIDE := """MTE-OR   /   Asset backup
 Keep all numbered ZIP files together, with the original filenames.
-In Studio, choose Asset backups > Restore from ZIP. Select any part,
+To add missing files to a project, use Open project > Add backup ZIPs.
+For a new copy, choose Asset backups > Restore from ZIP. Select any part,
 then choose a new folder name. The editor checks and rejoins the files.
 Project contains the editable data. Sources contains additional originals.
 You can browse whole files in any standard ZIP reader. Use Studio to

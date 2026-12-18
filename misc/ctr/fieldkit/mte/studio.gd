@@ -8,6 +8,8 @@ const Database = preload("database.gd")
 const IndependentEditor = preload("independent_editor.gd")
 const CardEditor = preload("ctr_editor.gd")
 const AssetDialog = preload("asset_dialog.gd")
+const ProjectOpen = preload("project_open.gd")
+var open_project := ProjectOpen.new()
 var assets := AssetDialog.new()
 var store := Store.new()
 var status := Label.new()
@@ -73,6 +75,8 @@ func _ready() -> void:
 	dialog.dir_selected.connect(_selected)
 	add_child(assets)
 	assets.restored.connect(_restored_backup)
+	add_child(open_project)
+	open_project.opened.connect(_opened_project)
 	_home()
 	_refresh()
 
@@ -84,6 +88,18 @@ func _restored_backup() -> void:
 	_refresh()
 	_show_page("card" if store.is_card() else ("standalone" if store.is_independent() else "maps"),true)
 	status.text = "Restored an editable copy. Select the original .3ds to resume map edits." if store.is_card() else "Restored an editable copy. Extra originals are in CustomAssets."
+
+func _offer_open(path: String) -> void:
+	if _can_leave():
+		status.text = open_project.present(path)
+
+func _opened_project(message: String) -> void:
+	_refresh()
+	_show_page("card" if store.is_card() else ("standalone" if store.is_independent() else "maps"),true)
+	if not message.is_empty():
+		status.text = message
+	elif not store.is_card() and not store.is_independent():
+		status.text = "Legacy Fieldkit project open for editing. Game builds require a 3DS source project."
 
 func _button(parent: Node, text: String, callback: Callable) -> Button:
 	var button := Button.new()
@@ -101,7 +117,7 @@ func _home() -> void:
 	welcome.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(welcome)
 	var hint := Label.new()
-	hint.text = "New standalone   •   Start with a blank map and editable records. Add your own artwork and build an independent .cia. No game file required.\n\nNew from 3DS   •   Import your Omega Ruby Rev 2 image to edit the original game. Use a separate test profile to protect existing saves.\n\nOpen project or restore a checkpoint to continue your work. Test both screens in Azahar."
+	hint.text = "New standalone   •   Start with a blank map and editable records. Add your own artwork and build an independent .cia. No game file required.\n\nNew from 3DS   •   Import your Omega Ruby Rev 2 image to edit the original game. Use a separate test profile to protect existing saves.\n\nChoose Open project to continue with local files or recover missing assets from backup ZIPs. Test both screens in Azahar."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(hint)
 
@@ -121,7 +137,7 @@ func _opening(section: int) -> void:
 		workspace._switch(section)
 
 func _can_leave() -> bool:
-	if assets.busy():
+	if assets.busy() or open_project.busy():
 		status.text = "Finish or cancel the asset backup first."
 		return false
 	if active_page == "standalone" and workspace.dirty():
@@ -221,7 +237,8 @@ func _selected(path: String) -> void:
 				zip_path = ""
 			return
 		"open":
-			ok = store.activate(path)
+			_offer_open.call_deferred(path)
+			return
 		"restore":
 			restore_path = path
 			_choose.call_deferred("destination")
@@ -240,10 +257,7 @@ func _selected(path: String) -> void:
 	if not ok:
 		status.text = store.error
 		return
-	_refresh()
-	_show_page("card" if store.is_card() else ("standalone" if store.is_independent() else "maps"), true)
-	if not store.is_card() and not store.is_independent():
-		status.text = "Legacy Fieldkit project open for editing. Game builds require a 3DS source project."
+	_opened_project("")
 
 func _import_failed(message: String) -> void:
 	_refresh()
