@@ -1,0 +1,94 @@
+extends RefCounted
+## Each populated slot is a portable Porymap3D action. Keep loose source
+## files outside this reserved folder so checkpoints contain only assignments.
+const FOLDER := "animations/mte"
+const PLAYER := ["Idle","Walk","Run","Battle entrance"]
+const NPC := ["Idle","Conversation","Battle entrance"]
+const MAX_FRAMES := 301
+const MAX_BONES := 96
+
+static func parse_path(path: String) -> Dictionary:
+	var name := path.get_file()
+	if path!=FOLDER+"/"+name or not name.ends_with(".p3a"):
+		return {}
+	var stem := name.get_basename()
+	var key := stem.get_slice("-",0)
+	var slot := stem.rsplit("-",true,1)[-1]
+	if not slot.is_valid_int() or str(int(slot))!=slot or int(slot)<1 or int(slot)>4095:
+		return {}
+	var id := int(slot)
+	var who := stem.trim_suffix("-"+slot)
+	if key in ["battle","field"]:
+		var entry := stem.get_slice("-",1)
+		if stem.count("-")==2 and entry.is_valid_int() and entry==str(int(entry)) and int(entry)>=0 and int(entry)<65536:
+			return {"card":true,"key":key,"entry":int(entry),"id":id,"label":key.capitalize()+"  /  Trainer "+entry+"  /  Slot "+slot}
+	elif (who=="hero" and id<=PLAYER.size()) or (who.begins_with("actor-") and who.trim_prefix("actor-") in ["guide","trainer","rival","nurse","shop","hero"] and id<=NPC.size()):
+		var title := "Player" if who=="hero" else "NPC "+who.trim_prefix("actor-").capitalize()
+		return {"card":false,"key":who,"art":who.replace("-",":"),"id":id,"label":title+"  /  "+(PLAYER if who=="hero" else NPC)[id-1]}
+	return {}
+
+static func files(root: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	if root.is_empty(): return out
+	var folder := DirAccess.open(root.path_join(FOLDER))
+	if folder:
+		for name in folder.get_files():
+			if not name.begins_with("."): out.append(FOLDER+"/"+name)
+	return out
+
+static func header(file: FileAccess, card: bool) -> Dictionary:
+	if not file or file.get_length()>64*1024*1024 or file.get_length()<16:
+		return {}
+	var row := file.get_line().split("\t")
+	if row.size()!=5 or row[0]!="P3A" or row[1]!="1" or not row[2].is_valid_int() or not row[3].is_valid_float() or float(row[3])!=30.0:
+		return {}
+	var frames := int(row[2])
+	if frames<2 or frames>(4096 if card else MAX_FRAMES) or row[4].strip_edges().is_empty() or row[4].length()>255:
+		return {}
+	return {"frames":frames,"name":row[4]}
+
+static func validate(root: String, card: bool) -> String:
+	if root.is_empty(): return ""
+	var directory := DirAccess.open(root)
+	if not directory or directory.is_link("animations") or directory.is_link(FOLDER):
+		return "Linked animation folders are unsupported."
+	var list := files(root)
+	if list.size()>4096:
+		return "Too many assigned animations."
+	for path in list:
+		var slot := parse_path(path)
+		if slot.is_empty() or slot.card!=card or directory.is_link(path):
+			return "Invalid or linked trainer animation "+path
+		var input := FileAccess.open(root.path_join(path),FileAccess.READ)
+		if header(input,card).is_empty():
+			return "Invalid animation header or sample count in "+path
+	return ""
+
+# P3A v1 has one row per joint and sample in scale, Euler XYZ, position order.
+# Rz * Ry * Rx matches the trainer viewport and Blender's XYZ rotation mode.
+static func read_clip(path: String, names: PackedStringArray) -> Array:
+	var input := FileAccess.open(path,FileAccess.READ)
+	var meta := header(input,false)
+	if meta.is_empty() or names.is_empty() or names.size()>MAX_BONES:
+		return []
+	var rows := []
+	rows.resize(meta.frames*names.size())
+	var lookup := {}
+	for i in names.size(): lookup[names[i]]=i
+	for i in rows.size():
+		var line := input.get_line().split("\t")
+		if line.size()!=11 or not lookup.has(line[0]) or not line[1].is_valid_int():
+			return []
+		var frame := int(line[1])
+		if frame<0 or frame>=meta.frames: return []
+		var index: int = frame*names.size()+lookup[line[0]]
+		if rows[index]!=null: return []
+		var v := PackedFloat32Array()
+		for c in range(2,11):
+			if not line[c].is_valid_float() or not is_finite(float(line[c])) or absf(float(line[c]))>100000:
+				return []
+			v.append(float(line[c]))
+		var b := Basis.from_euler(Vector3(v[3],v[4],v[5]),EULER_ORDER_ZYX)
+		rows[index] = Transform3D(Basis(b.x*v[0],b.y*v[1],b.z*v[2]),Vector3(v[6],v[7],v[8]))
+	if input.get_position()!=input.get_length(): return []
+	return rows

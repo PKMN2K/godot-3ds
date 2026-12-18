@@ -3,6 +3,7 @@ extends RefCounted
 ## ROM image, build artifacts or player saves are part of the format.
 const Independent = preload("independent.gd")
 const Sequence = preload("res://opening/sequence.gd")
+const Motion = preload("motion_data.gd")
 const Maps = preload("map_tools.gd")
 const Card = preload("ctr_image.gd")
 const Context = preload("context.gd")
@@ -118,7 +119,8 @@ func activate(path: String) -> bool:
 	return true
 
 func validate_active() -> bool:
-	error = ""
+	error = Motion.validate(Context.root,is_card())
+	if not error.is_empty(): return false
 	if is_card():
 		if not FileAccess.file_exists(Context.table_path("cartridge")):
 			return _fail("The cartridge plan is missing.")
@@ -288,7 +290,7 @@ static func _kit_valid(name: String, data: PackedByteArray) -> bool:
 	return name == "layouts/blender-" + digest.hex_encode() + ".mtetiles"
 
 static func allowed(path: String) -> bool:
-	if Audio.valid_file(path) or path in [MANIFEST, Card.TABLE, Maps.WORLD, Maps.DELTA] or _layout(path) or Sequence.valid_path(path, true) or Independent.media_path(path):
+	if not Motion.parse_path(path).is_empty() or Audio.valid_file(path) or path in [MANIFEST, Card.TABLE, Maps.WORLD, Maps.DELTA] or _layout(path) or Sequence.valid_path(path, true) or Independent.media_path(path):
 		return true
 	for table in TABLES:
 		if path == "data/%s.json" % table:
@@ -325,6 +327,7 @@ func pack(path: String) -> bool:
 	if not path.ends_with(".mtepack") or FileAccess.file_exists(path):
 		return _fail("Choose a new .mtepack filename.")
 	var files: Array[String] = [MANIFEST]
+	files.append_array(Motion.files(Context.root))
 	if FileAccess.file_exists(Context.root.path_join(Audio.FILE)):
 		var bank := Audio.new()
 		if not bank.open(Context.root):
@@ -372,6 +375,8 @@ func pack(path: String) -> bool:
 			return _fail("Too many project assets.")
 		if not is_independent() and not _collect_models(Context.root, "models", files):
 			return false
+	if files.size()>(STANDALONE_FILES if is_independent() else MAX_FILES):
+		return _fail("Too many project files for a checkpoint.")
 	var temp := path + ".tmp-" + str(OS.get_process_id())
 	var zip := ZIPPacker.new()
 	if zip.open(temp) != OK:
@@ -451,12 +456,12 @@ func restore(path: String, dest: String) -> bool:
 			zip.close()
 			return _fail("Too many cartridge checkpoint entries.")
 		for name in names:
-			if name not in [MANIFEST, Card.TABLE, Maps.WORLD, Maps.DELTA, "data/", "layouts/", "audio/"] and not _layout(name) and not Audio.valid_file(name):
+			if name not in [MANIFEST, Card.TABLE, Maps.WORLD, Maps.DELTA, "data/", "layouts/", "audio/"] and not _layout(name) and not Audio.valid_file(name) and not Motion.parse_path(name).get("card",false):
 				zip.close()
 				return _fail("Unexpected cartridge checkpoint entry " + name)
 	else:
 		for name in names:
-			if name in [Maps.DELTA, Maps.WORLD] or name.begins_with("layouts/"):
+			if Motion.parse_path(name).get("card",false) or name in [Maps.DELTA, Maps.WORLD] or name.begins_with("layouts/"):
 				zip.close()
 				return _fail("Cartridge data requires a cartridge checkpoint.")
 		for table in TABLES:

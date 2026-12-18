@@ -47,6 +47,13 @@ static void battle_stats(const Partner *p, int x, int y, bool ally) {
 }
 static void battle(void) {
 	duel_scene();
+	if (arrival_samples) {
+		rect(bottom, 0, 0, 320, 240, NIGHT);
+		center(bottom, 160, 80, trainer_id < 0 ? "Wild encounter" : trainers[trainer_id].name, 2, GOLD, 24);
+		center(bottom, 160, 114, "Get ready!", 2, WHITE, 24);
+		center(bottom, 160, 208, "A or tap to skip", 1, CYAN, 32);
+		return;
+	}
 	battle_stats(&enemy, 10, 10, false);
 	battle_stats(&lead, 216, 181, true);
 	rect(bottom, 0, 0, 320, 240, NIGHT);

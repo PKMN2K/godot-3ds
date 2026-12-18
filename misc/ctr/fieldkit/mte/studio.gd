@@ -389,6 +389,9 @@ func _navigate(command: String) -> void:
 		"save": _save_current()
 		"validate": _validate()
 		"guide": _guide()
+		"motion":
+			if _can_leave():
+				preload("motion_editor.gd").launch(self,workspace.source_path if mode=="card" else "")
 		"music","map_music","event_audio","trainer_audio":
 			if not _can_leave():
 				return

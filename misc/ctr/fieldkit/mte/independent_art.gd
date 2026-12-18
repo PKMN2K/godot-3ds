@@ -94,7 +94,7 @@ func kit(relative: String) -> Dictionary:
 	kits[relative] = {"all":brushes}
 	return kits[relative]
 
-func _glb(relative: String) -> Dictionary:
+func _glb(relative: String, rig = null, preview := "") -> Dictionary:
 	var data := FileAccess.get_file_as_bytes(Context.root.path_join(relative))
 	if data.size() < 24 or data.decode_u32(0) != 0x46546c67 or data.decode_u32(4) != 2 or data.decode_u32(8) != data.size() or data.decode_u32(16) != 0x4e4f534a or data.decode_u32(12) > data.size()-20:
 		return _fail("Choose a self-contained GLB 2.0 file.")
@@ -115,6 +115,9 @@ func _glb(relative: String) -> Dictionary:
 		return _fail("GLB contains no 3D scene.")
 	var surfaces := []
 	_collect(node,Transform3D.IDENTITY,surfaces)
+	if rig!=null and not rig.capture(node,surfaces,preview):
+		node.free()
+		return _fail(rig.error)
 	node.free()
 	if surfaces.is_empty() or surfaces.size() > 16:
 		return _fail("Use 1 to 16 static triangle surfaces per GLB.")
@@ -168,7 +171,7 @@ func _glb(relative: String) -> Dictionary:
 		for j in [0,5,10]:
 			for k in 3:
 				points[i+j+k] -= low[k]
-	return {"name":"GLB","size":high-low,"faces":points,"tex":tex}
+	return {"name":"GLB","low":low,"size":high-low,"faces":points,"tex":tex}
 
 func _collect(node: Node, parent: Transform3D, list: Array) -> void:
 	if node is Node3D:
@@ -176,7 +179,7 @@ func _collect(node: Node, parent: Transform3D, list: Array) -> void:
 	if node is MeshInstance3D and node.mesh and node.visible:
 		for i in node.mesh.get_surface_count():
 			if node.mesh.surface_get_primitive_type(i) == Mesh.PRIMITIVE_TRIANGLES:
-				list.append({"transform":parent,"mat":node.get_active_material(i),"arrays":node.mesh.surface_get_arrays(i)})
+				list.append({"instance":node,"transform":parent,"mat":node.get_active_material(i),"arrays":node.mesh.surface_get_arrays(i)})
 	for child in node.get_children():
 		_collect(child,parent,list)
 

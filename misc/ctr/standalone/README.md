@@ -27,7 +27,7 @@ The game reads the element chart and move attributes from the compiled database.
 
 ### Standalone ability checks
 
-A project with an advanced rule or a contact move uses MTE7. Other projects keep the MTE6 layout. The runtime accepts both. MTE7 adds one contact word to each move and a rule count to each ability. Each rule uses an eight-byte header followed by four bytes per test and effect. The compiler and loader validate counts, enum values, event restrictions and arguments. The save layout stays unchanged. See the [visual editor and rule language](../fieldkit/mte/README.md#advanced-abilities-in-standalone-projects).
+A project with trainer animations uses MTE8. Without them, advanced rules and contact moves use MTE7. Older projects keep the MTE6 layout. All three formats use the same save layout. MTE7 adds one contact word to each move and a rule count to each ability. Each rule uses an eight-byte header followed by four bytes per test and effect. The compiler and loader validate counts, enum values, event restrictions and arguments. The save layout stays unchanged. See the [visual editor and rule language](../fieldkit/mte/README.md#advanced-abilities-in-standalone-projects).
 
 From the repository root, build the normal ARM application and place makerom beside it as described above. Use fresh output paths for both tests. The diagnostic target writes a separate runtime under `build/checks`.
 
@@ -81,3 +81,11 @@ godot --headless --path misc/ctr/fieldkit --script res://tests/sound_banks_test.
 ```
 
 Run banks.cia in Azahar with both screens and your DSP firmware. Start a game. The 440 Hz intro should play once, followed by the 660 Hz loop. Press A at the bell, dismiss the message, face right and immediately challenge the Scout. The 1,200 Hz effect, 1,600 Hz fanfare and 2,000 Hz cry should overlap the music. Each sound uses the last slot of its bank.
+
+## Trainer actions
+
+Use [Characters → Trainer animations](../fieldkit/mte/README.md#edit-trainer-animations) with a rigged GLB. MTE8 adds one block between evolution paths and audio. Each animated art ID has a bone count, a clip count, four joint indices and four normalized byte weights per corner. Each clip records its slot, sample count and a 3×4 floating-point skin matrix per joint and sample. The compiler converts parent-local P3A samples using the skin’s inverse binds and the same normalization as the renderer. The ARM loader checks bounds, joint references, slot IDs, weight sums and finite transforms.
+
+The runtime blends adjacent 30 fps samples and skins the visible trainer geometry into the per-frame vertex stream. Shared meshes retain their original rest vertices. Movement uses two steps per cycle. Entrance actions are skippable and battle commands remain paused during the introduction.
+
+Run the headless motion test with no arguments for an automatically generated two-bone fixture. The optional sample mode expects a skinned GLB with actions named Stand, Stride, Sprint and Greeting, then two unused output names for a checkpoint and CIA. The test prints the rig workspace for the optional Java companion test.

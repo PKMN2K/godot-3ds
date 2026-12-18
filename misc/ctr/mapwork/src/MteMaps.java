@@ -12,10 +12,12 @@ import java.util.*;
 import java.util.zip.*;
 
 import ctrmap.*;
+import ctrmap.formats.animation.AnimationBank.Kind;
 import ctrmap.formats.codepatch.ZoneLimitPatch;
 import ctrmap.formats.containers.ZO;
 import ctrmap.formats.text.LocationNames;
 import ctrmap.formats.zone.Zone;
+import ctrmap.humaninterface.ProjectAnimationStudio;
 
 /**
  * One process per operation, with a project-local workspace and no GUI preferences shared with standalone Porymap.
@@ -148,9 +150,29 @@ public final class MteMaps {
 		if ("build".equals(a[0]) || "build-with-pokemon".equals(a[0]) || "build-audio".equals(a[0])) {
 			check(!Files.exists(pending), "Finish syncing your map workspace first.");
 			try (MapCard card = new MapCard(source, true)) {
-				card.apply(readChanges(card), a.length > 5 && !a[5].equals("-") ? Path.of(a[5]) : null, a.length > 6 ? Path.of(a[6]) : null);
+				TrainerActions.apply(project, card);
+				card.apply(Files.exists(delta) ? readChanges(card) : null, a.length > 5 && !a[5].equals("-") ? Path.of(a[5]) : null, a.length > 6 ? Path.of(a[6]) : null);
 			}
-			return "Repacked native maps and verified the changed archives.";
+			return "Repacked project data and verified the changed archives.";
+		}
+		if ("motion".equals(a[0])) {
+			check(!Files.exists(pending), "Finish syncing your map workspace first.");
+			check(!java.awt.GraphicsEnvironment.isHeadless(), "A desktop is required to edit animations.");
+			TrainerActions session;
+			if ("-".equals(a[3])) {
+				System.setProperty("mte.glbRig", "true");
+				session = new TrainerActions(project, a[5], Path.of(a[6]));
+			} else {
+				check(hash(source).equals(sha), "Attach the original image for this project.");
+				try (MapCard card = new MapCard(source, false)) {
+					session = TrainerActions.open(project, card, Kind.valueOf(a[5]), Integer.parseInt(a[6]));
+				}
+			}
+			javax.swing.SwingUtilities.invokeAndWait(() -> {
+				ProjectAnimationStudio ui = new ProjectAnimationStudio(null, session);
+				ui.setVisible(true);
+			});
+			return "Animation Studio closed. Rebuild to play assigned actions.";
 		}
 		prepare();
 		System.setProperty("mte.layouts", layouts.toString());

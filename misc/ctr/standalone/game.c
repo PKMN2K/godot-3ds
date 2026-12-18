@@ -33,6 +33,7 @@
 #include <3ds/os.h>
 #include <3ds/services/fs.h>
 #include <3ds/services/hid.h>
+#include <3ds/svc.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -48,6 +49,7 @@
 #define MAX_EVENTS 256
 #define WORLD_MAGIC 0x3645544d
 #define RULES_MAGIC 0x3745544d
+#define MOTION_MAGIC 0x3845544d
 #define MAGIC 0x3245544d
 typedef uint16_t Pixel;
 typedef const char *Text;
@@ -263,9 +265,10 @@ static const Cell *cell(const Map *m, int x, int y) {
 }
 #include "ability_data.h"
 #include "evolution_data.h"
+#include "trainer_data.h"
 static int load_world(void) {
 	uint32_t format = open_world() ? word() : 0;
-	if (format != WORLD_MAGIC && format != RULES_MAGIC) {
+	if (format != WORLD_MAGIC && format != RULES_MAGIC && format != MOTION_MAGIC) {
 		return 0;
 	}
 	game.magic = MAGIC;
@@ -320,7 +323,7 @@ static int load_world(void) {
 		m->self = bounded(0, 1);
 		m->recoil = bounded(0, 4096);
 		m->drain = bounded(0, 4096);
-		m->contact = format == RULES_MAGIC ? bounded(0, 1) : 0;
+		m->contact = format != WORLD_MAGIC ? bounded(0, 1) : 0;
 	}
 	num_natures = bounded(25, MAX_NATURES);
 	for (int i = 0; i < num_natures; i++) {
@@ -345,7 +348,7 @@ static int load_world(void) {
 			a->argument = bounded(0, num_types - 1);
 		}
 		a->percent = bounded(1, 100);
-		if (format == RULES_MAGIC && !read_rules(a)) {
+		if (format != WORLD_MAGIC && !read_rules(a)) {
 			return 0;
 		}
 	}
@@ -471,7 +474,7 @@ static int load_world(void) {
 			}
 		}
 	}
-	if (failures || !read_evolutions() || !read_audio() || cursor != end_data) {
+	if (failures || !read_evolutions() || (format == MOTION_MAGIC && !read_motions()) || !read_audio() || cursor != end_data) {
 		return 0;
 	}
 	for (int i = 0; i < num_maps; i++) {
@@ -755,6 +758,10 @@ enum { TITLE,
 static int strikeFrame = -100;
 static int mode = TITLE, follow = FIELD, choice, face, step, stepx, stepy, stepTicks = 9;
 static int trainer_id = -1, party_index, move_index;
+static int speaker_event = -1, opponent_actor, arrival_samples;
+// Scale once per update. A sample is SYSCLOCK_ARM11 units regardless of render rate.
+static uint64_t motion_clock, speaker_start, arrival_start;
+static bool running, gait_phase;
 static uint32_t prior, rng = 1453;
 static char note[2048], heading[128], feedback[100];
 static int page;
@@ -833,7 +840,10 @@ static void next_trainer(void) {
 	Member m = trainers[trainer_id].party[party_index];
 	challenge(m.id, m.level);
 }
-static void start_trainer(int idx) {
+static void start_trainer(int idx, int event) {
+	speaker_event = event;
+	speaker_start = motion_clock;
+	opponent_actor = maps[game.map].events[event].art;
 	if (game.won[idx]) {
 		say(trainers[idx].name, trainers[idx].after, FIELD);
 		return;
@@ -874,6 +884,8 @@ static void interact(void) {
 		return;
 	}
 	const Event *v = m->events + best;
+	speaker_event = best;
+	speaker_start = motion_clock;
 	event_audio(best);
 	char line[124];
 	switch (v->kind) {
@@ -883,7 +895,7 @@ static void interact(void) {
 			say(v->name, v->text, FIELD);
 			break;
 		case TRAINER:
-			start_trainer(v->ref);
+			start_trainer(v->ref, best);
 			break;
 		case HEAL:
 			rest_team();
@@ -1015,7 +1027,7 @@ static void arrive(void) {
 				}
 				if (clear) {
 					event_audio(j);
-					start_trainer(v->ref);
+					start_trainer(v->ref, j);
 					return;
 				}
 			}
@@ -1184,6 +1196,18 @@ static void input(uint32_t held, int tx, int ty) {
 		dragX = -1;
 	}
 	if (mode == BATTLE) {
+		if (arrival_samples) {
+			// Keep the opening ability messages visible once commands appear.
+			for (int i = 0; i < 2; i++) {
+				if (ability_until[i] >= frame) {
+					ability_until[i]++;
+				}
+			}
+			if (motion_clock - arrival_start >= (uint64_t)(arrival_samples - 1) * SYSCLOCK_ARM11 || (down & (KEY_A | KEY_B | KEY_TOUCH))) {
+				arrival_samples = 0;
+			}
+			return;
+		}
 		commands(down, tx, ty);
 		return;
 	}
@@ -1206,6 +1230,7 @@ static void input(uint32_t held, int tx, int ty) {
 			page = lines(0);
 			if (!note[page]) {
 				mode = follow;
+				speaker_event = -1;
 				if (mode == FIELD && intro_arrival) {
 					intro_arrival = false;
 					enter_map(game.map, game.x, game.y, true);
@@ -1316,15 +1341,23 @@ static void input(uint32_t held, int tx, int ty) {
 	stepy = dy;
 	game.x += dx;
 	game.y += dy;
-	stepTicks = travel == 3 ? 4 : ((held & KEY_B) && (maps[game.map].flags & RUN_OK)) ? 5
-																					  : 9;
+	running = travel != 3 && (held & KEY_B) && (maps[game.map].flags & RUN_OK);
+	stepTicks = travel == 3 ? 4 : running ? 5
+										  : 9;
 	if (dx && dy) {
 		stepTicks = stepTicks * 14 / 10;
 	}
+	gait_phase = !gait_phase;
 	step = stepTicks;
 }
 
 static const Pixel colors[] = { NIGHT, RGB(0x87c873), RGB(0xffce86), RGB(0xf5dfa1), RGB(0xa1b5be), RGB(0x4dadd2), RGB(0xba7b4a) };
+static void start_arrival(void) {
+	arrival_start = motion_clock;
+	int a = motions[player].slot[4].samples;
+	int b = trainer_id < 0 ? 0 : motions[opponent_actor].slot[3].samples;
+	arrival_samples = max2(a, b);
+}
 #include "scene.h"
 static void field(void) {
 	const Map *m = maps + game.map;
@@ -1545,9 +1578,13 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 		return !!(held & KEY_START);
 	}
 	frame++;
+	motion_clock = svcGetSystemTick() * 30;
 	rng += held;
 	int previous_mode = mode;
 	input(held, tx, ty);
+	if (mode == BATTLE && previous_mode != BATTLE && (trainer_id < 0 || party_index == 0)) {
+		start_arrival();
+	}
 	if (sound_state == 1 && mode != TITLE) {
 		if (mode == BATTLE && previous_mode != BATTLE) {
 			if (!sound_battle) {

@@ -521,7 +521,29 @@ static void traveler(int style, float gait, float lift) {
 		puff(sway - .056f, y + .16f, .228f, .129f, .108f, .092f, hair, 1);
 	}
 }
-static void draw_person(int id, int style, float x, float y, float z, float facing, float gait, float swing) {
+#include "trainer_skin.h"
+static void draw_person(int id, int style, float x, float y, float z, float facing, float gait, float swing, bool speaking) {
+	if (id && motions[id].bones) {
+		int slot = style == 0 && step ? (running ? 3 : 2) : (speaking ? 2 : 1);
+		if (slot == 3 && !motions[id].slot[3].samples) {
+			slot = 2;
+		}
+		if (!motions[id].slot[slot].samples) {
+			slot = 1;
+		}
+		int n = motions[id].slot[slot].samples;
+		if (n) {
+			uint64_t elapsed = speaking && slot == 2 ? motion_clock - speaker_start : motion_clock;
+			float sample = (float)(elapsed % ((uint64_t)(n - 1) * SYSCLOCK_ARM11)) / SYSCLOCK_ARM11;
+			if (style == 0 && slot != 1) {
+				float progress = (float)(stepTicks - step) / stepTicks;
+				sample = .5f * (n - 1) * (progress + gait_phase);
+			}
+			if (draw_trainer(id, slot, sample, x, y, z, facing, 1.54f)) {
+				return;
+			}
+		}
+	}
 	if (id) {
 		place_mesh(id, x, y + swing * .042f, z, facing, 1.54f);
 		return;
@@ -829,7 +851,7 @@ static void event_shapes(const Map *m) {
 		if (obstructs(v->x, v->y, .24f, 1.45f)) {
 			continue;
 		}
-		draw_person(v->art, style, v->x, height_at(m, v->x, v->y), v->y, yaw, 0, 0);
+		draw_person(v->art, style, v->x, height_at(m, v->x, v->y), v->y, yaw, 0, 0, mode == MESSAGE && j == speaker_event);
 	}
 }
 static void world_view(void) {
@@ -849,13 +871,14 @@ static void world_view(void) {
 	float yaw = mode == TITLE ? .24f + sinf(frame * .009f) * .48f : orbit;
 	pose(x, height + .77f, z, yaw, tilt, mode == TITLE ? 7.27f : distance, 2.14f);
 	// Reserve geometry for the lead and interface even on saturated maps.
-	vertexLimit = CAPACITY - 24000;
+	int reserve = motions[player].bones ? max2(12500, meshes[player].n + 6) : 12500;
+	vertexLimit = CAPACITY - reserve - 11500;
 	scenery(m);
-	vertexLimit = CAPACITY - 12500;
+	vertexLimit = CAPACITY - reserve;
 	event_shapes(m);
 	vertexLimit = CAPACITY - 6;
 	float stride = step ? sinf((stepTicks - step) * TAU / (stepTicks * 2)) * (((game.x + game.y) & 1) ? 1 : -1) : 0;
-	draw_person(player, 0, x, height, z, step ? atan2f(stepx, stepy) : face * TAU * .25f, stride, fabsf(stride));
+	draw_person(player, 0, x, height, z, step ? atan2f(stepx, stepy) : face * TAU * .25f, stride, fabsf(stride), false);
 }
 
 // Creatures without assigned art have a small procedural model of their own.
@@ -928,9 +951,26 @@ static void duel_scene(void) {
 		disc(x, .006f, z, 1.33f, 1.11f, ink(0x68b65e));
 		disc(x, .009f, z, 1.10f, .91f, ink(pads[scene]));
 	}
-	shadow(px, .016f, pz, .79f - .08f * a);
-	shadow(fx, .016f, fz, .83f - .08f * b);
+	if (arrival_samples) {
+		if (trainer_id >= 0 && motions[opponent_actor].slot[3].samples) {
+			shadow(1.23f, .016f, -.95f, .62f);
+		}
+		if (motions[player].slot[4].samples) {
+			shadow(-.98f, .016f, 1.03f, .55f);
+		}
+	} else {
+		shadow(px, .016f, pz, .79f - .08f * a);
+		shadow(fx, .016f, fz, .83f - .08f * b);
+	}
 	sendBatch(start, &paper);
+	if (arrival_samples) {
+		float sample = (float)(motion_clock - arrival_start) / SYSCLOCK_ARM11;
+		if (trainer_id >= 0) {
+			draw_trainer(opponent_actor, 3, sample, 1.23f, .02f, -.95f, -.72f, 2.02f);
+		}
+		draw_trainer(player, 4, sample, -.98f, .02f, 1.03f, 2.25f, 1.75f);
+		return;
+	}
 	companion(lead.id, px, .042f + .052f * fabsf(sinf(t)) + .18f * a, pz, 1.92f + .09f * sinf(t * .7f), 1.31f);
 	companion(enemy.id, fx, .043f + .063f * fabsf(cosf(t)) + .2f * b, fz, -.79f + .12f * cosf(t * .8f), 1.72f);
 }

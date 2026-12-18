@@ -1,0 +1,136 @@
+extends SceneTree
+## Project storage, menu routing, GLB bind weights, action sampling and build.
+const Studio = preload("res://mte/studio.tscn")
+const Store = preload("res://mte/project_store.gd")
+const Context = preload("res://mte/context.gd")
+const Project = preload("res://mte/independent.gd")
+const Build = preload("res://mte/independent_build.gd")
+const Motion = preload("res://mte/motion_data.gd")
+const Rig = preload("res://mte/trainer_rig.gd")
+const Catalog = preload("res://mte/asset_catalog.gd")
+var failures := 0
+var store := Store.new()
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(test: bool, reason: String) -> bool:
+	if not test:
+		failures+=1
+		printerr("FAIL ",reason)
+	return test
+
+func triangle(file: String) -> void:
+	var model := Node3D.new()
+	var rig := Skeleton3D.new()
+	rig.name="Rig"
+	model.add_child(rig)
+	rig.owner=model
+	rig.add_bone("Base")
+	rig.add_bone("Tip")
+	rig.set_bone_parent(1,0)
+	rig.set_bone_rest(1,Transform3D(Basis.IDENTITY,Vector3.UP))
+	rig.reset_bone_poses()
+	var instance := MeshInstance3D.new()
+	rig.add_child(instance)
+	instance.owner=model
+	instance.skeleton=NodePath("..")
+	instance.skin=rig.create_skin_from_rest_transforms()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX]=PackedVector3Array([Vector3.LEFT,Vector3.UP,Vector3.RIGHT])
+	arrays[Mesh.ARRAY_BONES]=PackedInt32Array([0,0,0,0,1,0,0,0,0,1,0,0])
+	arrays[Mesh.ARRAY_WEIGHTS]=PackedFloat32Array([1,0,0,0,1,0,0,0,0.5,0.5,0,0])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	instance.mesh=mesh
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	root.add_child(model)
+	check(doc.append_from_scene(model,state)==OK and doc.write_to_filesystem(state,file)==OK,"Generate GLB")
+	model.free()
+
+func test_model(dir: String, args: PackedStringArray) -> void:
+	var sample := not args.is_empty()
+	var model := dir.path_join("test.glb") if not sample else args[0]
+	if not sample: triangle(model)
+	var added := Project.add_asset(model)
+	if not check(added.has("path"),str(added)): return
+	var cfg := Context.read_table("adventure")
+	var ref := {"file":added.path}
+	cfg.standalone.assets.hero=ref
+	if sample: cfg.standalone.assets["actor:trainer"]=ref
+	check(store._json(Context.table_path("adventure"),cfg),"Assign GLB")
+	var rig := Rig.new()
+	var temp := dir.path_join("studio")
+	DirAccess.make_dir_absolute(temp)
+	var obj := rig.load_model(ref,temp)
+	if not check(not obj.is_empty(),rig.error): return
+	check(rig.influences.size()==obj.faces.size()/16*24,"Four bones and four weights per corner")
+	var rest := temp.path_join("rest.p3a")
+	var clip := Motion.read_clip(rest,rig.names)
+	check(clip.size()==rig.names.size()*2,"Bind pose action")
+	if not sample:
+		check(rig.names.size()==2 and rig.parents[1]==0,"Bone hierarchy")
+		check(rig.influences.has(127) or rig.influences.has(128),"Both weights retained")
+	var path := Context.root.path_join(Motion.FOLDER+"/hero-1.p3a")
+	check(store._write(path,FileAccess.get_file_as_bytes(rest)),"Save project clip")
+	var build := Build.new()
+	check(build.compile_world(),build.error)
+	check(build.buffer.data_array.decode_u32(0)==0x3845544d,"MTE8 world")
+	var bad := FileAccess.get_file_as_string(rest).replace(rig.names[0]+"\t0\t","Unknown\t0\t")
+	check(store._write(path,bad.to_utf8_buffer()) and not build.compile_world(),"Wrong joint rejected")
+	check(store._write(path,"P3A\t1\t2\t30\tBroken\n".to_utf8_buffer()) and not build.compile_world(),"Missing samples rejected")
+	check(store._write(path,FileAccess.get_file_as_bytes(rest)),"Restore valid action")
+	if sample:
+		var titles := {"Stand":["hero-1","actor-trainer-1"],"Stride":["hero-2"],"Sprint":["hero-3"],"Greeting":["hero-4","actor-trainer-2","actor-trainer-3"]}
+		for file in DirAccess.get_files_at(temp):
+			if not file.begins_with("clip-"): continue
+			var src := temp.path_join(file)
+			var meta := Motion.header(FileAccess.open(src,FileAccess.READ),false)
+			print("GLB clip ",meta)
+			for assignment in titles.get(meta.name,[]):
+				check(store._write(Context.root.path_join(Motion.FOLDER+"/"+assignment+".p3a"),FileAccess.get_file_as_bytes(src)),assignment)
+		check(Motion.files(Context.root).size()==7,"All player and NPC actions assigned")
+		var maps := Context.read_table("maps")
+		maps.start.events=[{"kind":"trainer","name":"Scout","id":"scout","at":[13.5,9.5],"actor":"trainer"}]
+		check(store._json(Context.table_path("maps"),maps),"Add trainer")
+		print("Rig workspace ",temp)
+	var reader := Catalog.new()
+	check(reader.collect(Context.root,PackedStringArray(),Callable()),reader.error)
+	check(reader.files.any(func(item): return item.path.ends_with("hero-1.p3a") and item.entry.begins_with("Animation/")),"Animation in asset backup")
+	check(build.compile_world(),build.error)
+	var bytes := build.buffer.data_array
+	var pack := args[1] if sample else dir.path_join("sample.mtepack")
+	check(store.pack(pack),store.error)
+	check(store.restore(pack,dir.path_join("restored")),store.error)
+	check(build.compile_world() and bytes==build.buffer.data_array,"Same game data after checkpoint")
+	if sample and failures==0: check(build.build(args[2]),build.error)
+
+func run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var dir := ProjectSettings.globalize_path("user://trainer-"+Crypto.new().generate_random_bytes(8).hex_encode())
+	DirAccess.make_dir_recursive_absolute(dir)
+	for path in ["animations/mte/hero-1.p3a","animations/mte/field-172-3.p3a","animations/mte/battle-27-7.p3a","animations/mte/actor-guide-2.p3a"]:
+		check(Store.allowed(path),"Checkpoint accepts "+path)
+	for path in ["animations/mte/../hero-1.p3a","animations/mte/actor-guide-4.p3a","animations/mte/field-1-0.p3a","animations/mte/hero-6.p3a","animations/mte/field-01-1.p3a","animations/mte/file.blend","animations/mte/hero-1-1.p3a"]:
+		check(not Store.allowed(path),"Checkpoint rejects "+path)
+	var ui = Studio.instantiate()
+	root.add_child(ui)
+	check(not ui.nav.available("motion"),"No project")
+	ui.action="standalone"
+	ui._selected(dir.path_join("Wind Courier.mteproj"))
+	check(ui.nav.available("motion"),"Standalone menu")
+	ui._navigate("motion")
+	await process_frame
+	var panel = ui.get_child(-1)
+	check(panel is Window and panel.title.contains("Trainer animations"),"Open animation tool")
+	panel._open()
+	check("GLB" in panel.status.text,"Missing model guidance")
+	panel.close_requested.emit()
+	await process_frame
+	ui.free()
+	test_model(dir,args)
+	if args.is_empty(): store._clean(dir)
+	print("Trainer motion tests • failures = ",failures)
+	quit(int(failures>0))

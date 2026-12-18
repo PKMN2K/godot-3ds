@@ -21,6 +21,41 @@ The same menu stays visible from startup through editing and building. The highl
 
 **Playtest → Validate project** checks the saved data. **Playtest → Testing in Azahar** explains how to check a built game. **Build → Open build folder** locates the most recent successful build of this project in the current session.
 
+## Edit trainer animations
+
+Open **Characters → Trainer animations** in an MTE-OR project. Select a character and choose **Open Animation Studio**. The separate window uses Porymap3D’s timeline, joint picker and skeletal preview. Actions marked with a dot already have project assignments.
+
+1. Select a slot. Press **Play** or drag the timeline. Pick a joint in the preview or choose it from the joint list.
+2. Edit the current action or choose **New from this pose**. Add rotation or position offsets and press **Set key**. Key the endpoints to control the loop. Undo and redo apply to the current editing session.
+3. To start from a file, choose **Import action** for a sampled Porymap3D .p3a or a matching .blend. Select your installed Blender 4.3 or later when prompted. Use trusted files and bake any drivers first. Blender runs in the background with script auto-execution disabled.
+4. **Retime action** resamples to 30 fps. A 31-sample action spans one second, including both endpoints. **Match slot** uses the original duration on a cartridge. **Export .p3a** saves a portable copy of the resulting samples.
+5. Choose **Assign to project** and confirm the destination slot. This saves the action immediately under animations/mte. You can assign several actions before closing the window. **Clear slot** restores the default. Reopening a saved slot starts a new edit from the baked samples. The undo history and key handles last until you switch actions.
+6. Close Animation Studio, save a checkpoint, then rebuild the game. In Azahar, use both screens and a separate test save. The preview shows joint motion. Check the actual mesh, accessories, foot placement and timing in the game.
+
+### New from 3DS
+
+Attach the original Omega Ruby Rev 2 image under **Game Settings → Select original .3ds**. Choose **Overworld** or **Battle** and the trainer entry. For the male player try overworld entry 172, slot 3 for walking, or battle entry 27, slot 7 for the first partner send-out on Route 101. The same trainer can use different actions across scenes.
+
+Only existing populated GF1 slots are assignable. Use a matching rig for the selected entry, including the same bone names, rest axes, units and hierarchy. The importer uses the target’s foot settings. Use 2–4,096 samples. Keep short actions close to the original length so camera, sound, equipment and event cues still line up. Replacing motion leaves those cues, facial tracks and the model unchanged.
+
+Build a fresh .3ds. The builder combines assignments from both trainer archives with the other project edits. It checks the decoded poses, the changed containers, their compression and the untouched records. The original image stays read-only. Checkpoints can contain game-derived animation samples and should stay private. Opening Animation Studio from the separate Porymap3D map window still uses its independent mod workflow.
+
+### Standalone
+
+In **Assets → Game artwork**, assign a self-contained skinned GLB to the player or an NPC role and save. For an NPC, choose the same actor on the map event. In **Characters → Trainer animations**, select that role and open the studio. You can create a motion directly from the bind pose, select **GLB clips** for actions embedded in the model, or import another file. **GLB clips** appears when the model has eligible actions.
+
+| Character | Slots and playback |
+| --- | --- |
+| Player | Idle loops while still. Walk and Run span two steps per cycle. Hold B on a map that allows running. Run falls back to Walk, then Idle. |
+| NPC | Idle loops on the map. Conversation plays while speaking to that event. Characters using the same role share its assignments. |
+| Player and opposing trainer | Battle entrance plays once before commands. The longer action determines the duration. Press A, B or tap the lower screen to skip. |
+
+Use one armature with 1–96 bones, up to four weights per vertex, and up to 8,192 triangles. Skin every visible mesh to the same armature. Export an upright model facing positive Z, with the feet at ground level. Apply object transforms before rigging. Keep movement in place. Use matching local bone transforms, scale and joint names for .blend and .p3a actions. The editor does not automatically retarget different rigs or solve external IK constraints.
+
+A standalone action allows up to 301 samples at 30 fps (10 seconds). The clip picker reads up to 64 embedded bone animations of at most 10 seconds. Other actions can be shortened in Blender or Animation Studio. The 12 MiB compiled world budget includes mesh weights and 48 bytes per bone per sample. Shorten clips or simplify the rig if you run out of space. A clear slot falls back to the default model or another available movement clip. Rebuild as .cia to play the result.
+
+Checkpoints include the assigned .p3a files and standalone GLBs. Keep source .blend projects under CustomAssets and use **Project → Asset backups** to preserve them.
+
 ## Build a connected world
 
 A location is a folder for related maps. For example, put a town, the inside of its Pokémon Center and the upstairs room in the same location group. Each playable map has its own zone entry. Changing a group leaves the map IDs and travel links intact.
@@ -126,7 +161,7 @@ If only `project.mteproj` remains and there is no project data, use **Recover an
 
 Studio scans `models`, `layouts`, `opening`, `assets`, `audio`, `textures`, `animations`, `sprites`, `music`, `sounds`, `tilesets`, `art` and `CustomAssets` under the project. External selections apply to the current session. Keep your own originals inside `CustomAssets` to include them automatically next time. Recovered external sources are placed there too.
 
-Common supported formats include BLEND, OBJ, MTL, GLB, FBX, SMD, PNG, WEBP, PSD, WAV, OGG, MP3, MIDI, MP4, P3L, P3T and MTETILES. The extension list is in `mte/asset_catalog.gd`. Backup support does not change game import formats or rendering limits. Pack glTF buffers into a GLB before export. Loose BIN files, executables, scripts, nested ZIPs, dotfiles, original ROMs, extracted MapWork trees, game builds and player saves are outside the backup. Use dedicated source folders and check the skipped types. Map edits can include game-derived information. Keep your sets private.
+Common supported formats include BLEND, OBJ, MTL, GLB, FBX, SMD, PNG, WEBP, PSD, WAV, OGG, MP3, MIDI, MP4, P3L, P3T, P3A and MTETILES. The extension list is in `mte/asset_catalog.gd`. Backup support does not change game import formats or rendering limits. Pack glTF buffers into a GLB before export. Loose BIN files, executables, scripts, nested ZIPs, dotfiles, original ROMs, extracted MapWork trees, game builds and player saves are outside the backup. Use dedicated source folders and check the skipped types. Map edits can include game-derived information. Keep your sets private.
 
 ### Resume
 
@@ -255,7 +290,7 @@ A legacy standalone record that relies on actual trading, Beauty, affection, con
 
 ### Art and terrain
 
-Select the destination in **Assign to**, then choose **Import artwork…**. Launcher and title images accept PNG, JPEG and WebP. Use a square launcher icon and a 400 × 240 background. Player, NPC, species and terrain slots also accept embedded GLB 2.0 files and converted objects. Keep input files under 16 MiB and images at most 4096 pixels per side. GLB imports use the static pose with 1–16 triangle surfaces, base colors and embedded textures, UVs in the unit square, and up to 8,192 triangles.
+Select the destination in **Assign to**, then choose **Import artwork…**. Launcher and title images accept PNG, JPEG and WebP. Use a square launcher icon and a 400 × 240 background. Player, NPC, species and terrain slots also accept embedded GLB 2.0 files and converted objects. Keep input files under 16 MiB and images at most 4096 pixels per side. GLB imports start in the static pose. Use 1–16 triangle surfaces, base colors and embedded textures, UVs in the unit square, and up to 8,192 triangles.
 
 To use a scene, choose a named .blend or .obj with its materials, then select your trusted Blender executable when prompted. You can also open a .mtetiles file directly. **Tile libraries** lists the converted objects. Select the object and choose **Assign selected object**. Repeat for each brush or character using the same library. The painter uses a shared project palette of six ground and five detail slots. A slot retains its collision and encounter behavior when its appearance changes. Studio makes a 2D thumbnail for painting. The standalone game keeps the terrain mesh, fits the XZ footprint to a cell and renders the relief, props and characters with a perspective camera and depth testing. For solid 3D characters, assign models. A plain image on a character slot remains a flat cutout facing the camera. The lower map, menus and portraits use 2D graphics. Objects occupy one grid cell. Add extra collision tiles for larger footprints.
 
@@ -265,7 +300,7 @@ To use a scene, choose a named .blend or .obj with its materials, then select yo
 - Hold L or R to orbit the player, or drag on the lower map. Press L and R together to face north. Press Select or tap the partner portrait to cycle between walking, street-level and overhead views. Stereoscopic output is disabled.
 - In battle use the D-pad and A or touch a command. Fight opens up to four moves. Select a move to use it. B returns to commands. Bag offers the first available healing and capture items. Capture and escape work only in wild battles. Party switches the lead. The first six partners travel with you. Extra catches go to storage. Select a healthy partner at a terminal to exchange it with your lead. Healing events restore the traveling party and PP.
 - The native singles engine uses move priority, Speed, accuracy, physical and special stats, the project type chart, same-type bonuses, critical hits, PP and experience yield. The move form edits priority and condition chance. Advanced JSON supports stage changes, self targeting for secondary effects, drain and recoil. Conditions include sleep, paralysis, freeze, burn and poison.
-- This is an original engine with its own test content. Current simplifications include fixed IVs of 15, no EV investment, one cubic growth curve, automatic use of the four most recently learned moves and XP for the active partner. Held items can trigger evolution. The ability language supports the triggers and effects listed above. Doubles, held-item battle effects, general-purpose game scripts and imported skeletal animation remain outside this version. The in-game font is designed for English.
+- This is an original engine with its own test content. Current simplifications include fixed IVs of 15, no EV investment, one cubic growth curve, automatic use of the four most recently learned moves and XP for the active partner. Held items can trigger evolution. The ability language supports the triggers and effects listed above. Doubles, held-item battle effects, general-purpose game scripts and creature animation imports remain outside this version. The in-game font is designed for English.
 - Limits include 64 maps of up to 256 × 256 cells, 256 events and 128 encounter entries per map, 512 species, 1,024 moves, 128 items, 512 trainers, 512 total party and stored creatures, 255 native graphics, 100,000 total triangles across assigned models and 12 MiB of compiled data.
 - Every new project generates a five-digit ID between E0000 and EFFFF. Check the displayed title ID before installing, since independently generated IDs can collide. Save files on the emulated SD card use the installation and project identifiers. Keep table and event order stable for compatible updates. The CIA uses a test signature. Hardware installation is unverified.
 

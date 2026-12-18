@@ -48,7 +48,7 @@ function editor_check() {
 editor_check --import
 editor_check --quit-after 3
 mkdir -p "$work/fieldkit/tests"
-for name in ctr_source ctr_maps mte_project paint_tools paint_document opening standalone pokemon battle_database ability_rules evolution audio sound_banks world navigation asset_backup project_open; do
+for name in ctr_source ctr_maps mte_project paint_tools paint_document opening standalone pokemon battle_database ability_rules motion evolution audio sound_banks world navigation asset_backup project_open; do
     file="tests/${name}_test.gd"
     cp "fieldkit/$file" "$work/fieldkit/$file"
     editor_check --script "res://$file"

@@ -5,6 +5,8 @@ const Context = preload("context.gd")
 const Rules = preload("pokemon_rules.gd")
 const Project = preload("independent.gd")
 const Store = preload("project_store.gd")
+const Motion = preload("motion_data.gd")
+const Rig = preload("trainer_rig.gd")
 const Art = preload("independent_art.gd")
 const Tiles = preload("res://addons/map_painter/tiles.gd")
 const AbilityRules = preload("ability_rules.gd")
@@ -361,6 +363,22 @@ func _evolutions(species: Dictionary, moves: Dictionary, items: Dictionary, maps
 				_evo_clause(int(c[0]),c[1],refs)
 	return error.is_empty()
 
+func _animations(data: Dictionary, files: PackedStringArray) -> bool:
+	var groups := {}
+	for path in files:
+		var slot := Motion.parse_path(path)
+		if not asset_ids.has(slot.art):
+			return _fail("Assign a skinned GLB or clear the animation for "+slot.label+".")
+		if not groups.has(slot.art): groups[slot.art]=[]
+		groups[slot.art].append(path)
+	_word(groups.size())
+	for slot in groups:
+		var rig := Rig.new()
+		var model := rig.load_model(data.assets[slot])
+		if model.is_empty() or not rig.write(buffer,model,asset_ids[slot],groups[slot]):
+			return _fail(slot+" • "+rig.error)
+	return true
+
 func compile_world() -> bool:
 	error = ""
 	asset_ids.clear()
@@ -380,8 +398,9 @@ func compile_world() -> bool:
 	if maps.size()>64 or species.size()>512 or moves.size()>1024 or items.size()>128 or trainers.size()>512:
 		return _fail("Native limits are 64 maps, 512 species, 1,024 moves, 128 items and 512 trainers.")
 	battle = Battle.local(cfg,species)
-	extended = AbilityRules.extended(battle.abilities,moves)
-	_word(0x3745544d if extended else 0x3645544d)
+	var clips := Motion.files(Context.root)
+	extended = not clips.is_empty() or AbilityRules.extended(battle.abilities,moves)
+	_word(0x3845544d if not clips.is_empty() else (0x3745544d if extended else 0x3645544d))
 	_word(data.uid.hex_to_int())
 	_word(Context.project_id.sha256_text().left(8).hex_to_int())
 	_text(cfg.title)
@@ -440,6 +459,8 @@ func compile_world() -> bool:
 		if not _map(row,ids,species.keys(),items.keys(),trainers.keys()):
 			return false
 	if not _evolutions(species,moves,items,maps):
+		return false
+	if not clips.is_empty() and not _animations(data,clips):
 		return false
 	audio = preload("audio_bank.gd").new()
 	if not audio.open(Context.root) or not audio.compile(buffer,species,maps,trainers):

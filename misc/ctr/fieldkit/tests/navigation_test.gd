@@ -169,7 +169,7 @@ func run() -> void:
 	check(store.create_card(base.path_join("Cove"),draft),"Create cartridge project")
 	studio._opened_project("")
 	await layout("settings")
-	for command in ["pokemon","pokedex","maps","build","output"]:
+	for command in ["pokemon","pokedex","maps","motion","build","output"]:
 		blocked(command)
 	choose("link")
 	check(studio.workspace.dialog.visible,"Select source")
@@ -203,6 +203,7 @@ func cartridge(args: PackedStringArray) -> void:
 	card._chosen(args[0])
 	while card.busy(): await process_frame
 	check(nav.linked and not nav.locked,"Linked")
+	check(nav.available("motion"),"Animations enabled with a linked image")
 	if not nav.linked:
 		return
 	for command in ["moves","trainers","items","hero","check"]:

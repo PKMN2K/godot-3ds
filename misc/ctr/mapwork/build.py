@@ -129,7 +129,29 @@ def compile_jar(pory, tmp):
     classes = tmp / "classes"
     classes.mkdir()
     with ZipFile(io.BytesIO(pory.read("Porymap3D/source/Porymap3D-0.5-source.zip"))) as source:
+        from motion_patch import project_studio, standalone_exporter
         from tiles_patch import patch
+
+        root = "Porymap3D/src/ctrmap/"
+        for name, result in (
+            ("humaninterface/AnimationStudio.java", "ProjectAnimationStudio.java"),
+            ("formats/animation/GfMotion.java", "GfMotion.java"),
+            ("formats/animation/BlenderBridge.java", "BlenderBridge.java"),
+        ):
+            text = source.read(root + name).decode("utf-8").replace("\r\n", "\n")
+            if result == "BlenderBridge.java":
+                text = change(
+                    text,
+                    'getResourceAsStream("/ctrmap/resources/porymap_animation.py")',
+                    'getResourceAsStream(Boolean.getBoolean("mte.glbRig") ? "/ctrmap/resources/mte_animation.py" : "/ctrmap/resources/porymap_animation.py")',
+                )
+            elif result == "GfMotion.java":
+                text = change(text, "private Skeleton(int count)", "public Skeleton(int count)")
+            else:
+                text = project_studio(text, change)
+            dest = tmp / result
+            dest.write_text(text, encoding="utf-8")
+            sources.append(dest)
 
         for name in (
             "Workspace.java",
@@ -168,6 +190,8 @@ def compile_jar(pory, tmp):
         check=True,
     )
     modified = {f.relative_to(classes).as_posix(): f.read_bytes() for f in classes.rglob("*.class")}
+    script = pory.read("Porymap3D/blender/porymap_animation.py").decode("utf-8").replace("\r\n", "\n")
+    modified["ctrmap/resources/mte_animation.py"] = standalone_exporter(script, change).encode("utf-8")
     modified["ctrmap/resources/mte_tiles.py"] = (ROOT / "blender/mte_tiles.py").read_bytes()
     jar = io.BytesIO()
     with ZipFile(jar, "w", ZIP_DEFLATED) as out, ZipFile(io.BytesIO(original)) as old:
@@ -196,6 +220,9 @@ EDITOR_FILES = {
     "mte/audio_bank.gd",
     "mte/audio_card.gd",
     "mte/audio_editor.gd",
+    "mte/motion_data.gd",
+    "mte/motion_editor.gd",
+    "mte/trainer_rig.gd",
     "mte/audio_codec.gd",
     "mte/asset_dialog.gd",
     "mte/asset_catalog.gd",

@@ -15,7 +15,7 @@ const SKIP_DIRS := ["mapwork","romfs","exefs","ctr","build","builds","node_modul
 const FORMATS := {
 	"Models": "blend obj mtl glb gltf fbx dae ply stl smd qc bch bcres bcmdl mdx mdl m3 vrm usd usda usdc abc 3dm",
 	"Artwork": "png apng jpg jpeg webp bmp gif tif tiff tga dds ktx ktx2 exr hdr psd psb kra xcf ora ase aseprite pxo palette pal gpl ico blp",
-	"Animation": "bvh anim anm bcanm bcskla bcmata bcvis bck vta psa",
+	"Animation": "p3a bvh anim anm bcanm bcskla bcmata bcvis bck vta psa",
 	"Audio": "wav ogg opus mp3 flac aif aiff m4a mid midi sf2 it mod xm s3m bcstm bcwav brstm bfwav",
 	"Video": "ogv mp4 mov webm avi",
 	"Tilesets": "p3t mtetiles tsx tsj",

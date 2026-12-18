@@ -2,6 +2,7 @@ extends RefCounted
 ## Source-backed game card target. No key handling or signing.
 const Pokemon = preload("pokemon_card.gd")
 const Rules = preload("pokemon_rules.gd")
+const Motion = preload("motion_data.gd")
 const Maps = preload("map_tools.gd")
 ## All offsets are derived again from the local source, never from a project.
 const TARGET := "ctr-source"
@@ -371,10 +372,12 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 	digest = ""
 	if not error.is_empty():
 		return false
-	var has_maps := not project_root.is_empty() and FileAccess.file_exists(project_root.path_join(Maps.DELTA))
+	error = Motion.validate(project_root,true)
+	if not error.is_empty(): return false
+	var has_project_edits := not project_root.is_empty() and (FileAccess.file_exists(project_root.path_join(Maps.DELTA)) or not Motion.files(project_root).is_empty())
 	if not project_root.is_empty() and FileAccess.file_exists(project_root.path_join(Maps.PENDING)):
 		return _fail(Maps.FINISH)
-	if has_maps:
+	if has_project_edits:
 		error = Maps.validate(project_root, plan.source_sha256)
 		if not error.is_empty():
 			return false
@@ -397,9 +400,9 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 	if ok and not audio.prepare(project_root):
 		ok = _fail(audio.error)
 	var has_audio := not audio.stage.is_empty()
-	if ok and (has_maps or not edits.is_empty() or has_audio):
-		_progress(callback, 86, "Repacking Pokémon, maps, events and audio")
-		var report := Pokemon.repack(ProjectSettings.globalize_path(tmp),plan,project_root,has_maps,edits,audio.stage)
+	if ok and (has_project_edits or not edits.is_empty() or has_audio):
+		_progress(callback, 86, "Repacking Pokémon, maps, events, animations and audio")
+		var report := Pokemon.repack(ProjectSettings.globalize_path(tmp),plan,project_root,has_project_edits,edits,audio.stage)
 		if not report.ok:
 			ok = _fail(report.message)
 		else:
@@ -413,7 +416,7 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 	if ok:
 		_progress(callback, 88, "Checking the finished image")
 		digest = FileAccess.get_sha256(tmp)
-		if digest.is_empty() or (not has_audio and not has_maps and edits.is_empty() and plan.species.is_empty() and plan.get("pokemon",{}).is_empty() and plan.get("pokedex",{}).is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
+		if digest.is_empty() or (not has_audio and not has_project_edits and edits.is_empty() and plan.species.is_empty() and plan.get("pokemon",{}).is_empty() and plan.get("pokedex",{}).is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
 			ok = _fail("Output checksum failed. No build was kept.")
 	if ok and (FileAccess.file_exists(destination) or DirAccess.rename_absolute(tmp, destination) != OK):
 		ok = _fail("The destination already exists or could not be finalized.")

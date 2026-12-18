@@ -12,7 +12,7 @@ The same ten menus stay at the top of Studio in both project types. The row belo
 | World | Group zones, create maps, edit properties, link doors, place pins, paint terrain or sync cartridge maps |
 | Events | Edit map events, NPC dialog and warps |
 | Database | Edit Pokémon, Pokédex entries, abilities, natures, types and matchups. Standalone projects also have moves, trainers and items |
-| Characters | Place NPCs or assign standalone player and rival artwork |
+| Characters | Edit trainer animations, place NPCs or assign standalone player and rival artwork |
 | Assets | Import music and cries, assign artwork or open the map tools for models and scenery |
 | Presentation | Edit the game label or choose standalone title artwork and introduction |
 | Game Settings | Change startup settings or reattach the original .3ds |
@@ -20,6 +20,41 @@ The same ten menus stay at the top of Studio in both project types. The row belo
 | Build | Create a .cia or .3ds and find the last successful build in this session |
 
 In a cartridge project, choose **Game Settings → Select original .3ds** to reconnect the source. Map tools open a zone list with instructions for the selected task. Choose a zone and open it in Porymap3D. Save and close that separate window to return to Studio. Changes must finish syncing before you build.
+
+## Edit trainer animations
+
+Open **Characters → Trainer animations** in an MTE-OR project. Select a character and choose **Open Animation Studio**. The separate window uses Porymap3D’s timeline, joint picker and skeletal preview. Actions marked with a dot already have project assignments.
+
+1. Select a slot. Press **Play** or drag the timeline. Pick a joint in the preview or choose it from the joint list.
+2. Edit the current action or choose **New from this pose**. Add rotation or position offsets and press **Set key**. Key the endpoints to control the loop. Undo and redo apply to the current editing session.
+3. To start from a file, choose **Import action** for a sampled Porymap3D .p3a or a matching .blend. Select your installed Blender 4.3 or later when prompted. Use trusted files and bake any drivers first. Blender runs in the background with script auto-execution disabled.
+4. **Retime action** resamples to 30 fps. A 31-sample action spans one second, including both endpoints. **Match slot** uses the original duration on a cartridge. **Export .p3a** saves a portable copy of the resulting samples.
+5. Choose **Assign to project** and confirm the destination slot. This saves the action immediately under animations/mte. You can assign several actions before closing the window. **Clear slot** restores the default. Reopening a saved slot starts a new edit from the baked samples. The undo history and key handles last until you switch actions.
+6. Close Animation Studio, save a checkpoint, then rebuild the game. In Azahar, use both screens and a separate test save. The preview shows joint motion. Check the actual mesh, accessories, foot placement and timing in the game.
+
+### New from 3DS
+
+Attach the original Omega Ruby Rev 2 image under **Game Settings → Select original .3ds**. Choose **Overworld** or **Battle** and the trainer entry. For the male player try overworld entry 172, slot 3 for walking, or battle entry 27, slot 7 for the first partner send-out on Route 101. The same trainer can use different actions across scenes.
+
+Only existing populated GF1 slots are assignable. Use a matching rig for the selected entry, including the same bone names, rest axes, units and hierarchy. The importer uses the target’s foot settings. Use 2–4,096 samples. Keep short actions close to the original length so camera, sound, equipment and event cues still line up. Replacing motion leaves those cues, facial tracks and the model unchanged.
+
+Build a fresh .3ds. The builder combines assignments from both trainer archives with the other project edits. It checks the decoded poses, the changed containers, their compression and the untouched records. The original image stays read-only. Checkpoints can contain game-derived animation samples and should stay private. Opening Animation Studio from the separate Porymap3D map window still uses its independent mod workflow.
+
+### Standalone
+
+In **Assets → Game artwork**, assign a self-contained skinned GLB to the player or an NPC role and save. For an NPC, choose the same actor on the map event. In **Characters → Trainer animations**, select that role and open the studio. You can create a motion directly from the bind pose, select **GLB clips** for actions embedded in the model, or import another file. **GLB clips** appears when the model has eligible actions.
+
+| Character | Slots and playback |
+| --- | --- |
+| Player | Idle loops while still. Walk and Run span two steps per cycle. Hold B on a map that allows running. Run falls back to Walk, then Idle. |
+| NPC | Idle loops on the map. Conversation plays while speaking to that event. Characters using the same role share its assignments. |
+| Player and opposing trainer | Battle entrance plays once before commands. The longer action determines the duration. Press A, B or tap the lower screen to skip. |
+
+Use one armature with 1–96 bones, up to four weights per vertex, and up to 8,192 triangles. Skin every visible mesh to the same armature. Export an upright model facing positive Z, with the feet at ground level. Apply object transforms before rigging. Keep movement in place. Use matching local bone transforms, scale and joint names for .blend and .p3a actions. The editor does not automatically retarget different rigs or solve external IK constraints.
+
+A standalone action allows up to 301 samples at 30 fps (10 seconds). The clip picker reads up to 64 embedded bone animations of at most 10 seconds. Other actions can be shortened in Blender or Animation Studio. The 12 MiB compiled world budget includes mesh weights and 48 bytes per bone per sample. Shorten clips or simplify the rig if you run out of space. A clear slot falls back to the default model or another available movement clip. Rebuild as .cia to play the result.
+
+Checkpoints include the assigned .p3a files and standalone GLBs. Keep source .blend projects under CustomAssets and use **Project → Asset backups** to preserve them.
 
 ## Build a connected world
 
@@ -217,7 +252,7 @@ Designs can span up to 8 × 8 regions. An object must fit inside one region. Who
 - A checkpoint includes the plan, manifest, optional data/field.mted and .p3l, .p3t and .mtetiles files saved directly under layouts. It excludes source .blend and .obj files. Choose **Asset backups…** to include those originals alongside your editable project. It omits the original image, extracted game tree, executable, save and machine paths. Map changes can contain game-derived data. Keep these checkpoints private. The limits are 64 MiB per file, 256 MiB total and 4,096 entries.
 - If the editor closes unexpectedly, open **World → Sync map changes**. Pending changes block builds, checkpoints and asset backups until sync completes. If an extraction is damaged, back up the whole project first. Restore a checked checkpoint into a fresh directory and reattach the original.
 - For an expanded map table the builder regenerates the matching executable changes from the original code and new table. It repacks archives in a temporary copy, updates file locations and integrity tables and preserves secondary partitions. Do not layer the same changes over the rebuilt image. Modified cards are unsigned and intended for emulator testing.
-- The separate animation editor exports its own mod. Those standalone exports are outside the map checkpoint.
+- Trainer actions assigned through Characters are included in project checkpoints. Separate LayeredFS exports from the map window remain outside them.
 
 ## Build from source
 
