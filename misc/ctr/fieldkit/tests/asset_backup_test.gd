@@ -6,6 +6,7 @@ const Backup = preload("res://mte/asset_backup.gd")
 const Catalog = preload("res://mte/asset_catalog.gd")
 const Maps = preload("res://mte/map_tools.gd")
 const Studio = preload("res://mte/studio.tscn")
+const PLAYER_SAVE := "old.sav"  # codespell:ignore sav
 var failures := 0
 var store := Store.new()
 var base: String
@@ -24,7 +25,7 @@ func _run() -> void:
 	for path in ["../bad.png","CustomAssets/../bad.png","CustomAssets/CON.obj","C:/tmp/file.obj",
 			"models/Bad.gd","layouts/MapWork/art.png","data/foo.json","data/../foo.json",
 			"CustomAssets/hi\\file.obj","CustomAssets/bad:stream.png","CustomAssets/bad.exe",
-			"CustomAssets/test.3ds","CustomAssets/sample.sav","MapWork/image.png"]:
+			"CustomAssets/test.3ds","CustomAssets/" + PLAYER_SAVE,"MapWork/image.png"]:
 		check(not Catalog.valid_path(path),"accepted "+path)
 	var studio = Studio.instantiate()
 	root.add_child(studio)
@@ -50,7 +51,7 @@ func _run() -> void:
 	check(store._write(art.path_join("Tex/a.png"),"texture".to_utf8_buffer()),"Texture fixture")
 	check(store._write(art.path_join("Scene.obj"),"mtllib Scene.mtl".to_utf8_buffer()),"OBJ")
 	check(store._write(art.path_join("Scene.mtl"),"map_Kd Tex/a.png".to_utf8_buffer()),"Material")
-	for name in ["old.sav","build.cia","rom.3ds","plugin.gd","MapWork/foo.png"]:
+	for name in [PLAYER_SAVE,"build.cia","rom.3ds","plugin.gd","MapWork/foo.png"]:
 		store._write(art.path_join(name),PackedByteArray([1]))
 	var out := base.path_join("backup")
 	ui._append_sources(PackedStringArray([art]))

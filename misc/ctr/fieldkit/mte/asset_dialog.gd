@@ -314,7 +314,7 @@ func _close() -> void:
 	if busy():
 		dismiss.disabled = true
 		job.cancel()
-		_message("Cancelling and cleaning up…")
+		_message("Canceling and cleaning up…")
 	else:
 		hide()
 
