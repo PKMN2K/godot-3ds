@@ -4,7 +4,8 @@ extends RefCounted
 ## History snapshots never share editable arrays with the working copy.
 
 const Records = preload("../field_guide/records.gd")
-const LAYERS := {"ground": ".gpscwb", "detail": ".trfxh", "block": ".#"}
+const Brush = preload("brush.gd")
+const LAYERS := {"ground": ".gpscwb", "detail": "." + Brush.DETAIL, "block": ".#"}
 const RADIUS := 0.32
 const HISTORY_LIMIT := 48
 
@@ -136,7 +137,7 @@ static func free_at(map: Dictionary, point: Vector2) -> bool:
 			if x < 0 or z < 0 or x >= area.size.x or z >= area.size.y or not _touches(local, Rect2(x, z, 1, 1)):
 				continue
 			for layer in LAYERS:
-				if paint.has(layer) and paint[layer][z][x] in "wtrf#":
+				if paint.has(layer) and paint[layer][z][x] in "wtrf#^v<>|-":
 					return false
 	return true
 
@@ -203,6 +204,35 @@ static func _structure(table: Dictionary) -> String:
 	return ""
 
 
+static func _travel_error(row: Dictionary) -> String:
+	var layers: Dictionary = row.get("paint", {})
+	if not layers.has("detail"):
+		return ""
+	var origin := Brush.bounds(row).position
+	for y in layers.detail.size():
+		var line: String = layers.detail[y]
+		for x in line.length():
+			var code := line[x]
+			if not Brush.TRAVEL.has(code):
+				continue
+			var at := origin + Vector2i(x, y)
+			if not row.get("world", {}).get("cycle", true):
+				return "Enable cycling in Map Properties to use rails or slopes."
+			if Brush.read(row, "ground", at) == "w" or Brush.read(row, "block", at) == "#":
+				return "Paint rails and slopes on clear ground or bridges at %s." % at
+			for wall in row.get("barriers", []):
+				if _box(wall).intersects(Rect2(Vector2(at), Vector2.ONE)):
+					return "Remove the barrier on the rail or slope at %s." % at
+			for event in row.events:
+				if Vector2i(floori(event.at[0]), floori(event.at[1])) == at:
+					return "Move the event off the rail or slope at %s." % at
+			if Brush.DOWNHILL.has(code):
+				var next: Vector2i = at + Brush.DOWNHILL[code]
+				if Brush.read(row, "detail", next) != code and not free_at(row, Vector2(next) + Vector2(0.5, 0.5)):
+					return "Leave a clear landing downhill of the slope at %s." % at
+	return ""
+
+
 func validate() -> String:
 	if maps.is_empty():
 		return "Load at least one map."
@@ -224,6 +254,9 @@ func validate() -> String:
 			elif event.kind == "pickup" and (not Records._has("items", event.get("item")) or not Records._integer(event.get("count"), 1, 999999)):
 				return "%s needs a valid item and count for %s." % [id, event.id]
 		problem = Records.validate("maps", copy)
+		if not problem.is_empty():
+			return "%s • %s" % [id, problem]
+		problem = _travel_error(row)
 		if not problem.is_empty():
 			return "%s • %s" % [id, problem]
 		if not row.get("encounters", []).any(func(e): return e.get("method","grass")=="grass"):

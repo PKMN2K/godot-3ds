@@ -96,7 +96,7 @@ static bool target_cell(int method) {
 			}
 			visited_cell[u][v] = 1;
 			int x = game.x + u - RADIUS, y = game.y + v - RADIUS;
-			if (!can_walk(x, y)) {
+			if (!can_walk(x, y) || terrain_at(x, y) >= SLIP_E) {
 				continue;
 			}
 			bool door = false;

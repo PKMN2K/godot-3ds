@@ -18,7 +18,8 @@ const SUB := Color("aeccdc")
 const MINT := Color("60e1be")
 const AMBER := Color("ffd276")
 const TERRAIN := {"g":"Lawn", "p":"Path", "s":"Sand", "c":"Stone", "w":"Water", "b":"Bridge",
-	"t":"Tree", "r":"Rock", "f":"Fence", "x":"Flowers", "h":"Tall grass", "#":"Block"}
+	"t":"Tree", "r":"Rock", "f":"Fence", "x":"Flowers", "h":"Tall grass", "#":"Block",
+	"|":"Rail N/S", "-":"Rail E/W", "^":"Slope N", "v":"Slope S", "<":"Slope W", ">":"Slope E"}
 const EVENTS := {"select":"Edit / move", "spawn":"Spawn", "talk":"Sign / NPC", "trainer":"Trainer",
 	"warp":"Warp", "pickup":"Item", "shop":"Shop", "heal":"Heal", "storage":"Storage"}
 const TOOLS := {"brush":"Brush", "rect":"Rectangle", "fill":"Fill", "erase":"Eraser"}
@@ -255,6 +256,14 @@ func _header(shell: Node) -> void:
 	check_button = _button(bar, "Check map", _check_map, "Check terrain, spawn points and event links without saving", true)
 
 
+func _terrain_hint(key: String, fallback: String) -> String:
+	if Brush.DOWNHILL.has(key):
+		return "Arrow points uphill. Use a Mach Bike to climb. Keep the bottom clear."
+	if Brush.TRAVEL.has(key):
+		return "Ride along the beam on an Acro Bike. Hold B and a side direction to hop."
+	return HINT.get(key, fallback)
+
+
 func _sidebar(parent: Node) -> void:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _style(PANEL, 0, 10))
@@ -278,9 +287,12 @@ func _sidebar(parent: Node) -> void:
 	tile_grid.add_theme_constant_override("v_separation", 5)
 	tile_grid.add_theme_constant_override("h_separation", 5)
 	scroll.add_child(tile_grid)
+	var standalone := not Context.root.is_empty() and Context.read_table("adventure").has("standalone")
 	for key in TERRAIN.merged(EVENTS):
+		if Brush.TRAVEL.has(key) and not standalone:
+			continue
 		var label: String = TERRAIN.get(key, EVENTS.get(key, ""))
-		var hint: String = HINT.get(key, label)
+		var hint := _terrain_hint(key, label)
 		if custom_brushes.has(key):
 			label = custom_brushes[key]
 			hint = label + "  /  " + hint
@@ -383,7 +395,7 @@ func _pick(key: String) -> void:
 	if key.length() == 1 and board.tool == "erase":
 		board.tool = "brush"
 	_tool(board.tool)
-	info.text = HINT.get(key, "Click a tile to place an event." if event_mode else "Right-click to erase this layer. Alt-click to sample.")
+	info.text = _terrain_hint(key, "Click a tile to place an event." if event_mode else "Right-click to erase this layer. Alt-click to sample.")
 	if custom_brushes.has(key):
 		info.text = custom_brushes[key] + "  /  " + info.text
 	board.queue_redraw()

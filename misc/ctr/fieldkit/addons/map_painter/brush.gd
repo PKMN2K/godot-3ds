@@ -3,7 +3,10 @@ extends RefCounted
 ## A cell is identified by the integer world coordinates of its NW corner.
 ## Only added strokes belong to paint. Erasing '.' exposes the original map.
 const GROUND := "gpscwb"
-const DETAIL := "trfxh"
+# Arrows point uphill. The packed tags describe the downhill direction.
+const TRAVEL := {"^":0x6c, "v":0x6b, "<":0x69, ">":0x6a, "|":0x6d, "-":0x6e}
+const DOWNHILL := {"^":Vector2i.DOWN, "v":Vector2i.UP, "<":Vector2i.RIGHT, ">":Vector2i.LEFT}
+const DETAIL := "trfxh^v<>|-"
 const LAYERS := ["ground", "detail", "block"]
 
 

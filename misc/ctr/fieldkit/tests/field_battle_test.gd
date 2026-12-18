@@ -1,5 +1,7 @@
 extends SceneTree
 ## A small playable route. Pass output checkpoint and CIA paths to build it.
+const Brush = preload("res://addons/map_painter/brush.gd")
+const Tiles = preload("res://addons/map_painter/tiles.gd")
 const Store = preload("res://mte/project_store.gd")
 const Context = preload("res://mte/context.gd")
 const Build = preload("res://mte/independent_build.gd")
@@ -44,6 +46,15 @@ func route() -> void:
 				detail+="x" if z==7 and x in [12,13,17] else "."
 		field.paint.ground.append(ground)
 		field.paint.detail.append(detail)
+	for z in [8,9]:
+		Brush.line(field,"detail",Vector2i(4,z),Vector2i(10,z),"-",1)
+	Brush.line(field,"detail",Vector2i(4,3),Vector2i(4,7),"|",1)
+	Brush.line(field,"detail",Vector2i(12,3),Vector2i(12,5),"^",1)
+	Brush.line(field,"detail",Vector2i(14,3),Vector2i(14,4),"v",1)
+	Brush.line(field,"detail",Vector2i(17,3),Vector2i(19,3),"<",1)
+	Brush.line(field,"detail",Vector2i(17,4),Vector2i(19,4),">",1)
+	for brush in Brush.TRAVEL:
+		check(Brush.layer(brush)=="detail" and Tiles._build(brush,0).get_width()==16,"Travel brush "+brush)
 	field.encounters[2].method="missing"
 	check(not Records.validate("maps",field).is_empty(),"Invalid habitat rejected")
 	field.encounters[2].method="fish"
@@ -95,15 +106,35 @@ func run() -> void:
 	if check(build.compile_world(),build.error):
 		var bytes := build.buffer.data_array
 		check(bytes.decode_u32(0)==0x3945544d,"Field data format")
+		var originals := Context.read_table("maps")
+		for value in ["w","#","|","v"]:
+			var conflict: Dictionary = originals.duplicate(true)
+			var tile := Vector2i(4,5) if value in "w#" else Vector2i(12,6)
+			Brush.line(conflict.start,Brush.layer(value),tile,tile,value,1)
+			write("maps",conflict)
+			check(not build.compile_world(),"Reject blocked track or landing "+value)
+		var disabled: Dictionary = originals.duplicate(true)
+		disabled.start.world.cycle=false
+		write("maps",disabled)
+		check(not build.compile_world(),"No rails on cycling-disabled maps")
+		var blocked: Dictionary = originals.duplicate(true)
+		blocked.start.spawn=[4.5,5.5]
+		write("maps",blocked)
+		check(not build.compile_world(),"No spawn on rail")
+		write("maps",originals)
 		var paced := Context.read_table("species")
 		paced.moss.surf_pace=4
 		write("species",paced)
 		check(not build.compile_world(),"Invalid Surf pace rejected")
 		paced.moss.surf_pace=3
 		write("species",paced)
-		if "--travel" in args:
+		if "--travel" in args or "--terrain" in args:
 			var demo := Context.read_table("maps")
 			demo.start.world.rate=0
+			if "--terrain" in args:
+				Brush.line(demo.start,"detail",Vector2i(12,6),Vector2i(12,8),"^",1)
+				demo.start.events=[]
+				demo.start.encounters[2].id="moss"
 			write("maps",demo)
 		check(build.compile_world(),build.error)
 		bytes=build.buffer.data_array
@@ -120,7 +151,12 @@ func run() -> void:
 		write("maps",maps)
 		check(build.compile_world(),"Four compatible habitats")
 	check(Editor.reference_stats(dir.path_join("missing.3ds"),1).has("error"),"Missing reference file")
-	if args.size()>2 and args[2]!="--travel":
+	for number in [319,320,382,261]:
+		check(Editor.reference_surf_pace(number)==(3 if number==319 else 0),"Default Surf pace for #"+str(number))
+	if args.size()>2 and not args[2].begins_with("--"):
+		for number in [319,320,382]:
+			var copied := Editor.reference_stats(args[2],number)
+			check(copied.get("surf_pace")==Editor.reference_surf_pace(number),"Copy Surf pace for #"+str(number))
 		var stats := Editor.reference_stats(args[2],261)
 		check(stats.get("catch_rate")==255 and stats.get("yield")==56 and stats.base.hp==35 and stats.ev.atk==1,"Read local reference stats")
 	store._clean(dir)

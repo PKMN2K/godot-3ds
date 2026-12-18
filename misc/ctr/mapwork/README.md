@@ -96,7 +96,20 @@ In standalone, open the lower-screen World Map with **Start** or tap its header.
 | Surf | Face an adjacent open water tile on a map that permits Surf. Choose **A → Surf** or **Start → L**. Tilt the Circle Pad lightly for slow travel. Steer onto passable dry land to dismount. |
 | Fish | Face open water with a fishing table. Press **A**, then **X** if offered a choice at the shore. On the water, **A** casts directly. |
 
-In the standalone Pokémon editor, choose **Surf pace** for each species. The lead partner sets the cruising speed. Standard is the default. Slow, Swift and Fast let authors set different speeds for different partners. No original game image is required.
+At the shore, press **A** and use **Left / Right** or tap the arrows to choose a partner. Confirm **Surf** with **A**. The menu lists party members who know Surf (move 57). Projects without that move in the party can use any partner on maps that allow Surf. **Start → L** and event commands take the first eligible partner. Switching your battle lead leaves the current rider in place.
+
+In the standalone Pokémon editor, **Copy Omega Ruby stats…** also sets **Surf pace** from the National number. Sharpedo (319) uses Fast. Wailmer (320), Kyogre (382) and other species use Standard. You can override the choice with Standard, Slow, Swift or Fast. Existing projects keep their settings until you copy or edit a record.
+
+### Paint a bike route
+
+Enable **Bicycle** in **Map Properties**. In **World → Maps & terrain**, use the detail brushes on clear land or a bridge. Each stroke replaces the previous detail on that tile. Keep events, spawns and warp destinations clear. Check the course with **F3**.
+
+| Brush | How to ride |
+| --- | --- |
+| Rail N/S or Rail E/W | Enter along the beam on an Acro Bike. With two parallel rails one tile apart, press **B** and a side direction to jump across. Landing on a perpendicular beam turns the bike to follow it. Ride off before changing bikes. |
+| Slope N, S, W or E | The arrows point uphill. Keep the bottom clear. Ride a Mach Bike up the arrows and keep steering until you reach the top. Approaching on foot or on an Acro Bike sends you sliding down. |
+
+Rails and slopes have no random wild encounters. A save on a rail resumes on the Acro Bike. The game completes a slide before accepting menu input.
 
 ## Add a cry or music
 

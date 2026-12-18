@@ -434,7 +434,7 @@ static var overrides := {}
 
 static func paint(canvas: CanvasItem, code: String, rect: Rect2, seed_value: int = 0) -> void:
 	code = ALIASES.get(code, code)
-	if not SYMBOLS.has(code) and code != "#":
+	if not SYMBOLS.has(code) and code not in "#^v<>|-":
 		return
 	if canvas.texture_filter == CanvasItem.TEXTURE_FILTER_PARENT_NODE:
 		canvas.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -452,6 +452,26 @@ static func paint(canvas: CanvasItem, code: String, rect: Rect2, seed_value: int
 
 static func _build(code: String, variant: int) -> ImageTexture:
 	var tile := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	if code in "|-":
+		tile.fill(Color.TRANSPARENT)
+		tile.fill_rect(Rect2i(1, 5, 14, 6), Color("503525"))
+		tile.fill_rect(Rect2i(2, 6, 12, 3), Color("bc8052"))
+		tile.fill_rect(Rect2i(4, 0, 8, 16), Color("35415a"))
+		tile.fill_rect(Rect2i(5, 0, 5, 16), Color("a8cad8"))
+		tile.fill_rect(Rect2i(6, 0, 2, 16), Color("eaf9ff"))
+		if code == "-":
+			tile.rotate_90(CLOCKWISE)
+		return ImageTexture.create_from_image(tile)
+	if code in "^>v<":
+		tile.fill(Color("864927"))
+		for y in [0, 8]:
+			tile.fill_rect(Rect2i(0, y, 16, 2), Color("ab643a"))
+			for x in range(2, 14):
+				var offset := absi(x - (7 if x < 8 else 8))
+				tile.fill_rect(Rect2i(x, y + 1 + offset, 1, 2), Color("ffdb86"))
+		for turn in "^>v<".find(code):
+			tile.rotate_90(CLOCKWISE)
+		return ImageTexture.create_from_image(tile)
 	if code == "#":
 		for y in 16:
 			for x in 16:

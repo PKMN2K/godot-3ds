@@ -91,6 +91,9 @@ static uint16_t search_level[MAX_SPECIES];
 static FieldLog field_log;
 static uint64_t visited;
 static Collection roster;
+// Keep the Surf user's species stable when the battle lead changes.
+static int surf_rider = -1;
+enum { SAVE_SURF_BASE = 4 };
 #define lead (roster.team[0])
 static Partner enemy;
 static int team_size(void) {
@@ -311,9 +314,17 @@ static void make_save(FieldSave *save) {
 	memcpy(world->seen_maps, &visited, sizeof visited);
 	world->sum = checksum(world, offsetof(WorldSave, sum));
 	save->log = field_log;
-	// Retain the original record size and checksum. Version 1 also covers
-	// Surf, which is determined by the occupied cell when restoring.
+	// Preserve legacy saves for the default rider. Higher values identify
+	// the selected Surf species independently of battle order.
 	save->version = travel == 3 ? (acro_bike ? 3 : 2) : 1;
+	if (travel == 4 && surf_rider >= 0 && surf_rider != lead.id) {
+		for (int i = 1; i < team_size(); ++i) {
+			if (roster.team[i].id == surf_rider) {
+				save->version = SAVE_SURF_BASE + surf_rider;
+				break;
+			}
+		}
+	}
 	save->sum = checksum(save, offsetof(FieldSave, sum));
 }
 static int readable_size(u64 n) {
@@ -333,7 +344,10 @@ static bool restore_save(const FieldSave *save, u64 bytes) {
 	if (at->wall && !(at->reserved && (maps[p->map].flags & SURF_OK))) {
 		return false;
 	}
-	if (current && (save->version < 1 || save->version > 3 || save->sum != checksum(save, offsetof(FieldSave, sum)) || save->log.repel < 0 || save->log.repel > 999 || (unsigned)save->log.share > 1)) {
+	if (slope(at->detail) || (rail(at->detail) && (!current || save->version != 3 || !(maps[p->map].flags & BIKE_OK)))) {
+		return false;
+	}
+	if (current && (save->version < 1 || save->version >= (uint32_t)(SAVE_SURF_BASE + num_species) || save->sum != checksum(save, offsetof(FieldSave, sum)) || save->log.repel < 0 || save->log.repel > 999 || (unsigned)save->log.share > 1)) {
 		return false;
 	}
 	if (bytes >= sizeof(WorldSave) && world->sum != checksum(world, offsetof(WorldSave, sum))) {
@@ -389,6 +403,21 @@ static bool restore_save(const FieldSave *save, u64 bytes) {
 	if (!valid_party(&pending)) {
 		return false;
 	}
+	int rider = -1;
+	if (current && save->version >= SAVE_SURF_BASE) {
+		if (!at->reserved) {
+			return false;
+		}
+		for (int i = 0; i < min2(pending.count, 6); ++i) {
+			if (pending.team[i].id == (int)save->version - SAVE_SURF_BASE) {
+				rider = pending.team[i].id;
+			}
+		}
+		if (rider < 0) {
+			return false;
+		}
+	}
+	surf_rider = at->reserved ? (rider < 0 ? pending.team[0].id : rider) : -1;
 	game = *p;
 	roster = pending;
 	visited = 0;
@@ -404,7 +433,7 @@ static bool restore_save(const FieldSave *save, u64 bytes) {
 		}
 	}
 	field_log = current ? save->log : (FieldLog){ .share = 1 };
-	bool riding = current && save->version >= 2 && (maps[p->map].flags & BIKE_OK);
+	bool riding = current && save->version >= 2 && save->version < SAVE_SURF_BASE && (maps[p->map].flags & BIKE_OK);
 	travel = at->reserved ? 4 : riding ? 3
 									   : 0;
 	acro_bike = travel == 3 && save->version == 3;

@@ -6,7 +6,7 @@ const Context = preload("context.gd")
 const Art = preload("independent_art.gd")
 const COLORS := {"g":"83b968","p":"dcae73","s":"f2d9a0","w":"448ebd","b":"ae7750","c":"adb3ba",
 	"trunk":"815936","leaves":"247451","crown":"439557","r":"8995a5","f":"976339","x":"ffcf57","h":"478a42",
-	"spawn":"fff3ca","door":"5de1e6","actor":"ff8168","wall":"c15e69"}
+	"mud":"9b5633","arrow":"ffdb86","beam":"b3d1de","spawn":"fff3ca","door":"5de1e6","actor":"ff8168","wall":"c15e69"}
 const SIZE := {"t":2.53,"r":1.38,"f":2.78,"x":0.86,"h":0.61}
 var camera := Camera3D.new()
 var surface := SubViewport.new()
@@ -175,6 +175,19 @@ func _build(row: Dictionary) -> void:
 			if layers.has("block") and layers.block[y][x]=="#":
 				_add("wall",p+Vector3.UP*0.24,Vector3(0.91,0.48,0.91))
 			if obj==".": continue
+			if obj in "|-":
+				var axis := Vector3(0.32,0.14,1) if obj=="|" else Vector3(1,0.14,0.32)
+				_add("trunk",p+Vector3.UP*0.1,Vector3(0.54,0.2,0.54))
+				_add("beam",p+Vector3.UP*0.23,axis)
+				continue
+			if Brush.DOWNHILL.has(obj):
+				var down: Vector2i = Brush.DOWNHILL[obj]
+				var uphill := Vector3(-down.x,0,-down.y)
+				_add("mud",p+Vector3.UP*0.025,Vector3(1,0.05,1))
+				for i in range(-2,3):
+					var offset := uphill*(0.2-0.16*absi(i)) + uphill.cross(Vector3.UP)*(0.16*i)
+					_add("arrow",p+offset+Vector3.UP*0.06,Vector3(0.17,0.02,0.17))
+				continue
 			if models.has(obj):
 				_add(obj,p)
 				continue

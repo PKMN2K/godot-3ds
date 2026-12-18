@@ -708,7 +708,34 @@ static float surface(int id, float u, float v) {
 }
 static float height_at(const Map *m, float x, float z) {
 	int i = floorf(x + .5f), j = floorf(z + .5f);
-	return surface(land(m, i, j), x - i, z - j);
+	float y = surface(land(m, i, j), x - i, z - j);
+	if (i >= 0 && j >= 0 && i < m->w && j < m->h) {
+		int tag = cell(m, i, j)->detail;
+		y += rail(tag) ? .30f : slope(tag) ? .056f
+										   : 0;
+	}
+	return y;
+}
+static void track_shape(int tag, float x, float y, float z) {
+	if (rail(tag)) {
+		bool ns = tag == RAIL_NS;
+		box(x, y, z, .28f, .15f, .28f, 0x75422c);
+		box(x, y + .11f, z, ns ? .64f : .19f, .09f, ns ? .19f : .64f, 0xbe8449);
+		box(x, y + .2f, z, ns ? .32f : 1, .08f, ns ? 1 : .32f, 0x435677);
+		box(x, y + .28f, z, ns ? .22f : 1, .02f, ns ? 1 : .22f, 0xc8e5ed);
+		return;
+	}
+	// Twin chevrons point uphill. Draw in the same ground batch as the tile.
+	int dx = (tag == SLIP_W) - (tag == SLIP_E), dz = (tag == SLIP_N) - (tag == SLIP_S);
+	box(x, y, z, 1, .05f, 1, 0xa25b38);
+	y += .056f;
+	for (int i = -1; i <= 1; i += 2) {
+		float cx = x + dx * (i * .25f + .16f), cz = z + dz * (i * .25f + .16f);
+		for (int j = -1; j <= 1; j += 2) {
+			float ax = cx + dz * j * .37f - dx * .24f, az = cz - dx * j * .37f - dz * .24f;
+			quad(pt(cx, y, cz), pt(ax, y, az), pt(ax - dx * .10f, y, az - dz * .10f), pt(cx - dx * .10f, y, cz - dz * .10f), ink(0xffcf76));
+		}
+	}
 }
 static void shore(int x, int z, int dx, int dz, int id) {
 	float cx = x + dx * .5f, cz = z + dz * .5f;
@@ -882,7 +909,9 @@ static void scenery(const Map *m) {
 				quad(pt(px - w, -.37f, pz), pt(px, -.37f, pz - .031f), pt(px + w, -.37f, pz), pt(px, -.37f, pz + .024f), 0xabe4eed3);
 			}
 			int prop = c->detail;
-			if (prop) {
+			if (rail(prop) || slope(prop)) {
+				track_shape(prop, x, surface(id, 0, 0), z);
+			} else if (prop) {
 				if (obstructs(x, z, propWidth[prop], propSize[prop])) {
 					continue;
 				}

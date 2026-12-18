@@ -89,12 +89,17 @@ func run() -> void:
 	Brush.rectangle(map,"ground",Vector2i(4,7),Vector2i(6,9),"b")
 	Brush.rectangle(map,"detail",Vector2i(15,3),Vector2i(20,5),"x")
 	Brush.rectangle(map,"detail",Vector2i(13,11),Vector2i(19,13),"h")
+	for code in Brush.TRAVEL:
+		check(painter.tiles.has(code),"Standalone terrain palette includes "+code)
+	Brush.line(map,"detail",Vector2i(4,7),Vector2i(6,7),"-",1)
+	Brush.line(map,"detail",Vector2i(10,3),Vector2i(10,6),"^",1)
 	painter.doc.finish()
 	painter._preview()
 	await process_frame
 	await process_frame
 	var preview = painter.preview
 	check(preview.tile_count==432 and preview.groups.b.size()==9 and preview.groups.door.size()==1 and preview.groups.crown.size()==24,"3D unsaved tiles and events")
+	check(preview.groups.beam.size()==3 and preview.groups.mud.size()==4 and preview.groups.arrow.size()==20,"3D rails, slopes and uphill arrows")
 	check(preview.camera.size>3 and painter.doc.dirty(),"Preview stays read only")
 	preview.queue_free()
 	await process_frame

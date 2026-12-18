@@ -533,10 +533,196 @@ static void check_travel(void) {
 	face = 0;
 	locate();
 }
+static void check_terrain(void) {
+	const circlePosition neutral = { 0 };
+	int ox = game.x, oy = game.y;
+	const Map *m = maps + game.map;
+	mode = FIELD;
+	field_log.repel = grace_steps = 100;
+	game.x = 11;
+	game.y = 9;
+	face = 3;
+	locate();
+	REQUIRE(terrain_at(10, 9) == RAIL_EW && terrain_at(4, 7) == RAIL_NS);
+	REQUIRE(ground_method(cell(m, 10, 9)) < 0 && ground_method(cell(m, 12, 5)) < 0);
+	REQUIRE(!can_walk(10, 9) && !can_enter(10, 9, true));
+	set_travel(3, false);
+	REQUIRE(!can_walk(10, 9));
+	set_travel(3, true);
+	REQUIRE(can_walk(10, 9));
+	for (int i = 0; i < 3; ++i) {
+		field_tick(KEY_DLEFT, neutral);
+	}
+	REQUIRE(game.x == 10 && walk.z == 9 && face == 3 && field_log.repel == 99);
+	float x = walk.x;
+	field_tick(KEY_DUP, neutral);
+	REQUIRE(!walk.speed && walk.x == x && walk.z == 9 && face == 3);
+	field_tick(0, (circlePosition){ 110, 110 });
+	REQUIRE(walk.x > x && walk.z == 9 && face == 1 && fabsf(walk.heading - walk.course) < .0001f);
+	atlas_input(KEY_Y, -1, -1);
+	REQUIRE(mode == MESSAGE && travel == 3 && acro_bike);
+	mode = FIELD;
+	event_travel(13);
+	REQUIRE(travel == 3 && acro_bike);
+	make_save(&saved);
+	set_travel(0, false);
+	REQUIRE(restore_save(&saved, sizeof saved) && travel == 3 && acro_bike);
+	saved.version = 2;
+	saved.sum = checksum(&saved, offsetof(FieldSave, sum));
+	REQUIRE(!restore_save(&saved, sizeof saved));
+	locate();
+	for (int i = 0; i < 14; ++i) {
+		field_tick(KEY_B | KEY_DUP, neutral);
+	}
+	REQUIRE(face == 1 && game.x == 10 && game.y == 8 && !step && field_log.repel == 98);
+	game.x = 4;
+	locate();
+	for (int i = 0; i < 14; ++i) {
+		field_tick(KEY_B | KEY_DUP, neutral);
+	}
+	REQUIRE(face == 2 && game.x == 4 && game.y == 7 && !step);
+	field_tick(KEY_DLEFT, neutral);
+	REQUIRE(walk.x == 4 && walk.z == 7 && !walk.speed);
+	for (int i = 0; i < 3; ++i) {
+		field_tick(KEY_DUP, neutral);
+	}
+	REQUIRE(game.x == 4 && game.y == 6 && face == 2);
+	game.x = 5;
+	game.y = 7;
+	face = 0;
+	locate();
+	field_tick(KEY_DDOWN, neutral);
+	field_tick(KEY_DDOWN, neutral);
+	REQUIRE(game.y == 7 && !walk.speed);
+	// Each painted arrow is the opposite of the forced slip vector.
+	REQUIRE(terrain_at(12, 5) == SLIP_S && terrain_at(14, 3) == SLIP_N);
+	REQUIRE(terrain_at(17, 3) == SLIP_E && terrain_at(17, 4) == SLIP_W);
+	set_travel(0, false);
+	game.x = 12;
+	game.y = 6;
+	face = 2;
+	locate();
+	int count = field_log.repel;
+	for (int i = 0; i < 7; ++i) {
+		field_tick(KEY_DUP, neutral);
+	}
+	REQUIRE(game.y == 5 && !step);
+	field_tick(KEY_DUP, neutral);
+	REQUIRE(walk.slipping && face == 2 && step == 3 && walk.z == 5.25f);
+	for (int i = 0; i < 3; ++i) {
+		field_tick(0, neutral);
+	}
+	REQUIRE(game.y == 6 && !walk.slipping && field_log.repel == count - 2);
+	set_travel(3, true);
+	game.y = 3;
+	locate();
+	for (int i = 0; i < 6; ++i) {
+		field_tick(KEY_B | KEY_DUP, neutral);
+	}
+	REQUIRE(game.y == 6 && !step && !walk.trick && face == 2);
+	set_travel(3, false);
+	locate();
+	// A moving Mach Bike reaches the crest. Releasing midway slips back.
+	for (int i = 0; i < 8; ++i) {
+		field_tick(KEY_DUP, neutral);
+	}
+	REQUIRE(game.y == 2 && !step && !walk.slipping && walk.speed == 9);
+	game.y = 6;
+	locate();
+	for (int i = 0; i < 4; ++i) {
+		field_tick(KEY_DUP, neutral);
+	}
+	REQUIRE(game.y == 4);
+	field_tick(0, neutral);
+	REQUIRE(walk.slipping && step == 1 && !walk.speed);
+	for (int i = 0; i < 3; ++i) {
+		field_tick(KEY_DUP, neutral);
+	}
+	REQUIRE(game.y == 6 && !step && !walk.slipping);
+	game.y = 5;
+	locate();
+	walk.speed = 9;
+	field_tick(0, (circlePosition){ 142, 30 });
+	REQUIRE(walk.slipping && step == 1);
+	field_tick(0, neutral);
+	game.y = 5;
+	locate();
+	walk.speed = 9;
+	field_tick(0, (circlePosition){ 110, 110 });
+	REQUIRE(!walk.slipping && step == 1 && face == 2);
+	field_tick(0, neutral);
+	set_travel(0, false);
+	const int xs[] = { 14, 19, 17 }, ys[] = { 3, 3, 4 };
+	for (int i = 0; i < 3; ++i) {
+		game.x = xs[i];
+		game.y = ys[i];
+		locate();
+		for (int j = 0; j < 4; ++j) {
+			field_tick(0, neutral);
+		}
+		REQUIRE(game.x == xs[i] + (i == 1) - (i == 2) && game.y == ys[i] - (i == 0));
+	}
+	game.x = 12;
+	game.y = 6;
+	face = 2;
+	locate();
+	field_log.repel = 1;
+	for (int i = 0; i < 7; i++) {
+		field_tick(KEY_DUP, neutral);
+	}
+	REQUIRE(mode == FIELD && walk.repel_expired && !field_log.repel);
+	for (int i = 0; i < 4; i++) {
+		field_tick(0, neutral);
+	}
+	REQUIRE(mode == MESSAGE && !walk.repel_expired && game.y == 6);
+	mode = FIELD;
+	game.x = ox;
+	game.y = oy;
+	face = 0;
+	locate();
+	// A non-lead partner can supply Surf. Preserve that choice on reload.
+	int old_count = roster.count;
+	Partner reserve = roster.team[1];
+	roster.count = 2;
+	roster.team[1] = new_member(1, 5);
+	interact();
+	REQUIRE(mode == SHORE && shore_slot == 0);
+	shore_input(KEY_RIGHT, -1, -1);
+	REQUIRE(mode == SHORE && shore_slot == 1);
+	shore_input(KEY_TOUCH, 40, 83);
+	REQUIRE(shore_slot == 0);
+	shore_input(KEY_TOUCH, 270, 83);
+	shore_input(KEY_A, -1, -1);
+	REQUIRE(travel == 4 && surf_limit() == 9 && lead.id == 0 && surf_rider == 1);
+	for (int i = 0; i < 12; ++i) {
+		field_tick(0, neutral);
+	}
+	make_save(&saved);
+	surf_rider = -1;
+	REQUIRE(restore_save(&saved, sizeof saved) && surf_limit() == 9 && surf_rider == 1);
+	saved.version = SAVE_SURF_BASE + num_species;
+	saved.sum = checksum(&saved, offsetof(FieldSave, sum));
+	REQUIRE(!restore_save(&saved, sizeof saved));
+	int last = num_moves - 1, old_serial = moves[last].serial;
+	moves[last].serial = 57;
+	teach(&roster.team[1], 0, last);
+	REQUIRE(next_surfer(-1, 1) == 1 && next_surfer(1, -1) == 1);
+	moves[last].serial = old_serial;
+	roster.team[1] = reserve;
+	roster.count = old_count;
+	set_travel(0, false);
+	game.x = ox;
+	game.y = oy;
+	field_log.repel = grace_steps = 0;
+	mode = TITLE;
+	face = 0;
+	locate();
+}
 static void verify_field(void) {
 	check_motion();
 	check_travel();
 	check_tricks();
+	check_terrain();
 	const int totals[] = { 1000000, 600000, 1640000, 1059860, 800000, 1250000 };
 	for (int i = 0; i < 6; i++) {
 		REQUIRE(total_xp(i, 100) == totals[i] && total_xp(i, 1) == 0);

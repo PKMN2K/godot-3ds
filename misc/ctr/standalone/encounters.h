@@ -79,6 +79,9 @@ static bool meet_wild(int method, bool repelling) {
 	return true;
 }
 static int ground_method(const Cell *c) {
+	if (rail(c->detail) || slope(c->detail)) {
+		return -1;
+	}
 	if (c->reserved) {
 		return travel == 4 ? SURF : -1;
 	}

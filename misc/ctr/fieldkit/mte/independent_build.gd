@@ -8,6 +8,7 @@ const Store = preload("project_store.gd")
 const Motion = preload("motion_data.gd")
 const Rig = preload("trainer_rig.gd")
 const Art = preload("independent_art.gd")
+const Brush = preload("res://addons/map_painter/brush.gd")
 const Tiles = preload("res://addons/map_painter/tiles.gd")
 const AbilityRules = preload("ability_rules.gd")
 const Battle = preload("battle_data.gd")
@@ -218,7 +219,7 @@ func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: 
 			var detail: String = paint.detail[y][x] if paint.has("detail") else "."
 			var idx := (y*w+x)*4
 			cells[idx] = maxi(1,Project.TERRAIN.find(code)+1)
-			cells[idx+1] = Project.TERRAIN.find(detail)+1
+			cells[idx+1] = Brush.TRAVEL.get(detail, Project.TERRAIN.find(detail)+1)
 			cells[idx+3] = int(code=="w" and not detail in "trf" and (not paint.has("block") or paint.block[y][x]!="#"))
 			cells[idx+2] = int(code == "w" or detail in "trf" or (paint.has("block") and paint.block[y][x]=="#"))
 	# Older maps may describe the grass with rectangles rather than detail tiles.

@@ -273,6 +273,26 @@ static int in_map(int id, int x, int y) {
 static const Cell *cell(const Map *m, int x, int y) {
 	return m->cells + y * m->w + x;
 }
+// These are movement attributes, never art indices. Arrows in the editor
+// indicate the climb. The field direction stored on the tile is downhill.
+enum { SLIP_E = 0x69,
+	SLIP_W,
+	SLIP_N,
+	SLIP_S,
+	RAIL_NS,
+	RAIL_EW };
+static bool rail(int tag) {
+	return tag == RAIL_NS || tag == RAIL_EW;
+}
+static bool slope(int tag) {
+	return tag >= SLIP_E && tag <= SLIP_S;
+}
+static int terrain_at(int x, int y) {
+	return in_map(game.map, x, y) ? cell(maps + game.map, x, y)->detail : 0;
+}
+static int terrain_here(void) {
+	return terrain_at(game.x, game.y);
+}
 #include "ability_data.h"
 #include "evolution_data.h"
 #include "field_data.h"
@@ -537,7 +557,11 @@ static int load_world(void) {
 		}
 		for (int j = 0; j < m->w * m->h; j++) {
 			const Cell *c = m->cells + j;
-			if (c->ground < 1 || c->ground > 6 || (c->detail && c->detail < 7) || c->detail > 11) {
+			bool track = rail(c->detail) || slope(c->detail);
+			if (track && (c->wall || c->reserved || c->ground == 5 || !(m->flags & BIKE_OK) || j == m->y * m->w + m->x)) {
+				return 0;
+			}
+			if (c->ground < 1 || c->ground > 6 || (!track && c->detail && (c->detail < 7 || c->detail > 11))) {
 				return 0;
 			}
 		}
@@ -556,6 +580,9 @@ static int load_world(void) {
 			v->range = bounded(0, 256);
 			v->name = text();
 			v->text = text();
+			if (cell(m, v->x, v->y)->detail >= SLIP_E) {
+				return 0;
+			}
 			if ((v->kind == TRAINER && v->ref >= num_trainers) || (v->kind == PICKUP && v->ref >= num_items)) {
 				return 0;
 			}
@@ -579,7 +606,7 @@ static int load_world(void) {
 	for (int i = 0; i < num_maps; i++) {
 		for (int j = 0; j < maps[i].n; j++) {
 			Event *v = maps[i].events + j;
-			if (v->kind == WARP && (!in_map(v->ref, v->dx, v->dy) || cell(maps + v->ref, v->dx, v->dy)->wall)) {
+			if (v->kind == WARP && (!in_map(v->ref, v->dx, v->dy) || cell(maps + v->ref, v->dx, v->dy)->wall || cell(maps + v->ref, v->dx, v->dy)->detail >= SLIP_E)) {
 				return 0;
 			}
 		}
@@ -896,6 +923,10 @@ static int can_enter(int x, int y, bool afloat) {
 		return 0;
 	}
 	const Map *m = maps + game.map;
+	int tag = cell(m, x, y)->detail;
+	if ((rail(tag) && (travel != 3 || !acro_bike)) || (afloat && (rail(tag) || slope(tag)))) {
+		return 0;
+	}
 	if (cell(m, x, y)->reserved ? !afloat || !(m->flags & SURF_OK) : cell(m, x, y)->wall) {
 		return 0;
 	}
@@ -1010,6 +1041,7 @@ static void interact(void) {
 	}
 	if (best < 0 || distance >= 0) {
 		if (can_board()) {
+			shore_slot = next_surfer(-1, 1);
 			mode = SHORE;
 			return;
 		}
@@ -1068,6 +1100,9 @@ static void locate(void) {
 		travel = 4;
 	} else if (travel != 3 || !(m->flags & BIKE_OK)) {
 		travel = 0;
+	}
+	if (travel != 4) {
+		surf_rider = -1;
 	}
 }
 static void enter_map(int id, int x, int y, bool first) {
@@ -1134,7 +1169,9 @@ static void atlas_input(uint32_t down, int tx, int ty) {
 		}
 	} else if (down & (KEY_Y | KEY_R | KEY_L)) {
 		bool surf = down & KEY_L, acro = down & KEY_R;
-		if (cell(m, game.x, game.y)->reserved) {
+		if (rail(terrain_here())) {
+			say(m->name, "Ride off the rail before changing travel.", ATLAS);
+		} else if (cell(m, game.x, game.y)->reserved) {
 			say(m->name, "Ride onto the shore to get off.", ATLAS);
 		} else if (!(m->flags & (surf ? SURF_OK : BIKE_OK))) {
 			say(m->name, surf ? "Surf is disabled here." : "Cycling is disabled here.", ATLAS);
@@ -1143,7 +1180,7 @@ static void atlas_input(uint32_t down, int tx, int ty) {
 		} else {
 			mode = FIELD;
 			if (surf) {
-				board();
+				board(next_surfer(-1, 1));
 			} else {
 				set_travel(travel == 3 && acro_bike == acro ? 0 : 3, acro);
 			}
@@ -1156,11 +1193,16 @@ static void shore_input(uint32_t down, int tx, int ty) {
 		down |= fish ? (uint32_t[]){ KEY_A, KEY_X, KEY_B }[(tx - 16) / 96] : tx < 160 ? KEY_A
 																					  : KEY_B;
 	}
+	if ((down & KEY_TOUCH) && ty >= 69 && ty < 102 && tx >= 16 && tx < 304) {
+		down |= tx < 160 ? KEY_LEFT : KEY_RIGHT;
+	}
 	if (down & KEY_B) {
 		mode = FIELD;
+	} else if (down & (KEY_LEFT | KEY_RIGHT)) {
+		shore_slot = next_surfer(shore_slot, down & KEY_LEFT ? -1 : 1);
 	} else if (down & KEY_A) {
 		mode = FIELD;
-		board();
+		board(shore_slot);
 	} else if (fish && (down & KEY_X)) {
 		cast_line();
 	}
@@ -1176,6 +1218,13 @@ static void arrive(void) {
 		grace_steps--;
 	}
 	trigger_ability(0, AE_STEP);
+	if (slope(terrain_here())) {
+		// Finish the forced move before trainer, wild or menu transitions.
+		walk.repel_expired |= repelling && !field_log.repel;
+		return;
+	}
+	bool expired = walk.repel_expired || (repelling && !field_log.repel);
+	walk.repel_expired = false;
 	const Map *m = maps + game.map;
 	for (int j = 0; j < m->n; j++) {
 		const Event *v = m->events + j;
@@ -1209,7 +1258,7 @@ static void arrive(void) {
 	if (!grace) {
 		check_wild(repelling);
 	}
-	if (mode == FIELD && repelling && !field_log.repel) {
+	if (mode == FIELD && expired) {
 		say("Repel", "The effect wore off.", FIELD);
 	}
 }
@@ -1342,7 +1391,7 @@ static void input(uint32_t held, int tx, int ty) {
 			}
 			heldOrbit = 0;
 		}
-		if (!step && maps[game.map].ne && ((down & KEY_SELECT) || ((down & KEY_TOUCH) && ty >= 0 && ty < 30 && tx >= 150))) {
+		if (!step && !slope(terrain_here()) && maps[game.map].ne && ((down & KEY_SELECT) || ((down & KEY_TOUCH) && ty >= 0 && ty < 30 && tx >= 150))) {
 			prior = held;
 			open_scanner();
 			return;
@@ -1547,7 +1596,7 @@ static void input(uint32_t held, int tx, int ty) {
 	}
 	circlePosition pad;
 	hidCircleRead(&pad);
-	if (step || walk.align) {
+	if (step || walk.align || slope(terrain_here())) {
 		walk_input(held, pad);
 		return;
 	}
@@ -1657,8 +1706,10 @@ static void nav(void) {
 	for (int y = 0; y < mh; y++) {
 		for (int x = 0; x < mw; x++) {
 			const Cell *c = cell(m, (start_x + x) / mag, (start_y + y) / mag);
-			bottom[lcd_index(left + x, up + y)] = c->detail == 11 ? RGB(0x299460) : c->wall && c->ground != 5 ? RGB(0x427a60)
-																											  : colors[c->ground];
+			bottom[lcd_index(left + x, up + y)] = rail(c->detail) ? RGB(0x3f536e) : slope(c->detail) ? RGB(0xc47239)
+					: c->detail == 11																 ? RGB(0x299460)
+					: c->wall && c->ground != 5														 ? RGB(0x427a60)
+																									 : colors[c->ground];
 		}
 	}
 	for (int j = 0; j < m->n; j++) {
@@ -1682,8 +1733,10 @@ static void nav(void) {
 	}
 	const Species *smon = species + lead.id;
 	panel(bottom, 164, 30, 149, 151, INK);
-	const char *status = travel == 4 ? "SURF" : travel == 3 ? (acro_bike ? "ACRO BIKE" : "MACH BIKE")
-															: "PARTNER";
+	const char *status = rail(terrain_here()) ? "ACRO RAIL" : slope(terrain_here()) ? (walk.slipping ? "SLIDING" : "CLIMBING")
+			: travel == 4															? "SURF"
+			: travel == 3															? (acro_bike ? "ACRO BIKE" : "MACH BIKE")
+																					: "PARTNER";
 	center(bottom, 239, 42, frame < field_until ? ability_of(&lead)->name : status, 1, CYAN, 19);
 	creature(bottom, lead.id, 239, 103, 52);
 	center(bottom, 239, 115, smon->name, 2, WHITE, 11);
@@ -1740,8 +1793,14 @@ static void atlas(void) {
 static void shore_menu(void) {
 	bool fish = encounter_weight(maps + game.map, FISH) > 0;
 	int w = fish ? 96 : 144;
-	panel(bottom, 8, 60, 304, 96, NIGHT);
-	center(bottom, 160, 76, "At the shore", 2, WHITE, 22);
+	panel(bottom, 8, 36, 304, 120, NIGHT);
+	center(bottom, 160, 48, "At the shore", 2, WHITE, 22);
+	panel(bottom, 18, 70, 284, 31, INK);
+	center(bottom, 160, 82, species[roster.team[shore_slot].id].name, 1, GOLD, 32);
+	if (next_surfer(shore_slot, 1) != shore_slot) {
+		center(bottom, 41, 80, "<", 2, CYAN, 1);
+		center(bottom, 279, 80, ">", 2, CYAN, 1);
+	}
 	for (int x = 16; x < 304; x += w) {
 		panel(bottom, x + 2, 105, w - 4, 43, x == 16 ? MINT : INK);
 		center(bottom, x + w / 2, 123, x == 16 ? "A  Surf" : x + w == 304 ? "B  Back"

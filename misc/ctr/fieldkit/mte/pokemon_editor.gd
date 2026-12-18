@@ -483,6 +483,10 @@ func _show_tab(i: int, keep_scroll := false) -> void:
 	_changed()
 
 # Read only the selected numeric profile. Names, art and all project IDs stay local.
+# EventFieldSkillSwimOn uses the National species number, not the local Dex order.
+static func reference_surf_pace(number: int) -> int:
+	return 3 if number == 319 else 0
+
 static func reference_stats(path: String, number: int) -> Dictionary:
 	if number<1 or number>721:
 		return {"error":"Choose a National number from 1 to 721."}
@@ -492,7 +496,7 @@ static func reference_stats(path: String, number: int) -> Dictionary:
 		return {"error":image.error if image.error else "Choose an accessible Omega Ruby Rev 2 image."}
 	var raw: PackedByteArray = image._records
 	var pos := number*80
-	var stats := {"base":{},"ev":{},"types":[],"catch_rate":raw[pos+8],"yield":raw.decode_u16(pos+34),
+	var stats := {"surf_pace":reference_surf_pace(number),"base":{},"ev":{},"types":[],"catch_rate":raw[pos+8],"yield":raw.decode_u16(pos+34),
 		"friendship":raw[pos+20],"growth":raw[pos+21],"gender":raw[pos+18]}
 	for i in 6:
 		stats.base[Rules.STATS[i]]=raw[pos+i]
@@ -516,7 +520,7 @@ func _reference_dialog() -> void:
 	number.max_value=721
 	box.add_child(number)
 	_label(box,"Replaces the six base stats, types, catch rate, growth, friendship,")
-	_label(box,"gender ratio, EV yields and base experience in this draft.")
+	_label(box,"gender ratio, EV yields, base experience and Surf pace in this draft.")
 	_label(box,"Your name, moves, abilities, artwork and evolution paths stay in place.")
 	prompt.confirmed.connect(func():
 		number.apply()
