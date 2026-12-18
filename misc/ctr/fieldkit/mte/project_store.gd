@@ -15,6 +15,11 @@ const VERSION := 1
 const Audio = preload("audio_bank.gd")
 const MAX_FILE := 64 * 1024 * 1024
 const MAX_PACK := 256 * 1024 * 1024
+# The map table may hold thousands of painted grids. Only standalone maps
+# receive this exception. Keep individual media and other targets unchanged.
+const MAP_TABLE := "data/maps.json"
+const MAX_MAP_TABLE := 1024 * 1024 * 1024
+const MAX_WORLD_PACK := 1536 * 1024 * 1024
 const MAX_FILES := 4096
 const STANDALONE_FILES := MAX_FILES + Audio.TOTAL
 # ZIPReader can include the parent folders of assigned slots as entries.
@@ -143,11 +148,13 @@ func validate_active() -> bool:
 				return _fail("Linked data tables are unsupported.")
 	var types := preload("battle_data.gd").current_types()
 	for table in TABLES:
+		# Document loads and validates the entire map table below.
+		if table == "maps": continue
 		var source := FileAccess.get_file_as_string(Context.table_path(table))
 		var data = JSON.parse_string(source)
 		if not data is Dictionary or data.is_empty():
 			return _fail("Missing or invalid table: " + table)
-		if table in ["adventure", "maps"]:
+		if table == "adventure":
 			continue
 		if Records.index(source).size() != data.size():
 			return _fail("Invalid or duplicate records: " + table)
@@ -158,9 +165,7 @@ func validate_active() -> bool:
 			if not problem.is_empty():
 				return _fail("%s/%s: %s" % [table, key, problem])
 	var doc := Document.new(Context.table_path("maps"))
-	var issue := doc.load_maps()
-	if issue.is_empty():
-		issue = doc.validate()
+	var issue := doc.load_maps(true)
 	if not issue.is_empty():
 		return _fail(issue)
 	var cfg := Context.read_table("adventure")
@@ -321,6 +326,9 @@ func _collect_models(dir: String, relative: String, files: Array[String]) -> boo
 			return false
 	return true
 
+static func _file_limit(name: String, standalone: bool) -> int:
+	return MAX_MAP_TABLE if standalone and name==MAP_TABLE else MAX_FILE
+
 func pack(path: String) -> bool:
 	if Context.root.is_empty():
 		return _fail("Open a project first.")
@@ -380,6 +388,8 @@ func pack(path: String) -> bool:
 	if files.size()>(STANDALONE_FILES if is_independent() else MAX_FILES):
 		return _fail("Too many project files for a checkpoint.")
 	var temp := path + ".tmp-" + str(OS.get_process_id())
+	var standalone := is_independent()
+	var maximum := MAX_WORLD_PACK if standalone else MAX_PACK
 	var zip := ZIPPacker.new()
 	if zip.open(temp) != OK:
 		return _fail("Cannot open checkpoint for writing.")
@@ -387,7 +397,7 @@ func pack(path: String) -> bool:
 	var ok := true
 	for relative in files:
 		var f := FileAccess.open(Context.root.path_join(relative), FileAccess.READ)
-		if not f or f.get_length() > MAX_FILE or count + f.get_length() > MAX_PACK:
+		if not f or f.get_length() > _file_limit(relative,standalone) or count + f.get_length() > maximum:
 			ok = false
 			break
 		var bytes := f.get_buffer(f.get_length())
@@ -397,16 +407,17 @@ func pack(path: String) -> bool:
 			break
 	if zip.close() != OK:
 		ok = false
-	if not ok or not _zip_limits(temp) or FileAccess.file_exists(path) or DirAccess.rename_absolute(temp, path) != OK:
+	if not ok or not _zip_limits(temp,standalone) or FileAccess.file_exists(path) or DirAccess.rename_absolute(temp, path) != OK:
 		DirAccess.remove_absolute(temp)
 		return _fail("Checkpoint could not be written or exceeded project limits.")
 	return true
 
 # Read standard ZIP central directory size metadata before asking ZIPReader
 # to inflate any bytes. ZIP64, multipart, and oversized packages are rejected.
-func _zip_limits(path: String) -> bool:
+func _zip_limits(path: String, standalone := false) -> bool:
+	var maximum := MAX_WORLD_PACK if standalone else MAX_PACK
 	var file := FileAccess.open(path, FileAccess.READ)
-	if not file or file.get_length() < 22 or file.get_length() > MAX_PACK:
+	if not file or file.get_length() < 22 or file.get_length() > maximum:
 		return false
 	var end := file.get_length() - 22
 	file.seek(end)
@@ -431,15 +442,20 @@ func _zip_limits(path: String) -> bool:
 		var comment_len := file.get_16()
 		total += size
 		var next := start + 46 + name_len + extra_len + comment_len
-		if size > MAX_FILE or total > MAX_PACK or next > end:
+		if total > maximum or next > end:
 			return false
+		if size>MAX_FILE:
+			if not standalone or size>MAX_MAP_TABLE or name_len!=MAP_TABLE.length(): return false
+			file.seek(start+46)
+			if file.get_buffer(name_len)!=MAP_TABLE.to_utf8_buffer(): return false
 		file.seek(next)
 	return file.get_position() == end
 
 func restore(path: String, dest: String) -> bool:
 	error = ""
 	dest = ProjectSettings.globalize_path(dest).simplify_path()
-	if not _zip_limits(path):
+	var expanded := not _zip_limits(path)
+	if expanded and not _zip_limits(path,true):
 		return _fail("Invalid or oversized checkpoint package.")
 	var zip := ZIPReader.new()
 	if zip.open(path) != OK:
@@ -473,6 +489,12 @@ func restore(path: String, dest: String) -> bool:
 	if not seen.has(MANIFEST):
 		zip.close()
 		return _fail("Missing project manifest.")
+	if expanded:
+		var meta = JSON.parse_string(zip.read_file(MANIFEST,true).get_string_from_utf8())
+		if seen.has(Card.TABLE) or not meta is Dictionary or meta.get("target")!=Independent.TARGET:
+			zip.close()
+			return _fail("Only standalone projects support expanded checkpoints.")
+	var maximum := MAX_WORLD_PACK if expanded else MAX_PACK
 	var stage := _stage(dest)
 	if stage.is_empty():
 		zip.close()
@@ -482,7 +504,7 @@ func restore(path: String, dest: String) -> bool:
 			continue
 		var bytes := zip.read_file(name, true)
 		total += bytes.size()
-		if bytes.is_empty() or bytes.size() > MAX_FILE or total > MAX_PACK or not _kit_valid(name, bytes) or not _write(stage.path_join(name), bytes):
+		if bytes.is_empty() or bytes.size() > _file_limit(name,expanded) or total > maximum or not _kit_valid(name, bytes) or not _write(stage.path_join(name), bytes):
 			zip.close()
 			_clean(stage)
 			return _fail("Checkpoint extraction failed: " + name)

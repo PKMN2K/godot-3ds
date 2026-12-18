@@ -18,7 +18,7 @@ OBJECTS := $(addprefix build/c3d-,$(addsuffix .o,$(MODULES))) \
 PLAY_SOURCE := game.c
 APP_DIR := build
 
-.PHONY: all clean sdk ability-checks field-checks multi-checks stream-checks
+.PHONY: all clean sdk ability-checks field-checks multi-checks stream-checks capacity-checks
 all: sdk build/field.shbin
 	$(MAKE) build/renderer.a
 	$(MAKE) -C $(DUAL) build/app.elf PLAY=../standalone/$(PLAY_SOURCE) \
@@ -38,6 +38,10 @@ field-checks:
 multi-checks:
 	mkdir -p build/multi-checks
 	$(MAKE) all PLAY_SOURCE=tests/multi_checks.c APP_DIR=build/multi-checks
+
+capacity-checks:
+	mkdir -p build/capacity-checks
+	$(MAKE) all PLAY_SOURCE=tests/capacity_checks.c APP_DIR=build/capacity-checks
 
 stream-checks:
 	mkdir -p build/stream-checks
@@ -87,4 +91,4 @@ build/renderer.a: $(OBJECTS)
 
 clean:
 	$(MAKE) -C $(DUAL) clean
-	rm -f build/*.o build/renderer.a build/assembler build/field.shbin build/mte.elf build/checks/mte.elf build/stream-checks/mte.elf
+	rm -f build/*.o build/renderer.a build/assembler build/field.shbin build/mte.elf build/checks/mte.elf build/stream-checks/mte.elf build/capacity-checks/mte.elf

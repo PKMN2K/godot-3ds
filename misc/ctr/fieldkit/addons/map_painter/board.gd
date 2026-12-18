@@ -205,7 +205,7 @@ func start_stroke(at: Vector2i, erase: bool) -> void:
 			if not Document.free_at(map, point) or _inside_gate(point):
 				issue.emit("Choose open ground away from objects and warps.")
 				return
-			doc.begin(id)
+			doc.begin(id, [id])
 			map.spawn = [point.x, point.y]
 			if doc.finish(): changed.emit()
 		elif index >= 0:
@@ -217,7 +217,7 @@ func start_stroke(at: Vector2i, erase: bool) -> void:
 	anchor = at
 	last = at
 	drag_code = "." if erase or tool == "erase" else code
-	doc.begin(id)
+	doc.begin(id, [id])
 	var key := Brush.layer(code)
 	if tool == "fill":
 		Brush.flood(map, key, at, drag_code)
@@ -271,7 +271,7 @@ func _move_event(index: int, at: Vector2i) -> void:
 	if not Document.free_at(copy, point) or point.distance_to(_pt(map.spawn)) < 0.75 or _inside_gate(point):
 		issue.emit("Move the event to an open tile away from the spawn.")
 		return
-	doc.begin(id)
+	doc.begin(id, [id])
 	event.at = [point.x, point.y]
 	if event.kind == "warp":
 		event.zone = [at.x, at.y, at.x + 1, at.y + 1]

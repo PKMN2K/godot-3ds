@@ -96,7 +96,11 @@ These are editing previews. Build a game and use both 3DS displays to check the 
 | Travel | Set cycling, running, Surf, Fly departure and landing, and the Escape Rope destination. A Fly landing must have been visited. | Set native cycling, running, Fly departure and Escape Rope permissions. Existing story requirements still apply. Disabling Surf blocks supported water tiles in this zone. Re-enable to restore unchanged tiles. Reapply the setting after painting new water. |
 | Pins and landmarks | Pins appear on the lower screen. Evolution landmarks are active whole-map conditions. | Town map groups affect the native map. Free pin positions and landmark tags are project notes. The built-in evolution sites stay in place. Use the shortcuts to connect a route to the original areas. |
 
-In standalone, open the lower-screen World Map with **Start** or tap its header. Pick a visited landing site with the D-pad or touch. Use **A** to Fly, **X** for Escape Rope or **B** to go back. The game saves visited sites and the current bike.
+Both standalone CIA formats support **4,096 maps** with up to **256 × 256 cells** per map. The World Map shows 64 pins per page in project order. Zone Manager searches the whole project by name, group, ID or number. Enter `#4096` to find the last map in a full project. Use the destination search to link maps on different pages. You can reuse pin positions on different pages.
+
+Keep your project and installation IDs when upgrading. Append maps and events to preserve their existing order in player saves. Back up the original save before updating. The game reads older saves and writes an expanded save once your project exceeds 64 maps. Earlier releases cannot read the expanded save. A project checkpoint contains the editable world and excludes player saves.
+
+In standalone, open the lower-screen World Map with **Start** or tap its header. In a world with multiple pages, press **Up/Down** or tap **Prev/Next** to change pages. Use **Left/Right** or tap a pin to select a map. **Select** toggles the list of visited Fly stops. Pick a visited landing site. Use **A** to Fly, **X** for Escape Rope or **B** to go back. The game saves visited sites and the current bike.
 
 | Travel | Controls |
 | --- | --- |
@@ -215,7 +219,7 @@ Open **Assets → Music & cries**. Select **+ Add music** or **+ Add cry**, then
 3. Under **Where it plays**, choose the target. **Assign selected** saves the sound settings and the assignment. **Listen** plays the current assignment. **Restore original** removes the assignment and keeps the imported sound available.
 4. Choose **Database → Pokémon → Cries** to open directly on a saved Pokémon or form. The Pokédex remains separate.
 
-The project keeps its own recordings. Include the audio folder and data/audio.json when moving a project manually. A checkpoint includes the audio and has a 256 MiB total limit. Use **Project → Asset backups** for larger projects. Project audio is private to the project and its backups.
+The project keeps its own recordings. Include the audio folder and data/audio.json when moving a project manually. A checkpoint includes the audio. The uncompressed total can reach 1.5 GiB for standalone projects and 256 MiB for other projects. Use **Project → Asset backups** for larger projects. Project audio is private to the project and its backups.
 
 ### Standalone
 
@@ -306,7 +310,7 @@ Save the project and open **Build → Memory Usage Monitor…**. It compiles a r
 | View | What to look for |
 | --- | --- |
 | Overview | The **20 MiB** resident budget covers the project header, database, battle rules, evolution conditions, map settings, event references and asset and audio indexes. The bar turns amber at 85% and red above the limit. |
-| Maps | The largest caches appear first. A page holds the tile grid, collision, event details, dialog and encounters. The cache includes the current page and up to two distinct destinations in warp order. Art shows stored bytes. Textures and skin weights show active field memory. |
+| Maps | The largest caches appear first. A page holds the tile grid, collision, event details, dialog and encounters. The cache includes the current page and up to two distinct destinations in warp order, plus 48 bytes per decoded event on those maps. Art shows stored bytes. Textures and skin weights show active field memory. |
 | Build sizes | Compare compressed audio with PCM and see how much data each build streams. The estimates exclude the executable, icon, packaging and alignment. |
 
 Both builds discard distant maps. Other doors, fast travel and loading a save fetch destinations on demand. Only the current area's scenery and actors need field graphics. The game reuses shared models, releases unused textures and weights, and reads animation poses in groups of up to eight frames. For a map over the triangle budget, simplify its heaviest models or the largest battle partners.
@@ -319,7 +323,7 @@ The report estimates the game's working data from the saved project. The engine 
 2. Pick a new filename on a drive with enough space for the game and temporary files. Use NTFS or exFAT on Windows. FAT32 cannot hold one file of 4 GiB or more.
 3. Wait for packaging and verification to finish. Install the **entire .cia** in Azahar and use a dual-screen layout. Back up your save or test in a separate profile. Both build options use the same title ID.
 
-The file grows with assigned content. Small projects stay small. The large option streams up to **16 GiB combined** of map pages, art, meshes, weights, poses and 24 kHz mono 16-bit PCM sound. PCM can take about four times the space of the standard compressed audio. The ROM includes the assigned game assets. Keep a separate backup of the editable project, especially above the 256 MiB checkpoint limit.
+The file grows with assigned content. Small projects stay small. The large option streams up to **16 GiB combined** of map pages, art, meshes, weights, poses and 24 kHz mono 16-bit PCM sound. PCM can take about four times the space of the standard compressed audio. The ROM includes the assigned game assets. Keep a separate backup of the editable project, especially above the 1.5 GiB standalone checkpoint limit.
 
 The standard build supports up to **1.5 GiB** of streamed data, including up to 1 GiB of compressed audio. Both modes allow 255 field and title graphics plus the separate partner library. Each map’s active meshes and the seven largest partner meshes must fit within 100,000 triangles combined. Individual model and clip limits still apply.
 

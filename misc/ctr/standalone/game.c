@@ -41,7 +41,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_MAPS 64
+#define LEGACY_MAPS 64
+#define MAX_MAPS 4096
 #define MAX_ITEMS 128
 #define MAX_TRAINERS 512
 #define MAX_SPECIES 512
@@ -149,15 +150,24 @@ typedef struct {
 	bool adaptive;
 	uint8_t curves[3], horde_rate;
 	const Cell *cells;
-	Event events[MAX_EVENTS];
+	const uint32_t *event_index;
+	Event *events;
 	const Encounter *wild;
 	const int *methods;
 } Map;
+_Static_assert(sizeof(Event) == 48, "Keep the editor cache estimate in sync");
+// This word is part of the resident directory. Unpaged worlds predate it.
+static unsigned event_key(const Map *m, int i) {
+	if (m->event_index) {
+		return m->event_index[i];
+	}
+	return m->events[i].kind | ((unsigned)m->events[i].ref << 8);
+}
 typedef struct {
 	uint32_t magic, uid, project;
 	int map, x, y, id, level, hp, coins, xp;
 	int stock[MAX_ITEMS], seen[MAX_SPECIES], won[MAX_TRAINERS];
-	uint32_t pickups[MAX_MAPS][MAX_EVENTS / 32];
+	uint32_t pickups[LEGACY_MAPS][MAX_EVENTS / 32];
 	uint32_t check;
 } Progress;
 static Map maps[MAX_MAPS];
@@ -636,7 +646,7 @@ static int load_world(void) {
 			t->party[j].held = advanced ? bounded(0, num_items) : 0;
 		}
 	}
-	num_maps = bounded(1, MAX_MAPS);
+	num_maps = bounded(1, paged_world ? MAX_MAPS : LEGACY_MAPS);
 	if (home >= num_maps) {
 		return 0;
 	}
@@ -996,7 +1006,7 @@ static void feedback_line(Text line) {
 	snprintf(feedback, sizeof feedback, "%s", line);
 }
 static int picked(int i) {
-	return (game.pickups[game.map][i / 32] >> (i % 32)) & 1;
+	return (pickup_flags(game.map)[i / 32] >> (i % 32)) & 1;
 }
 static int can_enter(int x, int y, bool afloat) {
 	if (!in_map(game.map, x, y)) {
@@ -1143,7 +1153,7 @@ static void interact(void) {
 	char line[124];
 	switch (v->kind) {
 		case TALK:
-			journey.story[game.map][best / 32] |= 1u << (best % 32);
+			story_flags(game.map)[best / 32] |= 1u << (best % 32);
 			evolution_pending = 1u << EVO_EVENT;
 			say(v->name, v->text, FIELD);
 			break;
@@ -1156,7 +1166,7 @@ static void interact(void) {
 			break;
 		case PICKUP:
 			evolution_pending = 1u << EVO_EVENT;
-			game.pickups[game.map][best / 32] |= 1u << (best % 32);
+			pickup_flags(game.map)[best / 32] |= 1u << (best % 32);
 			game.stock[v->ref] = min2(9999, game.stock[v->ref] + v->dx);
 			snprintf(line, sizeof line, "Received %d x %s.", v->dx, items[v->ref].name);
 			say(player_name, line, FIELD);
@@ -1183,7 +1193,7 @@ static void locate(void) {
 	if (m->adaptive) {
 		grace_steps = 0;
 	}
-	visited |= UINT64_C(1) << game.map;
+	visited[game.map / 32] |= 1u << (game.map % 32);
 	viewPreset = m->camera;
 	orbit = 0;
 	locate_walker();
@@ -1228,14 +1238,43 @@ static int pin_x(int id) {
 static int pin_y(int id) {
 	return 44 + maps[id].pin_y * 106 / 100;
 }
+// Keep pins and map order stable between Studio and the lower screen.
+enum { ATLAS_PAGE = 64 };
+static bool fly_only;
+static bool atlas_stop(int id) {
+	return !fly_only || ((maps[id].flags & FLY_IN) && map_visited(id));
+}
+static void open_atlas(void) {
+	destination = game.map;
+	fly_only = false;
+	mode = ATLAS;
+}
+static int atlas_next(int start, int step) {
+	int id = start;
+	for (int k = 0; k < num_maps; k++) {
+		if (atlas_stop(id)) {
+			return id;
+		}
+		id = (id + step + num_maps) % num_maps;
+	}
+	return -1;
+}
 static void atlas_input(uint32_t down, int tx, int ty) {
 	const Map *m = maps + game.map;
+	int first = destination / ATLAS_PAGE * ATLAS_PAGE;
+	bool paged = num_maps > ATLAS_PAGE;
 	if (down & KEY_TOUCH) {
 		if (ty >= 196) {
 			down |= (uint32_t[]){ KEY_A, KEY_X, KEY_Y, KEY_R, KEY_L, KEY_B }[bound(tx * 6 / 320, 0, 5)];
+		} else if (paged && ty < 31) {
+			down |= tx < 58 ? KEY_UP : tx >= 262 ? KEY_DOWN
+												 : KEY_SELECT;
 		} else {
 			int best = 225;
-			for (int i = 0; i < num_maps; i++) {
+			for (int i = first; i < min2(first + ATLAS_PAGE, num_maps); i++) {
+				if (!atlas_stop(i)) {
+					continue;
+				}
 				int x = tx - pin_x(i), y = ty - pin_y(i);
 				if (x * x + y * y < best) {
 					destination = i;
@@ -1246,15 +1285,37 @@ static void atlas_input(uint32_t down, int tx, int ty) {
 	}
 	if (down & (KEY_B | KEY_START)) {
 		mode = FIELD;
-	} else if (down & (KEY_UP | KEY_LEFT)) {
-		destination = (destination + num_maps - 1) % num_maps;
-	} else if (down & (KEY_DOWN | KEY_RIGHT)) {
-		destination = (destination + 1) % num_maps;
+	} else if (paged && (down & KEY_SELECT)) {
+		fly_only = !fly_only;
+		int stop = atlas_next(destination, 1);
+		if (stop < 0) {
+			fly_only = false;
+			say("World Map", "Visit a Fly landing site first.", ATLAS);
+		} else {
+			destination = stop;
+		}
+	} else if (paged && (down & (KEY_UP | KEY_DOWN))) {
+		int step = (down & KEY_UP) ? -1 : 1;
+		int sheets = (num_maps + ATLAS_PAGE - 1) / ATLAS_PAGE;
+		int next = ((first / ATLAS_PAGE + step + sheets) % sheets) * ATLAS_PAGE;
+		int id = min2(next + destination % ATLAS_PAGE, num_maps - 1);
+		if (fly_only) {
+			id = atlas_next(step < 0 ? min2(next + ATLAS_PAGE, num_maps) - 1 : next, step);
+		}
+		if (id >= 0) {
+			destination = id;
+		}
+	} else if (down & (KEY_UP | KEY_LEFT | KEY_RIGHT | KEY_DOWN)) {
+		int step = down & (KEY_UP | KEY_LEFT) ? -1 : 1;
+		int id = atlas_next((destination + num_maps + step) % num_maps, step);
+		if (id >= 0) {
+			destination = id;
+		}
 	} else if (down & (KEY_A | KEY_X)) {
 		int to = down & KEY_X ? m->return_map : destination;
 		if ((down & KEY_X) ? !(m->flags & ROPE_OK) : !(m->flags & FLY_OUT)) {
 			say(m->name, down & KEY_X ? "Escape Rope is disabled here." : "You cannot fly from here.", ATLAS);
-		} else if (!(down & KEY_X) && (!(maps[to].flags & FLY_IN) || !(visited & (UINT64_C(1) << to)))) {
+		} else if (!(down & KEY_X) && (!(maps[to].flags & FLY_IN) || !map_visited(to))) {
 			say(maps[to].name, "Choose a visited landing site.", ATLAS);
 		} else if (to == game.map) {
 			say(m->name, "You are already here.", ATLAS);
@@ -1713,8 +1774,7 @@ static void input(uint32_t held, int tx, int ty) {
 		return;
 	}
 	if ((down & KEY_START) || ((down & KEY_TOUCH) && ty >= 0 && ty < 30)) {
-		destination = game.map;
-		mode = ATLAS;
+		open_atlas();
 		return;
 	}
 	if (down & KEY_X) {
@@ -1866,35 +1926,58 @@ static void nav(void) {
 static void atlas(void) {
 	const Map *m = maps + destination;
 	rect(bottom, 0, 0, 320, 240, NIGHT);
-	center(bottom, 160, 8, "WORLD MAP", 2, WHITE, 18);
+	int first = destination / ATLAS_PAGE * ATLAS_PAGE;
+	int end = min2(first + ATLAS_PAGE, num_maps);
+	if (num_maps > ATLAS_PAGE) {
+		char title_line[52];
+		snprintf(title_line, sizeof title_line, "%s   %d/%d", fly_only ? "FLY STOPS" : "WORLD MAP", first / ATLAS_PAGE + 1, (num_maps + ATLAS_PAGE - 1) / ATLAS_PAGE);
+		panel(bottom, 5, 3, 51, 24, INK);
+		panel(bottom, 264, 3, 51, 24, INK);
+		center(bottom, 30, 11, "< Prev", 1, MINT, 8);
+		center(bottom, 290, 11, "Next >", 1, MINT, 8);
+		center(bottom, 160, 4, title_line, 1, WHITE, 32);
+		center(bottom, 160, 17, fly_only ? "Select  Show all" : "Select  Fly stops", 1, CYAN, 32);
+	} else {
+		center(bottom, 160, 8, "WORLD MAP", 2, WHITE, 18);
+	}
 	panel(bottom, 6, 31, 308, 132, INK);
-	for (int i = 0; i < num_maps; i++) {
+	for (int i = first; !fly_only && i < end; i++) {
 		for (int j = 0; j < maps[i].n; j++) {
-			const Event *e = &maps[i].events[j];
-			if (e->kind != WARP) {
+			unsigned key = event_key(maps + i, j);
+			int to = key >> 8;
+			if ((key & 255) != WARP || to < first || to >= end) {
 				continue;
 			}
 			int x = pin_x(i), y = pin_y(i);
-			int dx = pin_x(e->ref) - x, dy = pin_y(e->ref) - y;
+			int dx = pin_x(to) - x, dy = pin_y(to) - y;
 			int n = max2(abs(dx), abs(dy));
 			for (int k = 1; k < n; k++) {
 				rect(bottom, x + dx * k / n, y + dy * k / n, 2, 2, RGB(0x446886));
 			}
 		}
 	}
-	for (int j = 0; j < num_maps; j++) {
+	for (int j = first; j < end; j++) {
+		if (!atlas_stop(j)) {
+			continue;
+		}
 		int x = pin_x(j), y = pin_y(j);
 		if (j == destination) {
 			oval(bottom, x, y, 8, 8, GOLD);
 		}
-		oval(bottom, x, y, 5, 5, j == game.map ? MINT : (visited & (UINT64_C(1) << j)) ? WHITE
-																					   : RGB(0x8099b0));
+		oval(bottom, x, y, 5, 5, j == game.map ? MINT : map_visited(j) ? WHITE
+																	   : RGB(0x8099b0));
 		if (maps[j].flags & FLY_IN) {
 			oval(bottom, x, y, 2, 2, INK);
 		}
 	}
-	center(bottom, 160, 168, m->name, 1, WHITE, 48);
-	center(bottom, 160, 181, *m->group ? m->group : "D-pad or tap a pin", 1, CYAN, 48);
+	if (num_maps > ATLAS_PAGE) {
+		char place[80];
+		snprintf(place, sizeof place, "#%d  %.39s", destination + 1, m->name);
+		center(bottom, 160, 168, place, 1, WHITE, 48);
+	} else {
+		center(bottom, 160, 168, m->name, 1, WHITE, 48);
+	}
+	center(bottom, 160, 181, *m->group ? m->group : (num_maps > ATLAS_PAGE ? "Up / Down  Pages    Left / Right  Maps" : "D-pad or tap a pin"), 1, CYAN, 48);
 	const char *buttons[] = { "A Fly", "X Rope", travel == 3 && !acro_bike ? "Y Walk" : "Y Mach", travel == 3 && acro_bike ? "R Walk" : "R Acro", "L Surf", "B Back" };
 	for (int i = 0; i < 6; i++) {
 		int x = i * 320 / 6;

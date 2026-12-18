@@ -80,6 +80,8 @@ static func label(text, limit: int) -> bool:
 	return text is String and not text.strip_edges().is_empty() and text.to_utf16_buffer().size() <= 2 * limit and not text.contains("\n") and not text.contains("\r")
 
 static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, items: Dictionary) -> String:
+	if maps.size()>preload("zone_data.gd").MAX_MAPS:
+		return "Standalone projects support up to 4,096 maps."
 	var data = cfg.get("standalone")
 	if not data is Dictionary or not data.get("uid") is String or not data.get("assets") is Dictionary:
 		return "Missing standalone game settings."

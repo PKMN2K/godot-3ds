@@ -20,6 +20,11 @@ var current := ""
 var page := ""
 var tree := Tree.new()
 var search := LineEdit.new()
+var results: Array = []
+var page_selector: SpinBox
+var pager: HBoxContainer
+var page_total: Label
+var choice_search := {}
 var heading := Label.new()
 var info := Label.new()
 var scroll := ScrollContainer.new()
@@ -71,6 +76,7 @@ func _read_maps() -> void:
 		var map: Dictionary = doc.maps[id]
 		var r := Z.properties(map,rows.size())
 		r.name = map.name
+		r.number = rows.size()+1
 		r.size = Z.Brush.bounds(map).size
 		r.weather = int(map.get("weather",0))
 		r.landmark = int(map.get("landmark",0))
@@ -121,6 +127,20 @@ func _layout() -> void:
 	search.clear_button_enabled = true
 	search.text_changed.connect(func(_s): _tree())
 	side.add_child(search)
+	if not native:
+		search.placeholder_text = "Search all maps, groups or #number"
+		page_selector = SpinBox.new()
+		pager = HBoxContainer.new()
+		page_total = Label.new()
+		side.add_child(pager)
+		_button(pager,"‹",func(): page_selector.value -= 1)
+		page_selector.min_value = 1
+		page_selector.prefix = "Page"
+		page_selector.size_flags_horizontal = SIZE_EXPAND_FILL
+		page_selector.value_changed.connect(_change_page)
+		pager.add_child(page_selector)
+		pager.add_child(page_total)
+		_button(pager,"›",func(): page_selector.value += 1)
 	tree.hide_root = true
 	tree.size_flags_vertical = SIZE_EXPAND_FILL
 	tree.item_selected.connect(_picked)
@@ -148,9 +168,22 @@ func _layout() -> void:
 
 func _title(key: String) -> String:
 	if not rows.has(key): return "Missing map "+key
+	if not native and rows.size()>Z.PAGE_SIZE: return "#%d  %s" % [rows[key].number,rows[key].name]
 	return rows[key].name+("  #"+key if native else "")
 
-func _tree() -> void:
+func _change_page(value: float) -> void:
+	if building: return
+	if page=="atlas" and search.text.is_empty():
+		if dirty:
+			page_selector.set_value_no_signal(1+(rows[current].number-1)/Z.PAGE_SIZE)
+			info.text = "Save or revert the pin before changing pages."
+			return
+		current = results[(int(value)-1)*Z.PAGE_SIZE]
+		show_page(page)
+	else:
+		_tree(false)
+
+func _tree(focus := true) -> void:
 	building = true
 	tree.clear()
 	var root := tree.create_item()
@@ -158,12 +191,35 @@ func _tree() -> void:
 	var query := search.text.to_lower().strip_edges()
 	var selected: TreeItem
 	_locations.clear()
+	results.clear()
 	for id in rows:
 		var r: Dictionary = rows[id]
 		var g: String = r.group if r.group else r.name
 		_locations[g] = true
-		if query and (("#"+id!=query) if query.begins_with("#") else not query in (g+" "+_title(id)+" "+id).to_lower()):
+		if query.begins_with("#"):
+			if "#"+id!=query and (native or "#"+str(r.number)!=query): continue
+		elif query and not query in (g+" "+_title(id)+" "+id).to_lower():
 			continue
+		results.append(id)
+	var start := 0
+	var stop := results.size()
+	if not native:
+		var count := maxi(1,(results.size()+Z.PAGE_SIZE-1)/Z.PAGE_SIZE)
+		pager.visible = rows.size()>Z.PAGE_SIZE
+		page_selector.max_value = count
+		if focus: page_selector.set_value_no_signal(1+maxi(0,results.find(current))/Z.PAGE_SIZE)
+		start = (int(page_selector.value)-1)*Z.PAGE_SIZE
+		stop = mini(stop,start+Z.PAGE_SIZE)
+		page_total.text = "/ %d" % count
+		page_total.tooltip_text = "%d matches across %d maps" % [results.size(),rows.size()]
+		if not stop:
+			var empty := tree.create_item(root)
+			empty.set_text(0,"No matching maps")
+			empty.set_selectable(0,false)
+	for i in range(start,stop):
+		var id: String = results[i]
+		var r: Dictionary = rows[id]
+		var g: String = r.group if r.group else r.name
 		if not group_nodes.has(g):
 			var parent := tree.create_item(root)
 			parent.set_text(0,g)
@@ -242,16 +298,48 @@ func _check(parent: Node, key: String, caption: String, value: bool) -> CheckBox
 	fields[key] = box
 	return box
 
+# Keep the saved selection above matching results. Typing a filter alone must
+# never silently reassign a door, location group or Escape Rope destination.
+func _filter_choices(text: String, box: OptionButton, choices: Dictionary) -> void:
+	var keep = box.get_item_metadata(box.selected)
+	var query := text.strip_edges().to_lower()
+	box.clear()
+	box.add_item(choices[keep])
+	box.set_item_metadata(0,keep)
+	box.select(0)
+	for key in choices:
+		if key==keep: continue
+		if query.begins_with("#") and rows.has(key):
+			if query!="#"+str(rows[key].number) and query!="#"+key: continue
+		elif query and not query in (str(key)+" "+choices[key]).to_lower(): continue
+		box.add_item(choices[key])
+		box.set_item_metadata(box.item_count-1,key)
+		if box.item_count>Z.PAGE_SIZE: break
+
 func _choice(key: String, caption: String, choices, selected) -> OptionButton:
 	var box := OptionButton.new()
 	box.fit_to_longest_item = false
 	box.clip_text = true
 	box.size_flags_horizontal = SIZE_EXPAND_FILL
-	for index in choices:
-		var k = index if choices is Dictionary else box.item_count
-		box.add_item(choices[k])
-		box.set_item_metadata(box.item_count-1,k)
-		if k==selected: box.select(box.item_count-1)
+	if not native and choices is Dictionary and choices.size()>Z.PAGE_SIZE and choices.has(selected):
+		var filter := LineEdit.new()
+		filter.placeholder_text = "Filter by group name" if key=="folder" else "Filter by map name, ID or #number"
+		filter.clear_button_enabled = true
+		filter.size_flags_horizontal = SIZE_EXPAND_FILL
+		_row(form,"Search").add_child(filter)
+		choice_search[key]=filter
+		box.add_item(choices[selected])
+		box.set_item_metadata(0,selected)
+		box.select(0)
+		filter.text_changed.connect(_filter_choices.bind(box,choices))
+		_filter_choices("",box,choices)
+		box.tooltip_text = "Current selection and up to 64 matches. Type to narrow the list."
+	else:
+		for index in choices:
+			var k = index if choices is Dictionary else box.item_count
+			box.add_item(choices[k])
+			box.set_item_metadata(box.item_count-1,k)
+			if k==selected: box.select(box.item_count-1)
 	box.item_selected.connect(_edit)
 	_row(form,caption).add_child(box)
 	fields[key] = box
@@ -292,6 +380,7 @@ func show_page(view: String, rebuild := true) -> void:
 		form.remove_child(item)
 		item.queue_free()
 	fields.clear()
+	choice_search.clear()
 	pickers.clear()
 	info.text = ""
 	reset.disabled = true
@@ -544,6 +633,8 @@ func _trigger() -> void:
 
 func _atlas(r: Dictionary) -> void:
 	_pin(r)
+	if not native and rows.size()>Z.PAGE_SIZE:
+		_hint("World Map page %d of %d. Each page shows up to 64 maps in game order. Search across pages to find another map." % [1+(r.number-1)/Z.PAGE_SIZE,(rows.size()+Z.PAGE_SIZE-1)/Z.PAGE_SIZE])
 	_hint("Click to place this map. Lines show doors to other maps. Use the list to switch maps.")
 	atlas = Control.new()
 	atlas.custom_minimum_size.y = 299
@@ -562,6 +653,9 @@ func _pos(id: String) -> Vector2:
 	var point := Vector2(_get_value("x"),_get_value("y")) if id==current else Vector2(rows[id].x,rows[id].y)
 	return Vector2(16,16)+(atlas.size-Vector2(32,32))*point/100.0
 
+func _on_sheet(id: String) -> bool:
+	return native or (rows[id].number-1)/Z.PAGE_SIZE==(rows[current].number-1)/Z.PAGE_SIZE
+
 func _draw_atlas() -> void:
 	atlas.draw_rect(Rect2(Vector2.ZERO,atlas.size),Nav.INK)
 	for i in range(1,10):
@@ -571,8 +665,9 @@ func _draw_atlas() -> void:
 	var p := _pos(current)
 	for d in rows[current].doors:
 		var key = d.split(",")[2]
-		if rows.has(key): atlas.draw_line(p,_pos(key),Color("ffc778"),2,true)
+		if rows.has(key) and _on_sheet(key): atlas.draw_line(p,_pos(key),Color("ffc778"),2,true)
 	for id in rows:
+		if not _on_sheet(id): continue
 		atlas.draw_circle(_pos(id),4,Nav.MUTED if rows[id].indoor else Nav.ACCENT)
 	atlas.draw_circle(p,9,Color("ffc778"))
 	atlas.draw_circle(p,4,Nav.INK)
@@ -618,7 +713,11 @@ func save() -> void:
 		_native_save()
 		return
 	var next := current
-	var before: Dictionary = doc.maps.duplicate(true)
+	var before: Dictionary = doc.maps.duplicate()
+	doc.maps[current] = before[current].duplicate(true)
+	if page=="connections":
+		var other: String = _get_value("target")
+		doc.maps[other] = before[other].duplicate(true)
 	var err := ""
 	if page in ["properties","atlas"]:
 		var row: Dictionary = doc.maps[current]
@@ -631,7 +730,7 @@ func save() -> void:
 		var target := ""
 		if page=="new_map":
 			target = Z.create(doc.maps,_get_value("name"),_get_value("width"),_get_value("height"),_get_value("group"),_get_value("indoor"))
-			if not target: err = "Choose a valid map name and size. Projects support up to 64 maps."
+			if not target: err = "This project has reached the 4,096 map limit." if doc.maps.size()>=Z.MAX_MAPS else "Choose a valid map name and size."
 			else: next = target
 		else: target = _get_value("target")
 		if not err and (page=="connections" or _get_value("link")):

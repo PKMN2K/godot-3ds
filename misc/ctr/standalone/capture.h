@@ -130,7 +130,7 @@ static void resolve_throw(void) {
 	if (enemy.condition == BAD_POISON) {
 		enemy.turns = 0;
 	}
-	enemy.training.location = game.map + 1;
+	record_location(&enemy);
 	enemy.training.met_level = enemy.level;
 	enemy.training.ball = attempt.item + 1;
 	roster.team[slot] = enemy;

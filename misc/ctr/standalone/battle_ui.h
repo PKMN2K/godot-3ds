@@ -142,8 +142,8 @@ static void move_summary(const Partner *p) {
 		snprintf(line, sizeof line, "%d/%d PP", p->pp[i], m->pp);
 		label(bottom, 234, y + 6, line, 1, p->pp[i] ? MINT : PEACH, 11);
 	}
-	if (t->location) {
-		snprintf(line, sizeof line, "Met at Lv %d   %.27s", t->met_level, maps[t->location - 1].name);
+	if (met_location(p)) {
+		snprintf(line, sizeof line, "Met at Lv %d   %.27s", t->met_level, maps[met_location(p) - 1].name);
 		center(bottom, 160, 151, line, 1, CYAN, 45);
 		if (t->ball) {
 			snprintf(line, sizeof line, "Caught with %.28s", items[t->ball - 1].name);

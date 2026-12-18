@@ -4,6 +4,8 @@ extends RefCounted
 const Rules = preload("pokemon_rules.gd")
 const Document = preload("res://addons/map_painter/document.gd")
 const Brush = preload("res://addons/map_painter/brush.gd")
+const MAX_MAPS := 4096
+const PAGE_SIZE := 64
 const LIGHT := ["Daylight","Sunset","Moonlight","Cavern","Warm interior"]
 const CAMERA := ["Standard","Close","High","Overhead"]
 const BATTLE := ["Meadow","Beach","Cavern","Indoor","Snowfield"]
@@ -27,7 +29,7 @@ const FLAGS := ["indoor","cycle","surf","run","fly","landing","escape"]
 static func properties(row: Dictionary, index: int) -> Dictionary:
 	var settings := DEFAULT.duplicate()
 	settings.x = 8+(index%8)*12
-	settings.y = 8+(index/8)*12
+	settings.y = 8+((index%PAGE_SIZE)/8)*12
 	settings.merge(row.get("world",{}),true)
 	return settings
 
@@ -59,19 +61,19 @@ static func encounter_word(p: Dictionary) -> int:
 	if not p.adaptive: return int(p.rate)
 	return 128 | int(p.horde_rate) | (int(p.grass_curve)<<8) | (int(p.cave_curve)<<11) | (int(p.surf_curve)<<14)
 
-static func write(out: StreamPeerBuffer, row: Dictionary, maps: Array, index: int, home: int, put_text: Callable) -> void:
+static func write(out: StreamPeerBuffer, row: Dictionary, indices: Dictionary, index: int, home: int, put_text: Callable) -> void:
 	var p := properties(row,index)
 	var flags := 0
 	for i in FLAGS.size():
 		if p[FLAGS[i]]:
 			flags |= 1<<i
-	for n in [flags,p.light,p.camera,p.battle,p.x,p.y,encounter_word(p),p.entry,p.exit,maps.find(p.return_map) if p.return_map else home]:
+	for n in [flags,p.light,p.camera,p.battle,p.x,p.y,encounter_word(p),p.entry,p.exit,indices[p.return_map] if p.return_map else home]:
 		out.put_u32(int(n))
 	for key in ["group","entry_text","exit_text"]:
 		put_text.call(p[key])
 
 static func create(maps: Dictionary, title: String, width: int, height: int, group: String, indoor: bool) -> String:
-	if maps.size()>=64 or title.strip_edges().is_empty() or title.length()>63 or width<4 or height<4 or width>256 or height>256:
+	if maps.size()>=MAX_MAPS or title.strip_edges().is_empty() or title.length()>63 or width<4 or height<4 or width>256 or height>256:
 		return ""
 	var n := 1
 	while maps.has("zone_"+str(n)):

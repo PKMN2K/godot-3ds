@@ -31,6 +31,21 @@ godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- memor
 
 For an ARM diagnostic, run `make -C misc/ctr/standalone stream-checks`, put makerom next to the resulting `build/stream-checks/mte.elf` and point `MTE_CTR_HOME` there for the test build only. Build either CIA with a project containing at least four linked maps and different scenery and trainers. Install in a separate Azahar profile. The diagnostic visits every map forward and backward, verifies page eviction, texture and weight residency and vertex counts, then displays the peak page bytes for comparison with the monitor.
 
+### Standalone map capacity
+
+Both MTEZ storage modes support 1–4,096 maps. A map can have 256 × 256 cells, 256 events and 128 encounters. The 20 MiB resident limit still applies to the directory and game data. Each resident event index uses one word for its kind and reference. Its full 48-byte ARM record lives beside the streamed page until eviction. The atlas groups 64 consecutive maps per page. UI numbers start at 1. Internal map indices start at 0.
+
+Keep existing map and event order when extending a game. Projects through 64 maps still write the 202,396-byte save. Larger projects read the earlier formats and write a 461,468-byte checksummed save with visited bits, pickup and story flags and upper bytes for partner met locations. The project and installation IDs must match. Keep a backup for downgrades.
+
+To test the boundary, use a new directory and a separate Azahar profile. The fixture includes a chain of real warp events and landing sites at both ends.
+
+```sh
+godot --headless --path misc/ctr/fieldkit --script res://tests/world_capacity_test.gd -- /tmp/linked
+make -C misc/ctr/standalone capacity-checks
+```
+
+Place makerom alongside `build/capacity-checks/mte.elf` and point `MTE_CTR_HOME` at that directory only for diagnostic builds. Build and install the linked world using each CIA option in turn. The diagnostic crosses all 4,095 forward doors, checks page eviction and visited bits, saves at map 4,096, reloads, then uses the atlas and Fly in both directions. Verify the pass message on the upper screen and the last map on the lower screen. Ship the ordinary `build/mte.elf`.
+
 ### Large standalone CIA
 
 Use **Build → Build large .cia…** in Studio or run the following command with a new filename on a filesystem that supports large files.

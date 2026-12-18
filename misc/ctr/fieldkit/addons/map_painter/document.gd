@@ -28,11 +28,16 @@ func _init(path := "res://data/maps.json") -> void:
 	draft_path = "user://map-painter-%s.draft" % key
 
 
-func load_maps() -> String:
+func load_maps(validate_only := false) -> String:
 	var source := FileAccess.get_file_as_string(_path)
 	var table = JSON.parse_string(source)
 	if not table is Dictionary or table.is_empty() or Records.index(source).size() != table.size():
 		return "Check %s for missing data, invalid JSON or repeated keys." % _path
+	if validate_only:
+		# Checkpoints and builds have no editing session or undo baseline.
+		maps = table
+		source = ""
+		return validate()
 	var issue := _structure(table)
 	if not issue.is_empty():
 		return issue
@@ -50,15 +55,35 @@ func dirty() -> bool:
 	return maps != _baseline
 
 
-func begin(id: String) -> void:
+# Brush strokes, gate pairs and additions declare which rows they change.
+# Other callers may still request a whole-table transaction.
+func _snapshot(id: String, affected: Array) -> Dictionary:
+	if affected.is_empty():
+		return {"id":id, "maps":maps.duplicate(true)}
+	var rows := {}
+	for key in affected:
+		rows[key] = maps[key].duplicate(true) if maps.has(key) else null
+	return {"id":id, "rows":rows}
+
+
+func begin(id: String, affected: Array = []) -> void:
 	if _pending.is_empty():
-		_pending = {"id": id, "maps": maps.duplicate(true)}
+		_pending = _snapshot(id, affected)
 
 
 func finish() -> bool:
 	var previous := _pending
 	_pending = {}
-	if previous.is_empty() or previous.maps == maps:
+	if previous.is_empty():
+		return false
+	if previous.has("rows"):
+		var changed := false
+		for key in previous.rows:
+			if previous.rows[key] != maps.get(key):
+				changed = true
+				break
+		if not changed: return false
+	elif previous.maps == maps:
 		return false
 	_undo.push_back(previous)
 	if _undo.size() > HISTORY_LIMIT:
@@ -81,12 +106,22 @@ func _step(back: Array, forward: Array) -> String:
 		return ""
 	var state: Dictionary = back.pop_back()
 	var focus: String = state.id
-	for key in maps:
-		if not state.maps.has(key):
-			focus = key
-			break
-	forward.push_back({"id": focus, "maps": maps.duplicate(true)})
-	maps.assign(state.maps)
+	if state.has("rows"):
+		var reverse := _snapshot(focus, state.rows.keys())
+		for key in state.rows:
+			if state.rows[key] == null:
+				reverse.id = key
+				maps.erase(key)
+			else:
+				maps[key] = state.rows[key]
+		forward.push_back(reverse)
+	else:
+		for key in maps:
+			if not state.maps.has(key):
+				focus = key
+				break
+		forward.push_back(_snapshot(focus, []))
+		maps.assign(state.maps)
 	if maps.is_empty():
 		return ""
 	return state.id if maps.has(state.id) else maps.keys()[0]
@@ -195,9 +230,12 @@ static func _structure(table: Dictionary) -> String:
 			var lines = row.paint[layer]
 			if not lines is Array or lines.size() != row.bounds[3] - row.bounds[1]:
 				return "%s has an incorrect %s layer height." % [id, layer]
+			var previous := ""
 			for line in lines:
 				if not line is String or line.length() != row.bounds[2] - row.bounds[0]:
 					return "%s has an incorrect %s row width." % [id, layer]
+				if line == previous: continue
+				previous = line
 				for value in line:
 					if value not in LAYERS[layer]:
 						return "%s has an unknown %s brush '%s'." % [id, layer, value]

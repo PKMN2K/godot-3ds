@@ -69,10 +69,12 @@ static uint64_t sound_size;
 static Clip clips[MAX_CLIPS + 1];
 static int cry[MAX_SPECIES], themes[MAX_MAPS][7], match[MAX_TRAINERS][4];
 typedef struct {
-	uint16_t clip;
-	uint8_t command;
+	uint16_t clip, next;
+	uint8_t command, event;
 } Cue;
-static Cue cues[MAX_MAPS][MAX_EVENTS];
+// One-based links keep silent maps inexpensive, even in large projects.
+static uint16_t cue_head[MAX_MAPS];
+static Cue *cues;
 static Voice music, effect, fanfare, call;
 static ndspWaveBuf waves[QUEUE];
 static int16_t *mix_buffer;
@@ -129,6 +131,9 @@ static int read_audio(void) {
 		return 0;
 	}
 	int n = bounded(0, 20000);
+	if (n && !(cues = calloc(n + 1, sizeof(Cue)))) {
+		return 0;
+	}
 	for (int i = 0; i < n; i++) {
 		int kind = bounded(0, 3);
 		int id = bounded(0, (kind == 0 ? num_species : kind == 2 ? num_trainers
@@ -151,7 +156,8 @@ static int read_audio(void) {
 		} else if (kind == 2 && (unsigned)sub < 4) {
 			match[id][sub] = index;
 		} else if (kind == 3 && command <= 13 && (unsigned)sub / 16 < (unsigned)maps[id].n) {
-			cues[id][sub / 16] = (Cue){ index, sub % 16 };
+			cues[i + 1] = (Cue){ index, cue_head[id], command, sub / 16 };
+			cue_head[id] = i + 1;
 		} else {
 			return 0;
 		}
@@ -338,7 +344,14 @@ static void map_music(bool entering) {
 	}
 }
 static void event_audio(int j) {
-	Cue c = cues[game.map][j];
+	unsigned slot = cue_head[game.map];
+	while (slot && cues[slot].event != j) {
+		slot = cues[slot].next;
+	}
+	if (!slot) {
+		return;
+	}
+	Cue c = cues[slot];
 	switch (c.command) {
 		case 1:
 		case 3:

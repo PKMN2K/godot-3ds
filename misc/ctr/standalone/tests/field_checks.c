@@ -505,7 +505,7 @@ static void check_saves(void) {
 	REQUIRE(persist(0) && lead.training.iv[3] == old && knows(&lead, 4) && game.stock[PRISM] == 3 && field_log.repel == 100);
 	REQUIRE(journey.partners[1].gender != journey.partners[0].gender && journey.partners[1].held == FRUIT + 1);
 	REQUIRE(roster.team[1].nature == lead.nature);
-	REQUIRE(roster.team[1].training.ball == FLASH_ORB + 1 && roster.team[1].training.met_level == 4 && roster.team[1].training.location == game.map + 1);
+	REQUIRE(roster.team[1].training.ball == FLASH_ORB + 1 && roster.team[1].training.met_level == 4 && met_location(&roster.team[1]) == game.map + 1);
 	make_save(&saved);
 	saved.sum ^= 1;
 	REQUIRE(!restore_save(&saved, sizeof saved));

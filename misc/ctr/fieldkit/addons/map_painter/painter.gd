@@ -1,5 +1,6 @@
 @tool
 extends Control
+const Zones = preload("res://mte/zone_data.gd")
 const ZonePreview = preload("res://mte/zone_preview.gd")
 var preview
 const Context = preload("res://mte/context.gd")
@@ -418,7 +419,7 @@ func _tool(key: String) -> void:
 func _climate(field: String, value: int) -> void:
 	board.end_stroke()
 	if doc.maps.has(board.id):
-		doc.begin(board.id)
+		doc.begin(board.id, [board.id])
 		doc.maps[board.id][field] = value
 		if doc.finish(): _edited()
 
@@ -431,8 +432,10 @@ func _show_map(key: String) -> void:
 		climate.select(int(doc.maps[key].get("weather",0)))
 		landmark.select(int(doc.maps[key].get("landmark",0)))
 	picker.clear()
+	var numbered := climate != null and doc.maps.size()>Zones.PAGE_SIZE
 	for id in doc.maps:
-		picker.add_item(doc.maps[id].name)
+		var prefix := "#%d  " % (picker.item_count+1) if numbered else ""
+		picker.add_item(prefix+doc.maps[id].name)
 		var i := picker.item_count - 1
 		picker.set_item_metadata(i, id)
 		picker.set_item_tooltip(i, id)
@@ -459,7 +462,7 @@ func _edited() -> void:
 
 
 func _apply(id: String, changes: Dictionary) -> void:
-	doc.begin(id)
+	doc.begin(id, changes.keys())
 	for key in changes:
 		doc.maps[key] = changes[key]
 	if doc.finish(): _edited()
@@ -555,7 +558,7 @@ func _new_dialog() -> void:
 	for picker_box in [w_entry, h_entry]:
 		_label(line, "Width" if picker_box == w_entry else "Height")
 		picker_box.min_value = 8
-		picker_box.max_value = 64
+		picker_box.max_value = 256 if climate else 64
 		picker_box.value = 26 if picker_box == w_entry else 18
 		picker_box.custom_minimum_size.x = 92
 		line.add_child(picker_box)
@@ -577,6 +580,9 @@ func _new_map() -> void:
 
 
 func _create() -> void:
+	if doc.maps.size() >= Zones.MAX_MAPS and not Context.root.is_empty() and Context.read_table("adventure").has("standalone"):
+		spec_error.text = "Standalone projects support up to 4,096 maps."
+		return
 	var title_text := name_entry.text.strip_edges()
 	if title_text == "":
 		spec_error.text = "Enter a name first."
@@ -596,7 +602,7 @@ func _create() -> void:
 			if not m.get("encounters", []).is_empty():
 				encounters = m.encounters
 				break
-	doc.begin(board.id)
+	doc.begin(board.id, [id])
 	doc.maps[id] = Brush.make_map(title_text, int(w_entry.value), int(h_entry.value), layout_picker.selected, encounters)
 	doc.maps[id].world = {"adaptive":true}
 	doc.finish()

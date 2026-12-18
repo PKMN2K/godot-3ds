@@ -22,6 +22,8 @@ const Profiles=preload("move_profiles.gd")
 var multi:=false
 var item_keys:=[]
 const KINDS := ["talk","heal","pickup","warp","trainer","shop","storage"]
+const Zones = preload("zone_data.gd")
+const EVENT_BYTES := 48 # Decoded Event on ARM11, additional to its on-disk page.
 const LIMIT := 20 * 1024 * 1024
 const AudioCodec = preload("audio_codec.gd")
 var usage := {}
@@ -30,6 +32,7 @@ var actor_cost := {}
 var partner_triangles := 0
 var partner_texture := 0
 var destinations := {}
+var map_indices := {}
 var position := 0
 
 # Read the very same stream the packer would write without creating a CIA.
@@ -312,7 +315,7 @@ func _map_cost(row: Dictionary, cells: PackedByteArray, bytes: int) -> void:
 		textures += cost.tex
 		triangles += cost.tri
 	usage.pages += bytes
-	usage.maps.append({"name":row.name,"page":bytes,"art":geometry,"tex":textures,"tri":triangles,"ids":selected.keys()})
+	usage.maps.append({"name":row.name,"page":bytes,"events":row.events.size()*EVENT_BYTES,"art":geometry,"tex":textures,"tri":triangles,"ids":selected.keys()})
 
 func _party(trainer: Dictionary, ids: Array, alternative: int) -> void:
 	_text(trainer.name)
@@ -334,7 +337,7 @@ func _party(trainer: Dictionary, ids: Array, alternative: int) -> void:
 		_word(member.level)
 		if multi: _word(item_keys.find(member.get("held",""))+1)
 
-func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: Array, key: String, all_maps: Dictionary) -> bool:
+func _map(row: Dictionary, species: Array, items: Array, trainers: Array, key: String, all_maps: Dictionary) -> bool:
 	var w := int(row.bounds[2]-row.bounds[0])
 	var h := int(row.bounds[3]-row.bounds[1])
 	if w < 1 or h < 1 or w > 256 or h > 256 or row.events.size() > 256 or row.get("encounters",[]).size() > 128:
@@ -393,7 +396,7 @@ func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: 
 		var ref := 0
 		var dest := Vector2i.ZERO
 		if event.kind == "warp":
-			ref = maps.find(event.map)
+			ref = map_indices[event.map]
 			var target: Array = all_maps[event.map].bounds
 			dest = Vector2i(floori(event.target[0]-target[0]),floori(event.target[1]-target[1]))
 		if event.kind == "trainer":
@@ -503,7 +506,7 @@ func _evolutions(species: Dictionary, moves: Dictionary, items: Dictionary, maps
 		_word(m.get("landmark",0))
 		for i in m.events.size():
 			var key := str(id)+"/"+str(m.events[i].id)
-			refs.event[key] = refs.map.find(id)*256+i
+			refs.event[key] = map_indices[id]*256+i
 	for id in species:
 		var mon: Dictionary = species[id]
 		var paths: Array = mon.get("evolutions",[])
@@ -593,8 +596,10 @@ func _compile_world(stream: Large) -> bool:
 	var moves := Context.read_table("moves")
 	var items := Context.read_table("items")
 	var trainers := Context.read_table("trainers")
-	if maps.size()>64 or species.size()>512 or moves.size()>1024 or items.size()>128 or trainers.size()>512:
-		return _fail("Native limits are 64 maps, 512 species, 1,024 moves, 128 items and 512 trainers.")
+	if species.size()>512 or moves.size()>1024 or items.size()>128 or trainers.size()>512:
+		return _fail("Native limits are 512 species, 1,024 moves, 128 items and 512 trainers.")
+	map_indices.clear()
+	for key in maps: map_indices[key] = map_indices.size()
 	battle = Battle.local(cfg,species)
 	var clips := Motion.files(Context.root)
 	var has_motion: bool = not clips.is_empty() or (not large and data.assets.values().any(func(ref): return ref.get("animated",false)))
@@ -643,7 +648,7 @@ func _compile_world(stream: Large) -> bool:
 		return false
 	_account("Artwork and partner index")
 	var starter := species.keys().find(cfg.starters[0])
-	for value in [asset_ids.get("hero",0),asset_ids.get("cover",0),cfg.funds,starter,maps.keys().find(cfg.home)]:
+	for value in [asset_ids.get("hero",0),asset_ids.get("cover",0),cfg.funds,starter,map_indices[cfg.home]]:
 		_word(value)
 	# Keep built-in type numbers fixed for status immunities and evolution.
 	types = Battle.TYPES.duplicate()
@@ -718,8 +723,8 @@ func _compile_world(stream: Large) -> bool:
 	var ids := maps.keys()
 	for key in ids:
 		var row: Dictionary = maps[key]
-		preload("zone_data.gd").write(buffer,row,ids,ids.find(key),ids.find(cfg.home),_text)
-		if not _map(row,ids,species.keys(),items.keys(),trainers.keys(),key,maps):
+		Zones.write(buffer,row,map_indices,map_indices[key],map_indices[cfg.home],_text)
+		if not _map(row,species.keys(),items.keys(),trainers.keys(),key,maps):
 			return false
 	_account("Map and event index")
 	if not _evolutions(species,moves,items,maps):
@@ -743,11 +748,12 @@ func _compile_world(stream: Large) -> bool:
 		usage.warnings = []
 		for i in ids.size():
 			var page: Dictionary = usage.maps[i]
+			page.number = i+1
 			var group := [i]
 			for ev in maps[ids[i]].events:
-				if ev.kind=="warp" and group.size()<3 and not group.has(ids.find(ev.map)): group.append(ids.find(ev.map))
+				if ev.kind=="warp" and group.size()<3 and not group.has(map_indices[ev.map]): group.append(map_indices[ev.map])
 			page.cache = 0
-			for map_id in group: page.cache += usage.maps[map_id].page
+			for map_id in group: page.cache += usage.maps[map_id].page+usage.maps[map_id].events
 			page.weights = 0
 			for id in page.ids: page.weights += actor_cost.get(id,0)
 			usage.peak = maxi(usage.peak,page.cache)

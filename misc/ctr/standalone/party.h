@@ -48,6 +48,7 @@ typedef struct {
 	int id, level, hp, xp;
 	uint8_t pp[4], condition, turns, nature, slot;
 	Training training;
+	uint8_t location_high; // Upper byte of the one-based map number in extended saves.
 	int base_hp, type_override[3], changed_ability, battle_stats[6];
 } Partner;
 _Static_assert(offsetof(Partner, training) == 24, "Legacy party member size");
@@ -89,7 +90,39 @@ typedef struct {
 } SearchSave;
 static uint16_t search_level[MAX_SPECIES];
 static FieldLog field_log;
-static uint64_t visited;
+// The on-disk prefix keeps the layouts of all six earlier save sizes.
+// Only projects with more than 64 maps need the checksummed extension.
+_Static_assert(sizeof(SearchSave) == 202396, "Legacy standalone save layout");
+#define ATLAS_SAVE_MAGIC 0x3153414dU
+typedef struct {
+	uint32_t pickups[MAX_EVENTS / 32], story[MAX_EVENTS / 32];
+} MapFlags;
+typedef struct {
+	uint32_t magic;
+	SearchSave old;
+	uint32_t seen[(MAX_MAPS - LEGACY_MAPS) / 32];
+	uint8_t location_high[MAX_SPECIES];
+	MapFlags flags[MAX_MAPS - LEGACY_MAPS];
+	uint32_t sum;
+} AtlasSave;
+static MapFlags map_flags[MAX_MAPS - LEGACY_MAPS];
+static uint32_t visited[MAX_MAPS / 32];
+static bool map_visited(int id) {
+	return (visited[id / 32] & (1u << (id % 32))) != 0;
+}
+static uint32_t *pickup_flags(int id) {
+	return id < LEGACY_MAPS ? game.pickups[id] : map_flags[id - LEGACY_MAPS].pickups;
+}
+static uint32_t *story_flags(int id) {
+	return id < LEGACY_MAPS ? journey.story[id] : map_flags[id - LEGACY_MAPS].story;
+}
+static int met_location(const Partner *p) {
+	return p->training.location | ((int)p->location_high << 8);
+}
+static void record_location(Partner *p) {
+	p->training.location = (uint8_t)(game.map + 1);
+	p->location_high = (game.map + 1) >> 8;
+}
 static Collection roster;
 // Keep the Surf user's species stable when the battle lead changes.
 static int surf_rider = -1;
@@ -179,7 +212,7 @@ static int registered(bool owned) {
 static void start_party(void) {
 	roster.count = 1;
 	lead = new_member(game.id, game.level);
-	lead.training.location = game.map + 1;
+	record_location(&lead);
 	lead.training.met_level = lead.level;
 	init_history(0, game.id, (unsigned)osGetTime());
 	field_log = (FieldLog){ .share = 1 };
@@ -267,7 +300,7 @@ static bool valid_party(Collection *c) {
 			}
 			ev += p->training.ev[j];
 		}
-		if (ev > 510 || p->training.location > num_maps || p->training.met_level > 100 || p->training.ball > num_items) {
+		if (ev > 510 || met_location(p) > num_maps || p->training.met_level > 100 || p->training.ball > num_items) {
 			return false;
 		}
 		p->xp = p->level == 100 ? 0 : min2(p->xp, growth(p) - 1);
@@ -311,7 +344,7 @@ static void make_save(FieldSave *save) {
 	data->sum = checksum(data, offsetof(Snapshot, sum));
 	history->progress = journey;
 	history->sum = checksum(history, offsetof(JourneySave, sum));
-	memcpy(world->seen_maps, &visited, sizeof visited);
+	memcpy(world->seen_maps, visited, sizeof world->seen_maps);
 	world->sum = checksum(world, offsetof(WorldSave, sum));
 	save->log = field_log;
 	// Preserve legacy saves for the default rider. Higher values identify
@@ -330,7 +363,7 @@ static void make_save(FieldSave *save) {
 static int readable_size(u64 n) {
 	return n == sizeof(Progress) || n == sizeof(Snapshot) || n == sizeof(JourneySave) || n == sizeof(WorldSave) || n == sizeof(FieldSave);
 }
-static bool restore_save(const FieldSave *save, u64 bytes) {
+static bool restore_field(const FieldSave *save, u64 bytes, const AtlasSave *atlas) {
 	static Collection pending;
 	const WorldSave *world = &save->world;
 	const JourneySave *history = &world->old;
@@ -388,6 +421,9 @@ static bool restore_save(const FieldSave *save, u64 bytes) {
 			}
 			if (current) {
 				q->training = save->training[i];
+				if (atlas) {
+					q->location_high = atlas->location_high[i];
+				}
 			} else {
 				memset(q->training.iv, 15, sizeof q->training.iv);
 				initial_moves(q);
@@ -420,9 +456,15 @@ static bool restore_save(const FieldSave *save, u64 bytes) {
 	surf_rider = at->reserved ? (rider < 0 ? pending.team[0].id : rider) : -1;
 	game = *p;
 	roster = pending;
-	visited = 0;
+	memset(visited, 0, sizeof visited);
 	if (bytes >= sizeof(WorldSave)) {
-		memcpy(&visited, world->seen_maps, sizeof visited);
+		memcpy(visited, world->seen_maps, sizeof world->seen_maps);
+	}
+	if (atlas) {
+		memcpy(visited + LEGACY_MAPS / 32, atlas->seen, sizeof atlas->seen);
+		memcpy(map_flags, atlas->flags, sizeof map_flags);
+	} else {
+		memset(map_flags, 0, sizeof map_flags);
 	}
 	if (bytes >= sizeof(JourneySave)) {
 		journey = history->progress;
@@ -439,6 +481,35 @@ static bool restore_save(const FieldSave *save, u64 bytes) {
 	acro_bike = travel == 3 && save->version == 3;
 	return true;
 }
+static bool restore_save(const FieldSave *save, u64 bytes) {
+	return restore_field(save, bytes, NULL);
+}
+static bool restore_search(const SearchSave *save, const AtlasSave *atlas) {
+	if (save->sum != checksum(save, offsetof(SearchSave, sum)) || !restore_field(&save->base, sizeof save->base, atlas)) {
+		return false;
+	}
+	memcpy(search_level, save->levels, sizeof search_level);
+	return true;
+}
+static void make_search_save(SearchSave *save) {
+	make_save(&save->base);
+	memcpy(save->levels, search_level, sizeof search_level);
+	save->sum = checksum(save, offsetof(SearchSave, sum));
+}
+static void make_atlas_save(AtlasSave *save) {
+	save->magic = ATLAS_SAVE_MAGIC;
+	make_search_save(&save->old);
+	memcpy(save->seen, visited + LEGACY_MAPS / 32, sizeof save->seen);
+	memset(save->location_high, 0, sizeof save->location_high);
+	for (int i = 0; i < roster.count; i++) {
+		save->location_high[i] = roster.team[i].location_high;
+	}
+	memcpy(save->flags, map_flags, sizeof save->flags);
+	save->sum = checksum(save, offsetof(AtlasSave, sum));
+}
+static bool restore_atlas(const AtlasSave *save) {
+	return save->magic == ATLAS_SAVE_MAGIC && save->sum == checksum(save, offsetof(AtlasSave, sum)) && restore_search(&save->old, save);
+}
 static int persist(int write) {
 	char path[48];
 	snprintf(path, sizeof path, "/mte-%05lx-%08lx.save", (unsigned long)game.uid, (unsigned long)game.project);
@@ -446,24 +517,29 @@ static int persist(int write) {
 	if (FSUSER_OpenFileDirectly(&h, ARCHIVE_SDMC, (FS_Path){ PATH_EMPTY, 1, "" }, (FS_Path){ PATH_ASCII, strlen(path) + 1, path }, write ? FS_OPEN_CREATE | FS_OPEN_WRITE : FS_OPEN_READ, 0) < 0) {
 		return 0;
 	}
-	static SearchSave save;
+	static union {
+		SearchSave small;
+		AtlasSave atlas;
+	} disk;
 	bool ok;
 	if (write) {
-		uint32_t done = 0;
-		make_save(&save.base);
-		memcpy(save.levels, search_level, sizeof search_level);
-		save.sum = checksum(&save, offsetof(SearchSave, sum));
-		ok = FSFILE_Write(h, &done, 0, &save, sizeof save, FS_WRITE_FLUSH) >= 0 && done == sizeof save;
+		bool expanded = num_maps > LEGACY_MAPS;
+		uint32_t size = expanded ? sizeof(AtlasSave) : sizeof(SearchSave), done = 0;
+		if (expanded) {
+			make_atlas_save(&disk.atlas);
+		} else {
+			make_search_save(&disk.small);
+		}
+		ok = FSFILE_Write(h, &done, 0, &disk, size, FS_WRITE_FLUSH) >= 0 && done == size && FSFILE_SetSize(h, size) >= 0;
 	} else {
 		u64 bytes = 0;
-		ok = FSFILE_GetSize(h, &bytes) >= 0 && (bytes == sizeof save || readable_size(bytes)) && read_all(h, 0, &save, bytes);
-		if (ok && bytes == sizeof save) {
-			ok = save.sum == checksum(&save, offsetof(SearchSave, sum)) && restore_save(&save.base, sizeof save.base);
-			if (ok) {
-				memcpy(search_level, save.levels, sizeof search_level);
-			}
+		ok = FSFILE_GetSize(h, &bytes) >= 0 && (bytes == sizeof(AtlasSave) || bytes == sizeof(SearchSave) || readable_size(bytes)) && read_all(h, 0, &disk, bytes);
+		if (ok && bytes == sizeof(AtlasSave)) {
+			ok = restore_atlas(&disk.atlas);
+		} else if (ok && bytes == sizeof(SearchSave)) {
+			ok = restore_search(&disk.small, NULL);
 		} else if (ok) {
-			ok = restore_save(&save.base, bytes);
+			ok = restore_save(&disk.small.base, bytes);
 			if (ok) {
 				memset(search_level, 0, sizeof search_level);
 			}

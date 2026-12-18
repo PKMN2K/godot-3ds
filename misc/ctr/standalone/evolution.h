@@ -140,11 +140,11 @@ static bool satisfies(const Requirement *test, bool day) {
 		case 45:
 		case 46: {
 			int m = a / MAX_EVENTS, i = a % MAX_EVENTS;
-			const Event *ev = &maps[m].events[i];
-			if (ev->kind == TRAINER) {
-				return game.won[ev->ref] != 0;
+			unsigned key = event_key(maps + m, i);
+			if ((key & 255) == TRAINER) {
+				return game.won[key >> 8] != 0;
 			}
-			const uint32_t *bits = k == 45 ? game.pickups[m] : journey.story[m];
+			const uint32_t *bits = k == 45 ? pickup_flags(m) : story_flags(m);
 			return (bits[i / 32] & (1u << (i % 32))) != 0;
 		}
 		case 49:

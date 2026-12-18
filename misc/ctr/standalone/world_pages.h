@@ -42,22 +42,34 @@ typedef struct {
 	bool modern;
 } MapPage;
 static MapPage pages[MAX_MAPS];
+static int live_pages[PAGE_COUNT], live_count;
+
+static int page_slot(const int *ids, int count, int id) {
+	for (int i = 0; i < count; i++) {
+		if (ids[i] == id) {
+			return i;
+		}
+	}
+	return -1;
+}
 
 static bool map_directory(int id, bool modern) {
 	Map *m = &maps[id];
 	MapPage *p = &pages[id];
 	m->n = bounded(0, MAX_EVENTS);
 	m->ne = bounded(0, 128);
+	m->event_index = take(m->n * sizeof(uint32_t));
+	if (!m->event_index) {
+		return false;
+	}
 	for (int i = 0; i < m->n; i++) {
-		unsigned code = word();
+		unsigned code = m->event_index[i];
 		int kind = code & 255;
 		unsigned ref = code >> 8;
-		if (kind > STORAGE || ref >= MAX_TRAINERS || (kind == WARP && ref >= (unsigned)num_maps) ||
+		if (kind > STORAGE || ref >= (unsigned)(kind == WARP ? num_maps : MAX_TRAINERS) ||
 				(kind == TRAINER && ref >= (unsigned)num_trainers) || (kind == PICKUP && ref >= (unsigned)num_items)) {
 			return false;
 		}
-		m->events[i].kind = kind;
-		m->events[i].ref = ref;
 	}
 	p->modern = modern;
 	p->bytes = bounded(m->w * m->h * 4 + m->n * 48 + m->ne * (modern ? 20 : 16), MAX_PAGE);
@@ -82,15 +94,18 @@ static bool read_page(Map *m, bool modern) {
 	}
 	if (!paged_world) {
 		m->n = bounded(0, MAX_EVENTS);
+		if (m->n && !(m->events = calloc(m->n, sizeof(Event)))) {
+			return false;
+		}
 	}
 	for (int j = 0; j < m->n; j++) {
 		Event *v = m->events + j;
-		int expected_kind = v->kind, expected_ref = v->ref;
+
 		v->kind = bounded(TALK, STORAGE);
 		v->x = bounded(0, m->w - 1);
 		v->y = bounded(0, m->h - 1);
-		v->ref = bounded(0, MAX_TRAINERS - 1);
-		if (paged_world && (v->kind != expected_kind || v->ref != expected_ref)) {
+		v->ref = bounded(0, (v->kind == WARP ? num_maps : MAX_TRAINERS) - 1);
+		if (paged_world && m->event_index[j] != ((unsigned)v->kind | ((unsigned)v->ref << 8))) {
 			return 0;
 		}
 		v->dx = bounded(0, 999999);
@@ -134,8 +149,10 @@ static void release_map(int id) {
 	m->cells = NULL;
 	m->wild = NULL;
 	m->methods = NULL;
-	for (int i = 0; i < m->n; i++) {
-		m->events[i].name = m->events[i].text = NULL;
+	m->events = NULL;
+	int slot = page_slot(live_pages, live_count, id);
+	if (slot >= 0) {
+		live_pages[slot] = live_pages[--live_count];
 	}
 	free(p->data);
 	p->data = NULL;
@@ -149,24 +166,25 @@ static bool fetch_map(int id) {
 	if (!paged_world || p->data) {
 		return true;
 	}
-	int loaded = 0, victim = -1;
-	for (int i = 0; i < num_maps; i++) {
-		if (pages[i].data) {
-			loaded++;
-			if (i != game.map) {
-				victim = i;
-			}
-		}
+	if (live_count == PAGE_COUNT) {
+		// A save check or a non-prefetched door must not evict the active map.
+		int slot = live_pages[0] == game.map ? 1 : 0;
+		release_map(live_pages[slot]);
 	}
-	if (loaded >= PAGE_COUNT && victim >= 0) {
-		release_map(victim);
+	Map *m = maps + id;
+	if (p->bytes % 4) {
+		stream_error = true;
+		return false;
 	}
-	p->data = malloc(p->bytes);
+	// Keep decoded records and the data they point into in one allocation.
+	p->data = malloc(p->bytes + m->n * sizeof(Event));
 	if (!p->data || !stream_read(p->offset, p->data, p->bytes)) {
 		stream_error = true;
 		release_map(id);
 		return false;
 	}
+	live_pages[live_count++] = id;
+	m->events = (Event *)(p->data + p->bytes);
 	const uint8_t *saved = cursor, *stop = end_data;
 	cursor = p->data;
 	end_data = cursor + p->bytes;
@@ -186,33 +204,29 @@ static bool activate_region(int id) {
 	}
 	// Prefer outgoing destinations in authored order, skipping duplicate doors.
 	// Any other door, fly destination or restored save uses the demand path.
-	bool keep[MAX_MAPS] = { false };
-	keep[id] = true;
+	int keep[PAGE_COUNT] = { id };
 	int count = 1;
 	Map *m = maps + id;
 	for (int i = 0; i < m->n && count < PAGE_COUNT; i++) {
-		const Event *e = m->events + i;
-		if (e->kind == WARP && !keep[e->ref]) {
-			keep[e->ref] = true;
-			count++;
+		unsigned key = event_key(m, i);
+		int to = key >> 8;
+		if ((key & 255) == WARP && page_slot(keep, count, to) < 0) {
+			keep[count++] = to;
 		}
 	}
-	for (int i = 0; i < num_maps; i++) {
-		if (!keep[i]) {
-			release_map(i);
+	for (int i = live_count - 1; i >= 0; i--) {
+		if (page_slot(keep, count, live_pages[i]) < 0) {
+			release_map(live_pages[i]);
 		}
 	}
-	if (!fetch_map(id)) {
-		return false;
-	}
-	for (int i = 0; i < num_maps; i++) {
-		if (keep[i] && !fetch_map(i)) {
+	for (int i = 0; i < count; i++) {
+		if (!fetch_map(keep[i])) {
 			return false;
 		}
 	}
 	for (int i = 0; i < m->n; i++) {
 		const Event *e = m->events + i;
-		if (e->kind == WARP && keep[e->ref]) {
+		if (e->kind == WARP && page_slot(keep, count, e->ref) >= 0) {
 			const Cell *c = cell(maps + e->ref, e->dx, e->dy);
 			if (c->wall || c->detail >= SLIP_E) {
 				stream_error = true;

@@ -67,12 +67,10 @@ static void check_area(int id) {
 	for (int i = 0; i < num_maps; i++) {
 		CHECK(!!pages[i].data == expected[i] && !!maps[i].cells == expected[i]);
 		if (pages[i].data) {
-			bytes += pages[i].bytes;
+			bytes += pages[i].bytes + maps[i].n * sizeof(Event);
 		} else {
 			CHECK(!maps[i].wild && !maps[i].methods);
-			for (int k = 0; k < maps[i].n; k++) {
-				CHECK(!maps[i].events[k].name && !maps[i].events[k].text);
-			}
+			CHECK(!maps[i].events);
 		}
 	}
 	cache_peak = max2(cache_peak, count);

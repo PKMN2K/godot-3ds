@@ -119,12 +119,12 @@ func present(parent: Node, usage: Dictionary) -> void:
 	for row in [["Map pages",usage.pages],["Scenery and effects",usage.scenery],["Player and NPC art",usage.actors],["Trainer actions and weights",usage.motion],["Partners and poses",usage.partners],["Title artwork",usage.title]]:
 		_row(assets,row[0],[row[1]])
 	_row(assets,"Total before audio",[usage.data],Nav.ACCENT)
-	var by_map := _page("Maps","Cache includes this map and up to two linked pages. Art is the compiled size for this map. Textures and skin weights show active field usage. Battle partners can add up to %s of textures and %d triangles. The combined limit is 100,000 triangles." % [_bytes(usage.textures),usage.triangles])
+	var by_map := _page("Maps","Cache includes decoded events for this map and up to two linked pages. Art is the compiled size for this map. Textures and skin weights show active field usage. Battle partners can add up to %s of textures and %d triangles. The combined limit is 100,000 triangles." % [_bytes(usage.textures),usage.triangles])
 	maps = _table(by_map,["Area","Page","Cache","Art","Textures","Weights","Triangles"])
 	var sorted: Array = usage.maps.duplicate()
 	sorted.sort_custom(func(a,b): return a.cache>b.cache)
 	for m in sorted:
-		_row(maps,m.name,[m.page,m.cache,m.art,m.tex,m.weights,str(m.tri)],OVER if m.tri+usage.triangles>100000 else Nav.TEXT)
+		_row(maps,"#%d  %s" % [m.number,m.name],[m.page,m.cache,m.art,m.tex,m.weights,str(m.tri)],OVER if m.tri+usage.triangles>100000 else Nav.TEXT)
 	var storage := _page("Build sizes","Both modes stream the same maps, actors and partners. Estimates exclude the program, icon, archive headers and alignment. Audio sizes use the assigned tracks and edits.")
 	var sizes := _table(storage,["Compiled payload","Standard CIA","Large CIA"])
 	_row(sizes,"Resident world",[usage.bytes,usage.bytes])

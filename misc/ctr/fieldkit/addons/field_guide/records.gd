@@ -18,7 +18,9 @@ static func index(source: String) -> Dictionary:
 	var spans := {}
 	var key := ""
 	var start := 0
-	for hit in tokens.search_all(source):
+	# Do not retain one match object per painted row in a large world.
+	var hit := tokens.search(source)
+	while hit:
 		var token := hit.get_string()
 		if token == "{":
 			if stack.size() == 1:
@@ -35,6 +37,7 @@ static func index(source: String) -> Dictionary:
 			stack.back()[field] = true
 			if stack.size() == 1:
 				key = field
+		hit = tokens.search(source, hit.get_end())
 	return spans
 
 

@@ -113,7 +113,7 @@ static int valid_test(const Requirement *test) {
 			if (m >= num_maps || i >= maps[m].n) {
 				return 0;
 			}
-			int kind = maps[m].events[i].kind;
+			int kind = event_key(maps + m, i) & 255;
 			return test->kind == 46 ? kind == TALK : kind == TRAINER || kind == PICKUP;
 		}
 		default:
@@ -163,7 +163,7 @@ typedef struct {
 } History;
 typedef struct {
 	History partners[MAX_SPECIES];
-	uint32_t story[MAX_MAPS][MAX_EVENTS / 32];
+	uint32_t story[LEGACY_MAPS][MAX_EVENTS / 32];
 } EvolutionProgress;
 static EvolutionProgress journey;
 
