@@ -194,7 +194,7 @@ static int open_world(void) {
 	uint32_t header[10], record[6];
 	int ok = read_all(h, 0, header, sizeof(header)) && header[0] == 40 && header[7] < 4096 && header[9] < 4096 &&
 			read_all(h, header[7], record, sizeof(record)) && !record[2] && !record[3] && !record[5] &&
-			record[4] > 32 && record[4] <= 280 * 1024 * 1024;
+			record[4] > 32 && record[4] <= MAX_SOUND_BYTES + 12 * 1024 * 1024 + 8;
 	uint32_t footer[2];
 	if (ok && read_all(h, header[9] + record[4] - 8, footer, 8) && footer[1] == AUDIO_MAGIC) {
 		if (footer[0] < 32 || footer[0] > record[4] - 8) {

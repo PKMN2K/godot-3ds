@@ -47,6 +47,35 @@ func _run() -> void:
 	check(bank.assign("cry","moss","",ids[3]),bank.error)
 	check(bank.assign("cry","dew","",ids[4]),bank.error)
 	check(bank.assign("event",Bank.events(maps).keys()[0],"Play fanfare",ids[4]),bank.error)
+	# Open a pre-bank project. Existing recording and assignment IDs survive
+	# migration, and a saved slot cannot be stolen by a new copy.
+	var legacy := bank.tracks.duplicate(true)
+	for row in legacy.values():
+		row.erase("slot")
+	var audio_path := Context.root.path_join(Bank.FILE)
+	check(store._json(audio_path,{"version":1,"tracks":legacy,"links":bank.links}),"Create old library")
+	var before := FileAccess.get_sha256(audio_path)
+	var migrated := Bank.new()
+	check(migrated.open(Context.root) and migrated.links==bank.links,migrated.error)
+	check(FileAccess.get_sha256(audio_path)==before,"Opening should not rewrite the original")
+	check(migrated.save() and bank.open(Context.root),"Save and reload migrated slots")
+	check(bank.tracks[ids[0]].slot==1 and bank.tracks[ids[3]].slot==1,"First slot of each bank")
+	var broken := bank.tracks.duplicate(true)
+	broken[ids[1]].slot = broken[ids[0]].slot
+	check(store._json(audio_path,{"version":2,"tracks":broken,"links":bank.links}),"Make duplicate")
+	check(not Bank.new().open(Context.root),"Reject duplicate music slot")
+	broken[ids[1]].slot = Bank.LIMITS.Music+1
+	check(store._json(audio_path,{"version":2,"tracks":broken,"links":bank.links}),"Make invalid slot")
+	check(not Bank.new().open(Context.root),"Reject invalid slot")
+	check(store._json(audio_path,{"version":2,"tracks":bank.tracks,"links":bank.links}) and bank.open(Context.root),"Restore valid slots")
+	var source := base.path_join("test.wav")
+	var invalid := base.path_join("broken.wav")
+	check(store._write(invalid,PackedByteArray([0,1,2,3])),"Invalid fixture")
+	check(bank.import_files(PackedStringArray([source,invalid]),"Effect").is_empty() and bank.tracks.size()==5,"Roll back failed batch")
+	var batch := bank.import_files(PackedStringArray([source,source]),"Effect")
+	check(batch.size()==2 and bank.tracks[batch[0]].slot==1 and bank.tracks[batch[1]].slot==2,"Automatic batch allocation")
+	for id in batch:
+		check(bank.remove_unused(id),bank.error)
 	var temp: Dictionary = bank.tracks[ids[0]].duplicate()
 	temp.pitch = 2
 	temp.speed = 1.25
@@ -66,6 +95,23 @@ func _run() -> void:
 	check(panel.track==ids[3],"Searchable recordings")
 	panel._preview()
 	check(panel.player.stream!=null,"Preview")
+	panel._duplicate()
+	var copied: String = panel.track
+	check(copied!=ids[3] and panel.bank.tracks[copied].slot==3,"Copy uses next free cry slot")
+	panel.kind.select(Bank.KINDS.find("Effect"))
+	check(panel._save() and panel.bank.tracks[copied].slot==1,"Category change takes free effect slot")
+	panel.kind.select(Bank.KINDS.find("Cry"))
+	check(panel._save() and panel.bank.tracks[copied].slot==3,"Category change releases previous slot")
+	panel._remove(copied)
+	check(not panel.bank.tracks.has(copied) and panel.bank.tracks[ids[4]].slot==2,"Removal leaves other slots stable")
+	panel.search.text = "1320"
+	panel._library()
+	panel._duplicate()
+	check(panel.bank.tracks[panel.track].slot==3,"Reuse freed slot")
+	panel._remove(panel.track)
+	panel.search.text = "1320"
+	panel._library()
+	check(not panel.bank.remove_unused(ids[4]),"Assigned sound protected from deletion")
 	panel._assign(false)
 	check(panel.assigned==ids[3],"Copy a cry")
 	panel._assign(true)

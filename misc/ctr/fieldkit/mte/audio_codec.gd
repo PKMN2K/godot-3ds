@@ -3,6 +3,19 @@ extends RefCounted
 ## DSP-ADPCM at the original rate before resampling. Never trust file offsets.
 const RATE := 24000
 const MAX_SECONDS := 600
+
+# Mono IMA ADPCM, one independent predictor per 512-byte block. The final
+# block is short. The original sample count disambiguates a half-full byte.
+const IMA_SAMPLES := 1017
+const IMA_BYTES := 512
+const STEPS := [7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,
+	34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,
+	157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,
+	724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,
+	2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,
+	9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767]
+const ADJUST := [-1,-1,-1,-1,2,4,6,8]
+
 var error := ""
 var loop_start := 0.0
 var loop_end := 0.0
@@ -139,3 +152,48 @@ static func render(pcm: PackedByteArray, row: Dictionary) -> PackedByteArray:
 		var v := lerpf(pcm.decode_s16(2*a),pcm.decode_s16(2*b),float(t)/hop)
 		result.encode_s16(2*i,clampi(roundi(v*gain),-32768,32767))
 	return result
+
+static func compressed_size(n: int) -> int:
+	var tail := n%IMA_SAMPLES
+	return n/IMA_SAMPLES*IMA_BYTES+(4+tail/2 if tail else 0)
+
+static func compress_ima(pcm: PackedByteArray) -> PackedByteArray:
+	var data := PackedByteArray()
+	var n := pcm.size()/2
+	if n<1 or pcm.size()%2 or data.resize(compressed_size(n))!=OK:
+		return PackedByteArray()
+	var index := 0
+	if n>1:
+		var first := absi(pcm.decode_s16(2)-pcm.decode_s16(0))
+		while index<88 and STEPS[index]<first:
+			index += 1
+	var pos := 0
+	for start in range(0,n,IMA_SAMPLES):
+		var value := pcm.decode_s16(2*start)
+		data.encode_s16(pos,value)
+		data[pos+2] = index
+		data[pos+3] = 0
+		pos += 4
+		var count := mini(IMA_SAMPLES,n-start)
+		for i in range(1,count):
+			var delta := pcm.decode_s16(2*(start+i))-value
+			var step: int = STEPS[index]
+			var code := mini(7,(absi(delta)<<2)/step)
+			var diff := step>>3
+			if code&4:
+				diff += step
+			if code&2:
+				diff += step>>1
+			if code&1:
+				diff += step>>2
+			index = clampi(index+ADJUST[code],0,88)
+			if delta<0:
+				diff = -diff
+				code |= 8
+			value = clampi(value+diff,-32768,32767)
+			if i&1:
+				data[pos] = code
+			else:
+				data[pos] |= code<<4
+				pos += 1
+	return data

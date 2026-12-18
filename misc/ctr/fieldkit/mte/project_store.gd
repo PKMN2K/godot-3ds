@@ -15,6 +15,7 @@ const Audio = preload("audio_bank.gd")
 const MAX_FILE := 64 * 1024 * 1024
 const MAX_PACK := 256 * 1024 * 1024
 const MAX_FILES := 4096
+const STANDALONE_FILES := MAX_FILES + Audio.TOTAL
 var error := ""
 
 func _fail(message: String) -> bool:
@@ -328,11 +329,14 @@ func pack(path: String) -> bool:
 		if not bank.open(Context.root):
 			return _fail(bank.error)
 		files.append(Audio.FILE)
+		var project_dir := DirAccess.open(Context.root)
+		var recordings := {}
 		for row in bank.tracks.values():
-			if DirAccess.open(Context.root).is_link(row.file):
-				return _fail("Linked recordings cannot be saved.")
-			if not files.has(row.file):
+			if not recordings.has(row.file):
+				if project_dir.is_link(row.file):
+					return _fail("Linked recordings cannot be saved.")
 				files.append(row.file)
+				recordings[row.file] = true
 	if is_card():
 		if FileAccess.file_exists(Context.root.path_join(Maps.PENDING)):
 			return _fail(Maps.FINISH)
@@ -359,7 +363,7 @@ func pack(path: String) -> bool:
 					files.append(ref.file)
 		elif cfg.has("opening"):
 			files.append_array(Sequence.assets(cfg.opening))
-		if files.size() > MAX_FILES:
+		if files.size() > (STANDALONE_FILES if is_independent() else MAX_FILES):
 			return _fail("Too many project assets.")
 		if not is_independent() and not _collect_models(Context.root, "models", files):
 			return false
@@ -400,7 +404,7 @@ func _zip_limits(path: String) -> bool:
 	var count := file.get_16()
 	var directory_size := file.get_32()
 	var offset := file.get_32()
-	if file.get_16() != 0 or count != disk_count or count < 2 or count > MAX_FILES or offset + directory_size != end:
+	if file.get_16() != 0 or count != disk_count or count < 2 or count > STANDALONE_FILES or offset + directory_size != end:
 		return false
 	file.seek(offset)
 	var total := 0
@@ -438,6 +442,9 @@ func restore(path: String, dest: String) -> bool:
 			return _fail("Unsafe, unexpected or duplicate checkpoint path: " + name)
 		seen[lower] = true
 	if seen.has(Card.TABLE):
+		if names.size() > MAX_FILES:
+			zip.close()
+			return _fail("Too many cartridge checkpoint entries.")
 		for name in names:
 			if name not in [MANIFEST, Card.TABLE, Maps.DELTA, "data/", "layouts/", "audio/"] and not _layout(name) and not Audio.valid_file(name):
 				zip.close()

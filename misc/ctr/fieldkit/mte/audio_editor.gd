@@ -30,6 +30,7 @@ var looping := CheckBox.new()
 var line := Label.new()
 var current := Label.new()
 var details := Label.new()
+var capacity := Label.new()
 var note := Label.new()
 var source_buttons := HBoxContainer.new()
 var copy_from := OptionButton.new()
@@ -128,6 +129,9 @@ func open_library(card, path: String) -> void:
 	_label(top,"Music & cries",ACCENT,23).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(top,"+ Add music",_choose.bind("Music"))
 	_button(top,"+ Add cry",_choose.bind("Cry"))
+	if not card:
+		_button(top,"+ Add effect",_choose.bind("Effect"))
+		_button(top,"+ Add fanfare",_choose.bind("Fanfare"))
 	_button(top,"Stop",player.stop)
 	if card:
 		_button(top,"Set up SD audio…",_choose_sd).tooltip_text = "Copy the DSP firmware from your verified image for standalone games."
@@ -140,7 +144,14 @@ func open_library(card, path: String) -> void:
 	columns.add_child(VSeparator.new())
 	var right := _column(columns)
 	right.custom_minimum_size.x = 375
-	_label(left,"Project library",ACCENT,18)
+	var heading := _row(left)
+	_label(heading,"Project library",ACCENT,18).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not card:
+		_button(heading,"Remove unused…",_confirm_remove)
+		left.add_child(capacity)
+		capacity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		capacity.add_theme_color_override("font_color",FAINT)
+		capacity.tooltip_text = "Slots are assigned automatically. Removing an unused entry frees its slot."
 	_search(left,search,"Search by sound name or category",_library)
 	var row := _row(left)
 	_option(row,recording,_select)
@@ -201,9 +212,12 @@ func open_library(card, path: String) -> void:
 	line.custom_minimum_size.y = 42
 	add_child(dialog)
 	dialog.access = FileDialog.ACCESS_FILESYSTEM
-	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE if card else FileDialog.FILE_MODE_OPEN_FILES
 	dialog.filters = PackedStringArray(["*.wav, *.ogg, *.mp3, *.bcwav, *.bcstm ; Audio"])
-	dialog.file_selected.connect(_import)
+	if card:
+		dialog.file_selected.connect(func(path): _import(PackedStringArray([path])))
+	else:
+		dialog.files_selected.connect(_import)
 	popup_centered_clamped(Vector2i(1010,655),0.96)
 	if not bank.open(Context.root):
 		_message(bank.error,true)
@@ -239,7 +253,7 @@ func open_library(card, path: String) -> void:
 	page.select(maxi(0,pages.find(initial)))
 	_page()
 	_library()
-	_message("Add a recording, preview it and choose where it plays. Changes stay in this project.")
+	_message("Add a recording, preview it and choose where it plays." if cart else "Choose a sound category to add a recording. The editor picks a free slot automatically.")
 
 func _choose_sd() -> void:
 	if not cart:
@@ -294,12 +308,11 @@ func _choose(category: String) -> void:
 	dialog.set_meta("kind",category)
 	dialog.popup_centered_clamped(Vector2i(860,560))
 
-func _import(path: String) -> void:
-	var f := FileAccess.open(path,FileAccess.READ)
-	if not f or f.get_length()>67108864:
-		_message("Choose an audio file under 64 MiB.",true)
-		return
-	_added(bank.add(path.get_file().get_basename(),dialog.get_meta("kind","Music"),f.get_buffer(f.get_length()),path.get_extension()))
+func _import(paths: PackedStringArray) -> void:
+	var added := bank.import_files(paths,dialog.get_meta("kind","Music"))
+	_added(added[0] if added else "")
+	if added.size()>1:
+		_message("Added %d recordings. Select one from the library to assign it." % added.size())
 
 func _added(id: String) -> void:
 	if not id:
@@ -326,6 +339,11 @@ static func _list(menu: OptionButton, rows: Dictionary, text: String, focus: Str
 			menu.select(i)
 
 func _library() -> void:
+	if not cart:
+		var counts := PackedStringArray()
+		for k in Bank.KINDS:
+			counts.append("%s  %d/%d" % [k,bank.usage.get(k,0),Bank.LIMITS[k]])
+		capacity.text = "    ·    ".join(counts)
 	var rows := {}
 	for id in bank.tracks:
 		var r: Dictionary = bank.tracks[id]
@@ -349,7 +367,15 @@ func _select() -> void:
 func _duration() -> void:
 	if loading or fields.size()<6:
 		return
-	details.text = "%.3f seconds  ·  %d of 1,024 sounds" % [bank.tracks[track].seconds/fields.speed.value,bank.tracks.size()] if track else "Add WAV, OGG, MP3, BCWAV or BCSTM audio."
+	if not track:
+		details.text = "Add WAV, OGG, MP3, BCWAV or BCSTM audio."
+		return
+	var seconds: float = bank.tracks[track].seconds/fields.speed.value
+	details.text = "%.3f seconds" % seconds
+	if cart:
+		details.text += "  ·  %d of 1,024 sounds" % bank.tracks.size()
+	else:
+		details.text += "  ·  %.1f KiB in game" % (Bank.Codec.compressed_size(roundi(seconds*24000))/1024.0)
 
 func _edited() -> Dictionary:
 	if not track:
@@ -357,7 +383,9 @@ func _edited() -> Dictionary:
 		return {}
 	var row: Dictionary = bank.tracks[track].duplicate()
 	row.name = title_edit.text.strip_edges()
-	row.kind = Bank.KINDS[kind.selected]
+	if row.kind!=Bank.KINDS[kind.selected]:
+		row.erase("slot")
+		row.kind = Bank.KINDS[kind.selected]
 	row.loop = looping.button_pressed
 	for key in fields:
 		row[key] = fields[key].value
@@ -387,17 +415,39 @@ func _save() -> bool:
 
 func _duplicate() -> void:
 	var row := _edited()
-	if row.is_empty() or bank.tracks.size()>=1024:
+	if row.is_empty():
 		return
+	row.erase("slot")
 	row.name = row.name.left(73)+" (copy)"
-	track = "a"+Crypto.new().generate_random_bytes(8).hex_encode()
-	bank.tracks[track] = row
+	var id := "a"+Crypto.new().generate_random_bytes(8).hex_encode()
+	bank.tracks[id] = row
 	if not bank.save():
-		bank.tracks.erase(track)
-		_library()
+		bank.tracks.erase(id)
 		_message(bank.error,true)
 		return
-	_added(track)
+	_added(id)
+
+func _confirm_remove() -> void:
+	if not track:
+		_message("Select an unused recording to remove.",true)
+		return
+	var confirm := ConfirmationDialog.new()
+	confirm.title = "Free this slot?"
+	confirm.dialog_text = "Remove “%s” from the library? The recording stays in the project folder." % bank.tracks[track].name
+	confirm.ok_button_text = "Remove"
+	add_child(confirm)
+	confirm.confirmed.connect(_remove.bind(track))
+	confirm.visibility_changed.connect(func():
+		if not confirm.visible:
+			confirm.queue_free())
+	confirm.popup_centered()
+
+func _remove(id: String) -> void:
+	if not bank.remove_unused(id):
+		_message(bank.error,true)
+		return
+	_library()
+	_message("Removed the unused entry. Its slot is available again.")
 
 func _reset() -> void:
 	_select()

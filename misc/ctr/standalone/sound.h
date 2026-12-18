@@ -37,9 +37,13 @@
 #include <3ds/ndsp/channel.h>
 #include <3ds/services/dsp.h>
 
-// The footer separates the bounded world allocation from the streamed PCM.
+// The footer separates the bounded world allocation from streamed IMA ADPCM.
 // No DSP service or firmware is required by silent projects.
-enum { AUDIO_MAGIC = 0x3141554d,
+enum { AUDIO_MAGIC = 0x3241554d,
+	MAX_CLIPS = 2048 + 4096 + 4096 + 1024,
+	MAX_SOUND_BYTES = 1024 * 1024 * 1024,
+	IMA_BYTES = 512,
+	IMA_SAMPLES = 1 + (IMA_BYTES - 4) * 2,
 	RATE = 24000,
 	BLOCK = 1024,
 	QUEUE = 4 };
@@ -47,45 +51,74 @@ typedef struct {
 	unsigned start, size, loop, end, fade, repeat;
 } Clip;
 typedef struct {
+	unsigned offset;
+	int16_t samples[IMA_SAMPLES];
+} AudioBlock;
+typedef struct {
 	int id;
 	unsigned position, ramp, left;
 	bool stopping, paused;
+	// Two blocks also cover tiny loops that straddle a block boundary.
+	AudioBlock cache[2];
+	unsigned next;
 } Voice;
 static Handle sound_file;
 static unsigned sound_base, sound_size;
-static Clip clips[1025];
+static Clip clips[MAX_CLIPS + 1];
 static int cry[MAX_SPECIES], themes[MAX_MAPS][7], match[MAX_TRAINERS][4];
 typedef struct {
 	uint16_t clip;
 	uint8_t command;
 } Cue;
 static Cue cues[MAX_MAPS][MAX_EVENTS];
-static Voice music, effect, call;
+static Voice music, effect, fanfare, call;
 static ndspWaveBuf waves[QUEUE];
 static int16_t *mix_buffer;
 static int sound_map = -1, travel, sound_state, sound_battle, pending_cry;
+
+static unsigned compressed_size(unsigned samples) {
+	unsigned tail = samples % IMA_SAMPLES;
+	return samples / IMA_SAMPLES * IMA_BYTES + (tail ? 4 + tail / 2 : 0);
+}
 
 static int read_audio(void) {
 	if (!sound_file) {
 		return cursor == end_data;
 	}
-	if (word() != AUDIO_MAGIC) {
+	if (word() != AUDIO_MAGIC || sound_size > MAX_SOUND_BYTES) {
 		return 0;
 	}
-	int count = bounded(1, 1024);
+	int count = bounded(1, MAX_CLIPS);
 	unsigned pos = 0;
-	for (int i = 1; i <= count; i++) {
-		Clip *c = &clips[i];
-		c->start = sound_base + pos;
+	for (int i = 0; i < count; i++) {
+		int id = bounded(1, MAX_CLIPS);
+		int source = bounded(0, MAX_CLIPS);
+		Clip *c = &clips[id];
+		if (failures || c->size || source == id) {
+			return 0;
+		}
 		c->size = bounded(1, RATE * 600);
 		c->loop = bounded(0, c->size - 1);
 		c->end = bounded(c->loop + 1, c->size);
 		c->fade = bounded(0, RATE * 10);
 		c->repeat = bounded(0, 1);
-		if (c->size > (sound_size - pos) / 2) {
+		if (failures) {
 			return 0;
 		}
-		pos += 2 * c->size;
+		if (source) {
+			// A variation may reuse an earlier payload, never a forward reference.
+			if (clips[source].size != c->size) {
+				return 0;
+			}
+			c->start = clips[source].start;
+		} else {
+			unsigned bytes = compressed_size(c->size);
+			if (bytes > sound_size - pos) {
+				return 0;
+			}
+			c->start = sound_base + pos;
+			pos += bytes;
+		}
 	}
 	if (pos != sound_size) {
 		return 0;
@@ -99,14 +132,20 @@ static int read_audio(void) {
 		if (failures) {
 			return 0;
 		}
-		int sub = word(), index = bounded(0, count);
-		if (kind == 0) {
+		int sub = word(), index = bounded(0, MAX_CLIPS);
+		int command = sub & 15;
+		bool keep = kind == 1 && sub == 6;
+		bool needs_clip = kind != 3 ? !keep : command == 1 || command == 3 || command == 5 || command == 9 || command == 10;
+		if (failures || (index && !clips[index].size) || needs_clip != (index != 0)) {
+			return 0;
+		}
+		if (kind == 0 && sub == 0) {
 			cry[id] = index;
 		} else if (kind == 1 && (unsigned)sub < 7) {
-			themes[id][sub] = index;
+			themes[id][sub] = keep ? 1 : index;
 		} else if (kind == 2 && (unsigned)sub < 4) {
 			match[id][sub] = index;
-		} else if (kind == 3 && (unsigned)sub / 16 < (unsigned)maps[id].n) {
+		} else if (kind == 3 && command <= 13 && (unsigned)sub / 16 < (unsigned)maps[id].n) {
 			cues[id][sub / 16] = (Cue){ index, sub % 16 };
 		} else {
 			return 0;
@@ -140,17 +179,64 @@ static void audio_start(void) {
 	sound_state = 1;
 }
 static void play_clip(Voice *v, int id, bool fade) {
-	*v = (Voice){ .id = id };
+	v->id = id;
+	v->position = v->left = v->ramp = 0;
+	v->paused = v->stopping = false;
 	if (id && fade) {
 		v->left = v->ramp = clips[id].fade ? clips[id].fade : RATE;
 	}
 }
+// Each block starts with a signed predictor, step index and reserved byte.
+// Decode only the requested block, including on non-aligned loop seeks.
+static const int16_t *audio_block(Voice *v, const Clip *c, unsigned first) {
+	static const int16_t steps[] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31,
+		34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143,
+		157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658,
+		724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499,
+		2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630,
+		9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767 };
+	static const int8_t adjust[] = { -1, -1, -1, -1, 2, 4, 6, 8 };
+	unsigned offset = c->start + first / IMA_SAMPLES * IMA_BYTES;
+	for (int i = 0; i < 2; i++) {
+		if (v->cache[i].offset == offset) {
+			return v->cache[i].samples;
+		}
+	}
+	unsigned n = c->size - first;
+	if (n > IMA_SAMPLES) {
+		n = IMA_SAMPLES;
+	}
+	uint8_t data[IMA_BYTES];
+	if (!read_all(sound_file, offset, data, 4 + n / 2) || data[2] > 88 || data[3]) {
+		return NULL;
+	}
+	AudioBlock *block = &v->cache[v->next];
+	v->next ^= 1;
+	block->offset = offset;
+	int value = (int16_t)(data[0] | (data[1] << 8));
+	int index = data[2];
+	block->samples[0] = value;
+	for (unsigned i = 1; i < n; i++) {
+		unsigned code = data[4 + (i - 1) / 2];
+		code = (i & 1) ? code & 15 : code >> 4;
+		int step = steps[index];
+		int delta = (step >> 3) + ((code & 4) ? step : 0) + ((code & 2) ? step >> 1 : 0) + ((code & 1) ? step >> 2 : 0);
+		value += (code & 8) ? -delta : delta;
+		value = value < -32768 ? -32768 : value > 32767 ? 32767
+														: value;
+		index += adjust[code & 7];
+		index = index < 0 ? 0 : index > 88 ? 88
+										   : index;
+		block->samples[i] = value;
+	}
+	return block->samples;
+}
+
 static void mix_voice(Voice *v, int32_t *out) {
 	if (!v->id || v->paused) {
 		return;
 	}
 	Clip *c = &clips[v->id];
-	int16_t samples[BLOCK];
 	unsigned done = 0;
 	while (done < BLOCK) {
 		unsigned end = v == &music ? c->end : c->size;
@@ -158,12 +244,17 @@ static void mix_voice(Voice *v, int32_t *out) {
 		if (n > BLOCK - done) {
 			n = BLOCK - done;
 		}
-		if (!read_all(sound_file, c->start + v->position * 2, samples, n * 2)) {
+		unsigned skip = v->position % IMA_SAMPLES;
+		if (n > IMA_SAMPLES - skip) {
+			n = IMA_SAMPLES - skip;
+		}
+		const int16_t *samples = audio_block(v, c, v->position - skip);
+		if (!samples) {
 			v->id = 0;
 			return;
 		}
 		for (unsigned i = 0; i < n; i++) {
-			int value = samples[i];
+			int value = samples[skip + i];
 			if (v->left) {
 				unsigned gain = v->stopping ? v->left : v->ramp - v->left;
 				value = (int64_t)value * gain / v->ramp;
@@ -201,6 +292,7 @@ static void pump_sound(void) {
 		int32_t out[BLOCK] = { 0 };
 		mix_voice(&music, out);
 		mix_voice(&effect, out);
+		mix_voice(&fanfare, out);
 		mix_voice(&call, out);
 		if (!call.id && pending_cry) {
 			play_clip(&call, pending_cry, false);
@@ -247,6 +339,8 @@ static void event_audio(int j) {
 			music.left = music.ramp = clips[music.id].fade ? clips[music.id].fade : RATE;
 			break;
 		case 5:
+			play_clip(&fanfare, c.clip, false);
+			break;
 		case 9:
 			play_clip(&effect, c.clip, false);
 			break;

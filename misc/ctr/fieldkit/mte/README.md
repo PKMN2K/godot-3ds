@@ -37,13 +37,27 @@ The project keeps its own recordings. Include the audio folder and data/audio.js
 - **World → Map properties · Music** sets the default theme, day (6 am to 6 pm), night, cycling, surfing and wild battle music. Time is checked when choosing the map theme. Set **Keep previous music** on a destination for seamless transitions.
 - **Events → Audio commands** attaches one action to a saved map event. Play, stop, fade in, fade out, pause, resume or restore the map theme. A fanfare, effect or cry plays once over the music. Start cycling, start surfing and walk select the movement mode and matching theme. A fade command uses one second if no fade is set.
 - **Database → Trainer themes** has encounter, battle, victory and defeat music for each trainer. An assigned cry plays on entry to battle, partner changes and evolution.
-- The library supports 1,024 sounds. Games stream up to 256 MiB of assigned PCM audio from the dual-screen CIA. Only assigned recordings enter the game.
+
+Use **+ Add music**, **+ Add cry**, **+ Add effect** or **+ Add fanfare**. Select one or more files in the dialog. The library shows used and available slots in each category. The first free slot is assigned automatically for each import, copy or category change. Reusing an entry on several maps takes one slot.
+
+| Standalone bank | Slots |
+| --- | ---: |
+| Music | 2,048 |
+| Cries | 4,096 |
+| Sound effects | 4,096 |
+| Fanfares | 1,024 |
+
+These are library capacities. The species database still allows 512 entries. Use extra cries in event commands or keep variations in the library. Music, a cry, a fanfare and an effect can play together. A new sound on the same channel replaces the current one.
+
+Use **Remove unused…** to free the selected slot. Replace or restore its assignments first. The recording stays in the project folder. Other entries keep their slots. Older standalone libraries get slots when opened. The first audio save writes the updated format, so keep a checkpoint if you need to return to a previous editor.
+
+The dual-screen CIA contains only assigned sounds. It stores up to 1 GiB of compressed audio separately from the 12 MiB world data. Builds convert the project WAVs to 24 kHz mono IMA ADPCM, about one quarter of the PCM size for music. The game streams small blocks as needed. Copies with identical audio edits share the same stream even with different loop points or fades. Project WAVs remain available for editing.
 
 For standalone playback put your own DSP firmware at `/3ds/dspfirm.cdc` on the system or Azahar SD card. With a verified Rev 2 image attached in a cartridge project, **Assets → Music & cries → Set up SD audio** can copy it to the SD card root you select. Existing firmware stays intact. No firmware ships in the editor. The game shows a warning and continues silently when audio initialization fails.
 
 ### New from 3DS
 
-- Attach the original unencrypted Omega Ruby Rev 2 image. Use **Preview original** or **Make editable copy** to bring an existing sound into the library. To copy a cry, leave the destination selected and search the original sounds for the donor.
+- The cartridge library still holds 1,024 entries. Attach the original unencrypted Omega Ruby Rev 2 image. Use **Preview original** or **Make editable copy** to bring an existing sound into the library. To copy a cry, leave the destination selected and search the original sounds for the donor.
 - **World → Map properties · Music** assigns an imported song to a map using a free slot. Assigning that same song to another map reuses the slot. **Use on map** also lets you pick a built-in track. To free a slot, restore any maps that use it and then restore the slot.
 - There are 27 additional streams backed by previously silent music IDs. The editor reserves silence used by startup and stock maps. Custom scripts calling another formerly silent ID may now play music. A named slot changes a shared theme throughout the game. **Shared event music** and **Shared trainer themes** change existing themes. Per-event playback commands, per-trainer rules and time-based map overrides are standalone features.
 - Each assigned cry appends a separate wave and updates the selected cry record. There are 824 addressable Pokémon and form records. Keldeo's alternate form shares its base cry. Keep each cry at or below 2.83 seconds. The game still applies its native performance effects.
@@ -234,7 +248,7 @@ My Adventure/
 
 The manifest contains format `mte-project`, numeric version 1, a generated stable project ID and a display title. The schema of the six JSON tables is the Fieldkit schema. Models are self-contained GLB files. Opening media are stored separately. The editable project does not need a Godot project file or compiled ROM.
 
-A .mtepack is a standard ZIP with the manifest, the six tables, referenced opening media and supported GLB files, preserving their relative paths. It does not package player saves, scratch drafts, code, external textures, .blend sources, retail ROMs or build products. Use **Asset backups…** to include authoring sources. Restore rejects unsafe paths, duplicate entries, unsupported versions and invalid data; ordinary ZIP (no comments, multipart or ZIP64) only. Limits: 64 MiB/file, 256 MiB total, at most 4096 entries. Only restore packages and load models from sources you trust. This is a development format, not yet a complete hardened external asset importer.
+A .mtepack is a standard ZIP with the manifest, the six tables, referenced opening media and supported GLB files, preserving their relative paths. It does not package player saves, scratch drafts, code, external textures, .blend sources, retail ROMs or build products. Use **Asset backups…** to include authoring sources. Restore rejects unsafe paths, duplicate entries, unsupported versions and invalid data; ordinary ZIP (no comments, multipart or ZIP64) only. Limits are 64 MiB per file and 256 MiB total. A standalone checkpoint allows 15,360 entries. Other checkpoints allow 4,096. Only restore packages and load models from sources you trust. This is a development format, not yet a complete hardened external asset importer.
 
 ## Regression checks
 

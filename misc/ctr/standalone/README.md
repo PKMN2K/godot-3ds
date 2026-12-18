@@ -49,3 +49,15 @@ Use observed inputs and screen output for comparisons. Keep the standalone build
 ## Sound and dual-screen output
 
 Both framebuffers are required. The runtime streams assigned music and mixes cries and effects from the project image at 24 kHz. A project with no audio keeps the original world format and does not need DSP firmware. For audio setup and assignments see [the sound guide](../fieldkit/mte/README.md#add-a-cry-or-music).
+
+The MUA2 audio extension assigns one-based clip IDs by bank. Music uses 1–2,048, cries use 2,049–6,144, effects use 6,145–10,240 and fanfares use 10,241–11,264. Zero denotes an empty reference. The compiler stores each assigned clip's playback parameters and either a new stream or an earlier clip with the same rendered samples. The world length and MUA2 magic in the footer separate the metadata from up to 1 GiB of audio.
+
+Each IMA ADPCM block has a signed little-endian initial sample, a step index, a zero byte and up to 508 bytes of low-nibble-first codes. Full blocks hold 1,017 samples. The final block omits padding. Each of four voices caches two decoded blocks for arbitrary loop points. The mixer feeds four 1,024-sample buffers to NDSP. Use the matching compiler and runtime together.
+
+To exercise every slot with distinct synthetic files, run the following with a new output directory and the runtime set up as above.
+
+```sh
+godot --headless --path misc/ctr/fieldkit --script res://tests/sound_banks_test.gd -- /path/to/output
+```
+
+Run banks.cia in Azahar with both screens and your DSP firmware. Start a game. The 440 Hz intro should play once, followed by the 660 Hz loop. Press A at the bell, dismiss the message, face right and immediately challenge the Scout. The 1,200 Hz effect, 1,600 Hz fanfare and 2,000 Hz cry should overlap the music. Each sound uses the last slot of its bank.
