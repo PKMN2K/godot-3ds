@@ -1552,7 +1552,7 @@ static int lines(int draw) {
 	for (int i = 0; i < 3 && note[p]; i++) {
 		int end = line_end(p, 29);
 		if (draw) {
-			label(top, 18, 177 + i * 18, note + p, 2, INK, end - p);
+			label(top, 18, 177 + i * 18, note + p, 2, ui_text(UI_TEXT_0, INK), end - p);
 		}
 		p = end;
 		if (note[p] == '\n' || note[p] == ' ') {
@@ -2120,8 +2120,12 @@ static void landing(void) {
 	if (!ui_put(bottom, UI_LOAD, 160, 179)) {
 		panel(bottom, 166, 171, 140, 46, INK);
 	}
-	center(bottom, 84, 187, "A  Start", 2, INK, 10);
-	center(bottom, 236, 187, "Y  Load", 2, WHITE, 10);
+	if (ui_ink[UI_START] != 3) {
+		center(bottom, 84, 187, "A  Start", 2, ui_text(UI_START, INK), 10);
+	}
+	if (ui_ink[UI_LOAD] != 3) {
+		center(bottom, 236, 187, "Y  Load", 2, ui_text(UI_LOAD, WHITE), 10);
+	}
 }
 #include "battle_ui.h"
 static void show_trainer_card(void) {

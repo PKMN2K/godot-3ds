@@ -54,8 +54,8 @@ static void battle_stats(const Partner *p, int x, int y, bool ally) {
 	rect(top, x, y, 3, ally ? 51 : 42, type_color(species[p->id].types_id[0]));
 	label(top, x + 9, y + 7, species[p->id].name, 1, ui_text(plate, WHITE), 17);
 	snprintf(text_line, sizeof text_line, "Lv %d", p->level);
-	label(top, x + 125, y + 7, text_line, 1, CYAN, 7);
-	label(top, x + 9, y + 21, "HP", 1, GOLD, 2);
+	label(top, x + 125, y + 7, text_line, 1, ui_text(plate, CYAN), 7);
+	label(top, x + 9, y + 21, "HP", 1, ui_text(plate, GOLD), 2);
 	rect(top, x + 26, y + 21, 137, 6, RGB(0x324e65));
 	ui_draw(top, UI_HP, x + 24, y + 19, 141, 10, false);
 	rect(top, x + 26, y + 21, 137 * hp / maximum, 6, hp * 5 <= maximum ? PEACH : hp * 2 <= maximum ? GOLD
@@ -68,7 +68,7 @@ static void battle_stats(const Partner *p, int x, int y, bool ally) {
 	}
 	if (ally) {
 		snprintf(text_line, sizeof text_line, "%d / %d", hp, maximum);
-		label(top, x + 97, y + 33, text_line, 1, WHITE, 12);
+		label(top, x + 97, y + 33, text_line, 1, ui_text(plate, WHITE), 12);
 		if (p->level < 100) {
 			rect(top, x + 9, y + 45, 154, 2, INK);
 			ui_draw(top, UI_XP, x + 8, y + 43, 156, 6, false);
@@ -232,25 +232,29 @@ static void arena_stats(void) {
 		bool selected = phase == READY && (menu == AIM ? fight.targets[option] == i : !foe && fight.owner == i);
 		Pixel accent = selected ? GOLD : type_color(type_at(p, 0));
 		int length = width - 16;
+		int plate = foe ? UI_FOE : UI_ALLY;
 		panel(top, x, y, width - 2, foe ? 35 : 40, NIGHT);
+		ui_draw(top, plate, x, y, width - 2, foe ? 35 : 40, false);
 		rect(top, x + 1, y + 3, 3, foe ? 29 : 34, accent);
 		char line[48];
 		snprintf(line, sizeof line, "%s%.22s", p->training.shiny ? "*" : "", species[p->id].name);
-		label(top, x + 8, y + 5, line, 1, selected ? GOLD : WHITE, n == 5 ? 10 : 17);
+		label(top, x + 8, y + 5, line, 1, ui_text(plate, selected ? GOLD : WHITE), n == 5 ? 10 : 17);
 		rect(top, x + 8, y + 16, length, 4, INK);
+		ui_draw(top, UI_HP, x + 6, y + 14, length + 4, 8, false);
 		rect(top, x + 8, y + 16, length * hp / maxhp, 4, hp * 5 <= maxhp ? PEACH : hp * 2 <= maxhp ? GOLD
 																								   : MINT);
 		snprintf(line, sizeof line, "L%d %.4s", p->level, p->condition ? conditions[p->condition] : "");
-		label(top, x + 8, y + 24, line, 1, p->condition ? PEACH : CYAN, 10);
+		label(top, x + 8, y + 24, line, 1, ui_text(plate, p->condition ? PEACH : CYAN), 10);
 		if (n != 5) {
 			if (foe) {
 				snprintf(line, sizeof line, "Foe %d", j + 1);
 			} else {
 				snprintf(line, sizeof line, "%d/%d", hp, maxhp);
 			}
-			label(top, x + 87, y + 24, line, 1, WHITE, 10);
+			label(top, x + 87, y + 24, line, 1, ui_text(plate, WHITE), 10);
 		}
 		if (!foe && p->level < 100) {
+			ui_draw(top, UI_XP, x + 7, y + 33, length + 2, 6, false);
 			rect(top, x + 8, y + 35, length * p->xp / growth(p), 2, RGB(0x68b7ff));
 		}
 	}

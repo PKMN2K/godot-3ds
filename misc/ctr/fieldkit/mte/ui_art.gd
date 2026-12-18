@@ -226,9 +226,23 @@ func compile(buffer: StreamPeerBuffer) -> bool:
 		buffer.put_u32(slots[key].id)
 		buffer.put_u32(im.get_width())
 		buffer.put_u32(im.get_height())
-		buffer.put_u32(d.ink)
+		buffer.put_u32(text_ink(im,d.ink))
 		buffer.put_data(im.get_data())
 	return true
+
+# Resolve automatic text once at build or preview time. If the text area is
+# mostly transparent, the game's panel underneath still determines the color.
+static func text_ink(im: Image, requested: int) -> int:
+	if requested: return requested
+	var weight:=0.0
+	var light:=0.0
+	for y in [0.3,0.5,0.7]:
+		for x in [0.2,0.35,0.5,0.65,0.8]:
+			var c:=im.get_pixel(int(im.get_width()*x),int(im.get_height()*y))
+			light+=c.srgb_to_linear().get_luminance()*c.a
+			weight+=c.a
+	if weight<7.5: return 0
+	return 2 if light/weight>=0.2 else 1
 
 # Original, editable guides. Keep the left half flush against the mirror seam.
 # Real source pixels are only available from the user's optional read-only scan.
@@ -254,6 +268,16 @@ static func guide(info: Dictionary) -> Image:
 				if d>0.90: paint=Color("fff3d9") if selected else color
 				if d>0.97: paint=bg
 				im.set_pixel(x,y,paint)
+	elif id==8:
+		# Simple sample lettering leaves the button beneath it visible.
+		var letters:=[[31,16,16,30,16,16,16],[31,4,4,4,4,4,31],[15,16,16,23,17,17,15],[17,17,17,31,17,17,17],[31,4,4,4,4,4,4]]
+		for i in letters.size():
+			for y in 7:
+				for x in 5:
+					if letters[i][y] & (16>>x):
+						im.fill_rect(Rect2i(4+i*15+x*2,15+y*3,2,3),Color.WHITE)
+	elif id in range(52,61):
+		im.fill(Color("f1eedf") if id==52 else Color("47738d"))
 	elif id==12 or (id>=13 and id<=15):
 		var center := dims/2
 		im.fill(Color.TRANSPARENT)

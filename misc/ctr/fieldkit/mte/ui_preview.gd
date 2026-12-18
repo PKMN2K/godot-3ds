@@ -161,8 +161,9 @@ func _draw() -> void:
 	elif group=="Title":
 		_text(0,113,"Game title",PAPER,24,400)
 		for i in 2:
-			if not _stamp(91+i,40+160*i,431):
-				_text(40+160*i,451,"Load" if i else "Start",PAPER,14,160)
+			_stamp(91+i,40+160*i,431)
+			if inks[91+i]!=3:
+				_text(40+160*i,451,"Load" if i else "Start",_ink(91+i,PAPER),14,160)
 	else:
 		if group=="Dialog":
 			draw_rect(Rect2(11,170,378,62),NAVY)
@@ -172,7 +173,7 @@ func _draw() -> void:
 				_stamp(52+i,p[0],p[1],p[2],p[3],false,true)
 			_stamp(61,6,143)
 			_stamp(62,366,210)
-			_text(24,198,"Ready to practice?",PAPER,14)
+			_text(24,198,"Ready to practice?",_ink(52,PAPER),14)
 		_stamp(46,40,252)
 		_stamp(47,40,252)
 		_stamp(47,200,252,160,30,true)

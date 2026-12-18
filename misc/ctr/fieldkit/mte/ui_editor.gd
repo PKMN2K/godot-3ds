@@ -278,7 +278,7 @@ func _texture(id: int) -> Dictionary:
 	if not source and d.is_empty(): return {}
 	var image:=Art.image(_original(name_key) if d.is_empty() else d.png)
 	if not image: return {}
-	return {"texture":ImageTexture.create_from_image(image),"ink":3 if source and id in [2,4,6] else d.get("ink",0)}
+	return {"texture":ImageTexture.create_from_image(image),"ink":3 if source and id in [2,4,6] else Art.text_ink(image,d.get("ink",0))}
 
 func _select(id: String) -> void:
 	key=id
@@ -317,9 +317,9 @@ func _select(id: String) -> void:
 	if d.format in ["L4","L8","LA4","LA8"]: help+="  Ruby stores luminance."
 	note.text=help
 	note.tooltip_text=help+"\n"+key
-	ink.visible=not source and idx in [0,1,2,3,4,5,6,7,10,11,16,17,18,19,20,21,22,65,66,71,72]
+	ink.visible=not source and idx in [0,1,2,3,4,5,6,7,10,11,16,17,18,19,20,21,22,52,65,66,71,72,91,92]
 	ink.disabled=not changed
-	ink.set_item_disabled(3,idx not in [0,1,2,3,4,5,6,7,20,21,22])
+	ink.set_item_disabled(3,idx not in [0,1,2,3,4,5,6,7,20,21,22,91,92])
 	ink.select(set_ink)
 	preview.show_slot(shared.get(key,d),_texture)
 
