@@ -2,7 +2,8 @@ extends RefCounted
 ## Shared value constraints for the authoring forms, checkpoint loader and card builder.
 const STATS := ["hp","atk","def","spe","spa","spd"]
 const LABELS := ["HP","Attack","Defense","Speed","Sp. Attack","Sp. Defense"]
-const TYPES := ["normal","fighting","flying","poison","ground","rock","bug","ghost","steel","fire","water","grass","electric","psychic","ice","dragon","dark","fairy"]
+const Battle = preload("battle_data.gd")
+const TYPES := Battle.CARD_TYPES
 const COLORS := ["Red","Blue","Yellow","Green","Black","Brown","Purple","Gray","White","Pink"]
 const GROUPS := ["","Monster","Water 1","Bug","Flying","Field","Fairy","Grass","Human-Like","Water 3","Mineral","Amorphous","Water 2","Ditto","Dragon","Undiscovered"]
 const GROWTH := ["Medium fast","Erratic","Fluctuating","Medium slow","Fast","Slow"]
@@ -91,7 +92,9 @@ static func _argument_ok(kind: int, v, native: bool, context: Dictionary) -> boo
 		"": return whole(v,0,0)
 		"level": return whole(v,1,100)
 		"beauty": return whole(v,1,255)
-		"type": return whole(v,0,17)
+		"type":
+			# Original methods store cartridge type numbers. New elements use their stable ID.
+			return whole(v,0,17) or (not native and v is String and v not in TYPES and v in context.types)
 		"weather": return whole(v,0,WEATHER.size()-1)
 		"wins": return whole(v,1,65535)
 		"reputation": return whole(v,1,512)
@@ -186,10 +189,10 @@ static func check_custom(v, native: bool, context: Dictionary) -> String:
 			unique[group] = true
 	return ""
 
-static func check_evolutions(id: String, rows, native: bool, species: Dictionary, moves: Dictionary, items: Dictionary, maps := {}) -> String:
+static func check_evolutions(id: String, rows, native: bool, species: Dictionary, moves: Dictionary, items: Dictionary, maps := {}, types := TYPES) -> String:
 	if not rows is Array or rows.size()>8:
 		return "Each Pokémon can have up to eight evolution paths."
-	var context := {"species":species,"move":moves,"item":items,"map":maps}
+	var context := {"species":species,"move":moves,"item":items,"map":maps,"types":types}
 	for path in rows:
 		if not path is Array or path.size()!=3 or not whole(path[0],1,48) or not METHODS.has(int(path[0])):
 			return "Choose an evolution method."
@@ -216,7 +219,8 @@ static func check_evolutions(id: String, rows, native: bool, species: Dictionary
 		used[signature] = true
 	return ""
 
-static func check_species(id: String, row, native: bool, species := {}, moves := {}, items := {}, maps := {}) -> String:
+static func check_species(id: String, row, native: bool, species := {}, moves := {}, items := {}, maps := {}, battle := {}) -> String:
+	var types: Array = TYPES if native or battle.is_empty() else battle.types.keys()
 	if not row is Dictionary:
 		return "Missing Pokémon record."
 	for field in row:
@@ -237,7 +241,7 @@ static func check_species(id: String, row, native: bool, species := {}, moves :=
 			if not v is Array or v.size()<1 or v.size()>2 or (v.size()==2 and v[0]==v[1]):
 				return "Choose one or two different types."
 			for t in v:
-				if not t is String or t not in TYPES:
+				if not t is String or t not in types:
 					return "Unknown Pokémon type."
 		elif field=="gender":
 			if not whole(v,0,255) or not GENDER.has(int(v)):
@@ -247,6 +251,14 @@ static func check_species(id: String, row, native: bool, species := {}, moves :=
 				return "Select an existing ability."
 			if not native and (not v is String or v.length()>100 or (field=="ability" and v.strip_edges().is_empty())):
 				return "Enter a primary ability. Ability names can have up to 100 characters."
+			if not native and not battle.is_empty() and v!="" and not battle.abilities.has(v):
+				return "Select an ability from Database → Abilities."
+		elif field=="nature" and not native:
+			if not v is String or (v!="" and not battle.get("natures",{}).has(v)):
+				return "Select a nature or choose Random."
+		elif field=="ability_slot" and not native:
+			if not whole(v,0,3) or (int(v) in [1,2] and not row.get(Battle.SLOTS[int(v)],"")):
+				return "Assign the selected ability slot first."
 		elif field=="wild":
 			if not v is Array or v.size()!=3:
 				return "Check the three held item slots."
@@ -285,7 +297,7 @@ static func check_species(id: String, row, native: bool, species := {}, moves :=
 					return "Remove duplicate move entries."
 				seen[move] = true
 		elif field=="evolutions":
-			var problem := check_evolutions(id,v,native,species,moves,items,maps)
+			var problem := check_evolutions(id,v,native,species,moves,items,maps,types)
 			if problem:
 				return problem
 		elif native:

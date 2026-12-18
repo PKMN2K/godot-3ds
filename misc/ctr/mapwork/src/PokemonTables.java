@@ -19,9 +19,21 @@ import ctrmap.gamedef.ArchiveType;
 final class PokemonTables {
 	private static final String TEXT = MapChanges.relative(ArchiveType.GAMETEXT);
 	private static final Map<String, String> PATHS = Map.of("egg", "a/1/9/0", "learn", "a/1/9/1", "evolutions", "a/1/9/2", "text", TEXT);
-	private static final Map<String, Integer> MESSAGES = Map.of("names", 98, "moves", 14, "items", 114, "abilities", 37,
-			"category", 2, "entry", 6, "alternate", 7, "height", 4, "weight", 1);
-	private static final Set<String> EDITABLE = Set.of("category", "entry", "alternate", "height", "weight", "names");
+	private static final Map<String, Integer> MESSAGES = Map.ofEntries(
+			Map.entry("names", 98), Map.entry("moves", 14), Map.entry("items", 114),
+			Map.entry("abilities", 37), Map.entry("ability_text", 36), Map.entry("natures", 51), Map.entry("types", 18),
+			Map.entry("category", 2), Map.entry("entry", 6), Map.entry("alternate", 7), Map.entry("height", 4), Map.entry("weight", 1));
+	private static final Set<String> EDITABLE = Set.of("category", "entry", "alternate", "height", "weight", "names", "abilities", "ability_text", "natures", "types");
+	private static int first(String field) { return field.equals("types") || field.equals("natures") ? 0 : 1; }
+	private static int last(String field) {
+		return switch (field) {
+			case "abilities", "ability_text" -> 191;
+			case "types" -> 17;
+			case "natures" -> 24;
+			case "learn", "evolutions" -> 825;
+			default -> 721;
+		};
+	}
 	private static final int MAX = 16 << 20;
 
 	// Rev 2 uses uncompressed, single-member GARC v4 slots for these tables.
@@ -107,7 +119,7 @@ final class PokemonTables {
 			Archive texts = new Archive(card, "text");
 			for (var table : MESSAGES.entrySet()) {
 				var lines = new GFMessageFile(texts.read(table.getValue()));
-				for (int i = 1; i < lines.getLineCount(); i++) {
+				for (int i = first(table.getKey()); i < lines.getLineCount(); i++) {
 					String value = lines.getLine(i).replace("\\n", "\n");
 					out.write(table.getKey() + "\t" + i + "\t" + Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8)) + "\n");
 				}
@@ -121,7 +133,8 @@ final class PokemonTables {
 		}
 	}
 
-	static void merge(MapCard card, Path patch) throws IOException {
+	static BattleTables merge(MapCard card, Path patch) throws IOException {
+		BattleTables battle = new BattleTables();
 		check(Files.size(patch) > 0 && Files.size(patch) <= MAX, "Invalid Pokémon edit size.");
 		Map<String, Archive> archives = new HashMap<>();
 		Map<String, GFMessageFile> text = new HashMap<>();
@@ -131,7 +144,12 @@ final class PokemonTables {
 			check(part.length == 3 && seen.add(part[0] + ":" + part[1]), "Duplicate or incomplete Pokémon edit.");
 			String field = part[0], name = EDITABLE.contains(field) ? "text" : field;
 			int i = Integer.parseInt(part[1]);
-			check(PATHS.containsKey(name) && i >= 1 && i <= (name.equals("egg") || name.equals("text") ? 721 : 825),
+			check(Integer.toString(i).equals(part[1]), "Invalid record number.");
+			if (field.equals("matchups") || field.equals("nature_stats")) {
+				battle.add(field, i, HexFormat.of().parseHex(part[2]));
+				continue;
+			}
+			check(!field.equals("text") && PATHS.containsKey(name) && i >= first(field) && i <= last(field),
 					"Unsupported Pokémon entry.");
 			if (!archives.containsKey(name))
 				archives.put(name, new Archive(card, name));
@@ -143,6 +161,11 @@ final class PokemonTables {
 				String value = new String(Base64.getDecoder().decode(part[2]), StandardCharsets.UTF_8);
 				check(value.length() <= 600 && !value.contains("[") && !value.contains("\\") && !value.contains("\0"),
 						"Use plain Pokédex text without message codes.");
+				check(i < text.get(field).getLineCount(), "Missing text slot.");
+				if (first(field) == 0 || field.equals("abilities"))
+					check(!value.isBlank() && value.length() <= 16 && !value.contains("\n") && !value.contains("\r"), "Invalid battle name.");
+				if (field.equals("ability_text"))
+					check(value.length() <= 160, "Ability description is too long.");
 				text.get(field).setLine(i, GFMessageFile.escapeTyped(value));
 			} else {
 				byte[] b = HexFormat.of().parseHex(part[2]);
@@ -158,6 +181,7 @@ final class PokemonTables {
 		}
 		for (Archive a : archives.values())
 			a.publish();
+		return battle;
 	}
 
 	private static void checkRecord(String name, byte[] data) throws IOException {

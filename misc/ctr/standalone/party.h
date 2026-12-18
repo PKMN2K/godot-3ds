@@ -40,7 +40,8 @@ enum { HEALTHY,
 	POISONED };
 typedef struct {
 	int id, level, hp, xp;
-	uint8_t pp[4], condition, turns, pad[2];
+	// These two bytes were zero padding in earlier saves (Hardy, primary).
+	uint8_t pp[4], condition, turns, nature, slot;
 } Partner;
 typedef struct {
 	int count;
@@ -88,8 +89,17 @@ static void restore_partner(Partner *p) {
 		p->pp[i] = technique(p, i)->pp;
 	}
 }
+static const Ability *ability_of(const Partner *p) {
+	const Species *s = species + p->id;
+	int id = s->abilities[p->slot];
+	// An evolution may not define the same secondary or hidden slot.
+	return abilities + (id < 0 ? s->abilities[0] : id);
+}
 static Partner new_member(int id, int level) {
+	const Species *s = species + id;
 	Partner p = { .id = id, .level = level };
+	p.nature = s->nature < 0 ? roll(num_natures) : s->nature;
+	p.slot = s->slot == 3 ? (s->abilities[1] >= 0 ? roll(2) : 0) : s->slot;
 	restore_partner(&p);
 	return p;
 }
@@ -137,7 +147,7 @@ static bool valid_party(Collection *c) {
 	}
 	for (int i = 0; i < c->count; i++) {
 		Partner *p = c->team + i;
-		if (p->id < 0 || p->id >= num_species || p->level < 1 || p->level > 100 || p->hp < 0 || (!i && !p->hp) || p->condition > POISONED || p->xp < 0 || p->xp >= growth(p->level)) {
+		if (p->id < 0 || p->id >= num_species || p->level < 1 || p->level > 100 || p->hp < 0 || (!i && !p->hp) || p->condition > POISONED || p->nature >= num_natures || p->slot > 2 || p->xp < 0 || p->xp >= growth(p->level)) {
 			return false;
 		}
 		p->hp = min2(p->hp, ceiling_hp(p));

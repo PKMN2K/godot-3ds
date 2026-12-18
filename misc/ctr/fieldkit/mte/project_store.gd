@@ -137,6 +137,7 @@ func validate_active() -> bool:
 		for key in TABLES:
 			if root.is_link("data/%s.json" % key):
 				return _fail("Linked data tables are unsupported.")
+	var types := preload("battle_data.gd").current_types()
 	for table in TABLES:
 		var source := FileAccess.get_file_as_string(Context.table_path(table))
 		var data = JSON.parse_string(source)
@@ -149,7 +150,7 @@ func validate_active() -> bool:
 		for key in data:
 			if not key.is_valid_ascii_identifier() or not data[key] is Dictionary:
 				return _fail("Invalid record ID or shape: %s/%s" % [table, key])
-			var problem := Records.validate(table, data[key])
+			var problem := Records.validate(table, data[key],types)
 			if not problem.is_empty():
 				return _fail("%s/%s: %s" % [table, key, problem])
 	var doc := Document.new(Context.table_path("maps"))

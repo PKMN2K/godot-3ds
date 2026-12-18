@@ -25,7 +25,8 @@ const SECTIONS := {
 		"pickup":"Item pickups", "shop":"Shops", "heal":"Healing points", "storage":"Storage", "spawn":"Player spawn"
 	},
 	"Database": {
-		"pokemon":"Pokémon", "pokedex":"Pokédex", "-records":"",
+		"pokemon":"Pokémon", "pokedex":"Pokédex", "-battle":"",
+		"abilities":"Abilities", "natures":"Natures", "types":"Types", "type_chart":"Type chart", "-records":"",
 		"moves":"Moves", "trainers":"Trainers", "trainer_audio":"Trainer themes", "items":"Items"
 	},
 	"Characters": {"hero":"Player", "rival":"Rival", "actors":"NPCs"},
@@ -145,7 +146,7 @@ func reason(command: String) -> String:
 		return "Build a game in this session first."
 	if command in ["link","sync"] and mode!="card":
 		return "Available in New from 3DS projects."
-	if mode=="legacy" and command in ["zones","properties","connections","atlas","music","map_music","event_audio","trainer_audio","pokedex","build","output","settings","tiles","title"]:
+	if mode=="legacy" and command in ["abilities","natures","types","type_chart","zones","properties","connections","atlas","music","map_music","event_audio","trainer_audio","pokedex","build","output","settings","tiles","title"]:
 		return "This tool needs a standalone or cartridge project."
 	if mode!="standalone" and command in STANDALONE and not (mode=="legacy" and command=="icon"):
 		return "Available in standalone projects."

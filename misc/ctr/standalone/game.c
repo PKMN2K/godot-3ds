@@ -46,7 +46,7 @@
 #define MAX_SPECIES 512
 #define MAX_MOVES 1024
 #define MAX_EVENTS 256
-#define WORLD_MAGIC 0x3545544d
+#define WORLD_MAGIC 0x3645544d
 #define MAGIC 0x3245544d
 typedef uint16_t Pixel;
 typedef const char *Text;
@@ -72,7 +72,24 @@ typedef struct {
 	uint32_t level, move;
 } Technique;
 typedef struct {
-	Text name, types, ability;
+	Text name;
+	int up, down;
+} Nature;
+enum { NO_EFFECT,
+	TYPE_BOOST,
+	LOW_HP_BOOST,
+	TYPE_IMMUNITY,
+	TYPE_RESIST,
+	STAT_BOOST,
+	STATUS_GUARD,
+	CRIT_GUARD };
+typedef struct {
+	Text name;
+	int effect, argument, percent;
+} Ability;
+typedef struct {
+	Text name, types;
+	int nature, slot, abilities[3];
 	int art, hp, atk, def, spa, spd, speed, catch_rate, types_id[2], reward, n;
 	const Technique *learn;
 } Species;
@@ -131,9 +148,14 @@ static Map maps[MAX_MAPS];
 static Art art[256];
 static Trainer trainers[MAX_TRAINERS];
 static Move moves[MAX_MOVES];
-enum { ELEMENTS = 18 };
-static Text elements[ELEMENTS];
-static const uint8_t *matchup[ELEMENTS];
+enum { MAX_TYPES = 64,
+	MAX_NATURES = 256,
+	MAX_ABILITIES = 2048 };
+static int num_types, num_natures, num_abilities;
+static Text elements[MAX_TYPES];
+static const uint8_t *matchup[MAX_TYPES];
+static Nature natures[MAX_NATURES];
+static Ability abilities[MAX_ABILITIES];
 static Species species[MAX_SPECIES];
 static Item items[MAX_ITEMS];
 static int art_count, num_maps, num_items, num_species, num_trainers, num_moves, home, player, cover;
@@ -263,13 +285,14 @@ static int load_world(void) {
 	game.coins = bounded(0, 9999999);
 	game.id = bounded(0, MAX_SPECIES - 1);
 	home = bounded(0, MAX_MAPS - 1);
-	for (int i = 0; i < ELEMENTS; i++) {
+	num_types = bounded(18, MAX_TYPES);
+	for (int i = 0; i < num_types; i++) {
 		elements[i] = text();
-		matchup[i] = take(20);
+		matchup[i] = take((num_types + 3) & ~3);
 		if (!matchup[i]) {
 			return 0;
 		}
-		for (int j = 0; j < ELEMENTS; j++) {
+		for (int j = 0; j < num_types; j++) {
 			unsigned v = matchup[i][j];
 			if (v != 0 && v != 1 && v != 2 && v != 4) {
 				return 0;
@@ -284,7 +307,7 @@ static int load_world(void) {
 		m->accuracy = bounded(1, 100);
 		m->pp = bounded(1, 100);
 		m->category = bounded(0, 2);
-		m->type = bounded(0, ELEMENTS - 1);
+		m->type = bounded(0, num_types - 1);
 		m->priority = bounded(-7, 7);
 		m->condition = bounded(0, 5);
 		m->chance = bounded(1, 100);
@@ -294,6 +317,30 @@ static int load_world(void) {
 		m->recoil = bounded(0, 4096);
 		m->drain = bounded(0, 4096);
 	}
+	num_natures = bounded(25, MAX_NATURES);
+	for (int i = 0; i < num_natures; i++) {
+		Nature *n = natures + i;
+		n->name = text();
+		n->up = bounded(0, 5);
+		n->down = bounded(0, 5);
+		if ((n->up || n->down) && (!n->up || !n->down || n->up == n->down)) {
+			return 0;
+		}
+	}
+	num_abilities = bounded(1, MAX_ABILITIES);
+	for (int i = 0; i < num_abilities; i++) {
+		Ability *a = abilities + i;
+		a->name = text();
+		a->effect = bounded(NO_EFFECT, CRIT_GUARD);
+		if (a->effect == STAT_BOOST || a->effect == STATUS_GUARD) {
+			a->argument = bounded(1, 5);
+		} else if (a->effect == NO_EFFECT || a->effect == CRIT_GUARD) {
+			a->argument = bounded(0, 0);
+		} else {
+			a->argument = bounded(0, num_types - 1);
+		}
+		a->percent = bounded(1, 100);
+	}
 	num_species = bounded(1, MAX_SPECIES);
 	if (game.id >= num_species) {
 		return 0;
@@ -302,7 +349,11 @@ static int load_world(void) {
 		Species *s = species + i;
 		s->name = text();
 		s->types = text();
-		s->ability = text();
+		s->nature = bounded(-1, num_natures - 1);
+		s->slot = bounded(0, 3);
+		for (int j = 0; j < 3; j++) {
+			s->abilities[j] = bounded(j == 0 || j == s->slot ? 0 : -1, num_abilities - 1);
+		}
 		s->art = bounded(0, art_count);
 		s->hp = bounded(1, 255);
 		s->atk = bounded(1, 255);
@@ -311,8 +362,8 @@ static int load_world(void) {
 		s->spd = bounded(1, 255);
 		s->speed = bounded(1, 255);
 		s->catch_rate = bounded(1, 255);
-		s->types_id[0] = bounded(0, ELEMENTS - 1);
-		s->types_id[1] = bounded(-1, ELEMENTS - 1);
+		s->types_id[0] = bounded(0, num_types - 1);
+		s->types_id[1] = bounded(-1, num_types - 1);
 		s->reward = bounded(1, 9999);
 		s->n = bounded(1, 64);
 		s->learn = take(s->n * sizeof(Technique));
@@ -452,6 +503,7 @@ static int move_for(int id, int level, int i) {
 	int n = usable(id, level);
 	return species[id].learn[max2(0, n - 4) + i % min2(n, 4)].move;
 }
+static int roll(int limit);
 #include "party.h"
 
 #define RGB(x) ((((x) >> 8) & 0xf800) | (((x) >> 5) & 0x7e0) | (((x) >> 3) & 31))
@@ -1412,7 +1464,9 @@ static void inventory(void) {
 		center(bottom, 160, 10, s, 1, CYAN, 40);
 		center(bottom, 160, 33, mon->name, 2, MINT, 24);
 		center(bottom, 160, 58, mon->types, 1, WHITE, 48);
-		center(bottom, 160, 73, mon->ability, 1, GOLD, 46);
+		center(bottom, 160, 72, ability_of(p)->name, 1, GOLD, 46);
+		snprintf(s, sizeof s, "%s nature", natures[p->nature].name);
+		center(bottom, 160, 85, s, 1, CYAN, 46);
 		snprintf(s, sizeof s, "Lv %d    HP %d/%d    %s", p->level, p->hp, ceiling_hp(p), conditions[p->condition]);
 		center(bottom, 160, 99, s, 1, WHITE, 44);
 		meter(bottom, 66, 115, 188, p->hp, ceiling_hp(p));
@@ -1460,6 +1514,7 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	if (!loaded) {
 		loaded = load_world() && graphics_init() ? 1 : -1;
 		if (loaded > 0) {
+			rng ^= (uint32_t)osGetTime();
 			start_party();
 			audio_start();
 		}

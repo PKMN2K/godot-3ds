@@ -11,7 +11,7 @@ The same ten menus stay at the top of Studio in both project types. The row belo
 | Project | Create, open, save, back up, restore or close a project |
 | World | Group zones, create maps, edit properties, link doors, place pins, paint terrain or sync cartridge maps |
 | Events | Edit map events, NPC dialog and warps |
-| Database | Edit Pokémon and Pokédex separately. Standalone projects also have moves, trainers and items |
+| Database | Edit Pokémon, Pokédex entries, abilities, natures, types and matchups. Standalone projects also have moves, trainers and items |
 | Characters | Place NPCs or assign standalone player and rival artwork |
 | Assets | Import music and cries, assign artwork or open the map tools for models and scenery |
 | Presentation | Edit the game label or choose standalone title artwork and introduction |
@@ -92,13 +92,31 @@ For standalone playback put your own DSP firmware at `/3ds/dspfirm.cdc` on the s
 - Each assigned cry appends a separate wave and updates the selected cry record. There are 824 addressable Pokémon and form records. Keldeo's alternate form shares its base cry. Keep each cry at or below 2.83 seconds. The game still applies its native performance effects.
 - Cartridge builds accept up to 160 MiB of assigned PCM, subject to available card space. The original image is read-only. Build to a new filename and check the specific scene in Azahar with both screens visible.
 
+## Edit battle rules
+
+Choose **Database → Abilities**, **Natures**, **Types** or **Type chart**. Press **Ctrl+S** to save the current entry or all pending chart cells. **Revert** discards unsaved edits. Renaming an entry keeps its ID and updates the names shown in the other editors.
+
+| Editor | Standalone | New from 3DS (Omega Ruby Rev 2) |
+| --- | --- | --- |
+| Abilities | Add or duplicate up to 2,048 entries. Set an effect, target and percentage where applicable. The description is an editor note. | Edit the English name and description of any of the 191 ability IDs. Each ID keeps its original effect. |
+| Natures | Start with 25 natures and expand to 256. Choose a raised stat and a different lowered stat, or select Neutral. | Edit the English names and stat modifiers of the 25 original slots. Flavor preferences stay tied to the original slots. |
+| Types | Expand from 18 to 64. New types start neutral in both directions. Select them in Pokémon, Moves and evolution conditions. | Rename the 18 English type labels. Existing type icons and special rules stay attached to their IDs. |
+| Type chart | Edit every attacking and defending pair, including new types. | Edit all 324 matchups in the original battle table. |
+
+**Try a new type in standalone.** Add Sound in **Types** and save it. In **Type chart**, set Attack to Sound and Defense to Water, choose **2×** and save. Assign Sound to a move under **Moves**. To make a particular Pokémon immune, add an ability with **Ignore damage of a type** and select Sound. Assign it under **Pokémon → Stats & abilities** and select that slot as active.
+
+- The chart reads across each attacking row. Choose a cell and a damage multiplier, or double-click to cycle through 0×, ½×, 1× and 2×. Arrow keys move the selection and Space cycles the multiplier. The reverse matchup is independent. A dual-type target multiplies both values. **Reset chart** restores the standard matchups and makes custom types neutral. Save to keep the reset.
+- Natures raise one stat by 10% and lower another by 10%, rounding down. HP is unchanged. Standalone partners default to the first nature (Hardy in a new project) and their primary ability. Choose a fixed nature or **Random**, and choose a fixed ability slot or **Random regular** for each species. The game remembers each partner’s nature and slot. If an evolution has no matching slot it uses its primary ability.
+- Standalone abilities can boost damage of a type, boost it at one-third HP or less, reduce or prevent damage of a type, raise a stat, prevent a condition or block critical hits. Earlier standalone projects keep their ability names and start with **No effect**. Choose the desired behavior in **Abilities**.
+- Use **Playtest → Validate project**, then build with the matching editor and runtime. Open the standalone party screen with **L** to see names and stats. Cartridge projects require the original image and matching MapWorkshop. Test modified images in a separate Azahar profile.
+
 ## Edit Pokémon
 
 Open or create a project. For an existing project made with **New from 3DS**, attach the original image first. Choose **Pokémon** to edit stats, types, abilities, breeding, move lists and evolution paths. Choose **Pokédex** to edit entries, classification and measurements independently. Save one Pokémon before switching to another.
 
 In **Evolutions**, choose **+ Add evolution**, then select the target, method and requirement. To add another way to evolve, use a second row. For a level-based evolution, choose **Level up** and set the level. Choose **Save Pokémon** when finished.
 
-An Omega Ruby build includes your saved edits. Standalone games now execute evolution rules. Choose **Custom evolution** for multiple requirements. Use **X** in the Bag to give or take a held item, or **A** to use a Linking Cord. Breeding, machine and tutor teaching, ability effects and the Pokédex screen remain unavailable in standalone games. See [the editor guide](fieldkit/mte/README.md#edit-pokémon-and-pokédex-entries) for all seven tabs and the limits of each project type.
+An Omega Ruby build includes your saved edits. Standalone games now execute evolution rules. Choose **Custom evolution** for multiple requirements. Use **X** in the Bag to give or take a held item, or **A** to use a Linking Cord. Breeding, machine and tutor teaching and the Pokédex screen remain unavailable in standalone games. See [the editor guide](fieldkit/mte/README.md#edit-pokémon-and-pokédex-entries) for all eight tabs and the limits of each project type.
 
 ## Open a saved project
 

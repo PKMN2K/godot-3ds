@@ -31,7 +31,7 @@ var _records := PackedByteArray()
 var _prefix := PackedByteArray()
 
 static func validate(plan: Dictionary) -> String:
-	if plan.size() != 5 + int(plan.has("pokemon")) + int(plan.has("pokedex")) or plan.get("version") != 1 or plan.get("product") != PRODUCT:
+	if plan.size() != 5 + int(plan.has("pokemon")) + int(plan.has("pokedex")) + int(plan.has("battle")) or plan.get("version") != 1 or plan.get("product") != PRODUCT:
 		return "Expected a version 1 CTR-P-ECRA build plan."
 	var sha = plan.get("source_sha256")
 	if not sha is String or sha.length() != 64 or not sha.is_valid_hex_number(false) or sha.begins_with("-") or sha.begins_with("+") or sha != sha.to_lower():
@@ -54,7 +54,8 @@ static func validate(plan: Dictionary) -> String:
 		for value in values:
 			if not (value is int or value is float) or value < 1 or value > 255 or int(value) != value:
 				return "Each stat and catch rate must be a whole number from 1 to 255."
-	return Rules.check_plan(plan)
+	var issue := preload("battle_data.gd").check_card(plan.get("battle",{}))
+	return issue if issue else Rules.check_plan(plan)
 
 func _fail(message: String) -> bool:
 	error = message
@@ -412,7 +413,7 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 	if ok:
 		_progress(callback, 88, "Checking the finished image")
 		digest = FileAccess.get_sha256(tmp)
-		if digest.is_empty() or (not has_audio and not has_maps and plan.species.is_empty() and plan.get("pokemon",{}).is_empty() and plan.get("pokedex",{}).is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
+		if digest.is_empty() or (not has_audio and not has_maps and edits.is_empty() and plan.species.is_empty() and plan.get("pokemon",{}).is_empty() and plan.get("pokedex",{}).is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
 			ok = _fail("Output checksum failed. No build was kept.")
 	if ok and (FileAccess.file_exists(destination) or DirAccess.rename_absolute(tmp, destination) != OK):
 		ok = _fail("The destination already exists or could not be finalized.")

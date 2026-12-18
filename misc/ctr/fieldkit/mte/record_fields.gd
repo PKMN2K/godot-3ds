@@ -147,7 +147,9 @@ func _draw_fields() -> void:
 			_add("Experience yield",_number(row,"yield",1,9999))
 			_list(false)
 		"moves":
-			_enum("Type","type",Records.TYPES)
+			var battle := preload("battle_data.gd")
+			var data := battle.local(Context.read_table("adventure"),Context.read_table("species"))
+			_add("Type",_pick(battle.names(data.types),row.type,func(v): row.type=v))
 			_enum("Category","category",["physical","special","status"])
 			_add("Power",_number(row,"power",0,999))
 			_add("Accuracy",_number(row,"accuracy",1,100))

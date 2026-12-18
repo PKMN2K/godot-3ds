@@ -2,6 +2,7 @@ extends VBoxContainer
 ## One editor for gameplay data and a separate Pokédex, both backed by the same
 ## species keys. Authoring never writes to the selected game image.
 signal saved(plan: Dictionary)
+const Battle = preload("battle_data.gd")
 const Rules = preload("pokemon_rules.gd")
 const CardData = preload("pokemon_card.gd")
 const Context = preload("context.gd")
@@ -25,6 +26,7 @@ var items := {}
 var moves := {}
 var source := ""
 var adventure := {}
+var battle := {}
 var key := ""
 var row := {}
 var prior := {}
@@ -199,6 +201,7 @@ func _ready() -> void:
 	_load(key)
 
 func _card_names() -> void:
+	battle = Battle.from_card(card.tables,plan)
 	targets = card.tables.names.duplicate()
 	for id in plan.get("pokemon",{}):
 		if plan.pokemon[id].has("name"):
@@ -284,6 +287,7 @@ func _load_local() -> void:
 	items = _names("items")
 	moves = _names("moves")
 	adventure = Context.read_table("adventure")
+	battle = Battle.local(adventure,Context.read_table("species"))
 
 func dirty() -> bool:
 	return adding or row!=prior
@@ -311,7 +315,7 @@ func _changed() -> void:
 		elif section in [1,3,4,5]:
 			info.text = "Gender and starting friendship affect evolutions. Breeding, EVs, machines and tutors are saved for editing only."
 		else:
-			info.text = "In standalone games, abilities are labels. EV yields and extra ability slots are stored for editing."
+			info.text = "Choose a nature and active ability for new partners. Edit their effects in Database."
 
 func _refresh_menu() -> void:
 	menu.clear()
@@ -403,7 +407,7 @@ func _new_id() -> String:
 
 func _save() -> bool:
 	var selected := _new_id() if adding else key
-	var problem := Rules.check_dex(row,card!=null) if dex else Rules.check_species(selected,row,card!=null,targets,moves,items,map_data)
+	var problem := Rules.check_dex(row,card!=null) if dex else Rules.check_species(selected,row,card!=null,targets,moves,items,map_data,battle)
 	if problem:
 		info.text = problem
 		return false
@@ -503,10 +507,8 @@ func _profile() -> void:
 	_label(data,"Identity",TEAL,18)
 	if row.has("name"):
 		_text_input(data,"Name","name",12 if card else 48)
-	var primary := {}
+	var primary := Battle.names(battle.types)
 	var secondary := {"":"None"}
-	for type in Rules.TYPES:
-		primary[type] = type.capitalize()
 	secondary.merge(primary)
 	_field(data,"Primary type",_enum(primary,row.types[0],func(v): row.types[0]=v))
 	_field(data,"Second type",_enum(secondary,row.types[1] if row.types.size()>1 else "",func(v):
@@ -519,12 +521,17 @@ func _profile() -> void:
 	_label(data,"Abilities",TEAL,18)
 	for field in ["ability","ability2","hidden"]:
 		var title: String = {"ability":"Primary","ability2":"Secondary","hidden":"Hidden"}[field]
-		if card:
-			_field(data,title,_pick(title+" ability",card.tables.abilities,row[field],func(v): row[field]=v))
-		else:
-			_text_input(data,title,field,100)
+		var choices_for_slot := {} if card or field=="ability" else {"":"None"}
+		choices_for_slot.merge(Battle.names(battle.abilities))
+		_field(data,title,_pick(title+" ability",choices_for_slot,row[field],func(v): row[field]=v))
 	if card:
 		_note(data,"For a single regular ability, choose the same one in both regular slots.")
+	else:
+		var slots := {0:"Primary",1:"Secondary",2:"Hidden",3:"Random regular"}
+		_field(data,"Active slot",_enum(slots,int(row.get("ability_slot",0)),func(v): row.ability_slot=v))
+		var natures := {"":"Random"}
+		natures.merge(Battle.names(battle.natures))
+		_field(data,"Nature",_pick("Nature",natures,row.get("nature","0"),func(v): row.nature=v))
 
 func _total() -> void:
 	total.text = "Total   %d" % int(row.base.values().reduce(func(a,b): return a+b,0))
@@ -722,8 +729,9 @@ func _requirement(v: Control, path: Array) -> void:
 			_field(v,kind.capitalize(),_number(path[1],1,limit,set_arg))
 		"type":
 			var types := {}
-			for j in Rules.TYPES.size():
-				types[j] = Rules.TYPES[j].capitalize()
+			for id in battle.types:
+				var index := Rules.TYPES.find(id)
+				types[index if index>=0 else id] = battle.types[id].name
 			_field(v,"Party type" if method==39 else "Move type",_enum(types,path[1],set_arg))
 		"weather":
 			_field(v,"Weather",_enum(_indices(Rules.WEATHER),path[1],set_arg))

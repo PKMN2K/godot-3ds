@@ -8,6 +8,8 @@ const Context = preload("context.gd")
 const Store = preload("project_store.gd")
 const Painter = preload("res://addons/map_painter/painter.gd")
 const OpeningEditor = preload("opening_editor.gd")
+const Battle = preload("battle_data.gd")
+const BattleEditor = preload("battle_editor.gd")
 const PokemonEditor = preload("pokemon_editor.gd")
 const Database = preload("database.gd")
 const IndependentEditor = preload("independent_editor.gd")
@@ -185,7 +187,7 @@ func _can_leave() -> bool:
 	if active_page == "maps" and workspace.doc.dirty():
 		status.text = "Save or reload maps first."
 		return false
-	if active_page in ["database","pokemon","pokedex"] and workspace.dirty():
+	if (active_page in ["database","pokemon","pokedex"] or active_page in Battle.PAGES) and workspace.dirty():
 		status.text = "Save or revert the current record first."
 		return false
 	return true
@@ -317,7 +319,7 @@ func _record_title() -> void:
 	nav.mark("pokemon" if table=="species" else table)
 
 func _records(command: String) -> void:
-	if command in ["pokemon","pokedex"] and mode!="legacy":
+	if (command in ["pokemon","pokedex"] or command in Battle.PAGES) and mode!="legacy":
 		_show_page(command)
 		return
 	if not _can_leave():
@@ -540,7 +542,7 @@ func _validate() -> void:
 func _show_page(page: String, force := false) -> void:
 	if not force and (page == active_page or not _can_leave()):
 		return
-	if page not in ["standalone", "card", "opening", "maps", "database", "pokemon", "pokedex"]:
+	if page not in Battle.PAGES and page not in ["standalone", "card", "opening", "maps", "database", "pokemon", "pokedex"]:
 		return
 	_clear()
 	active_page = page
@@ -563,6 +565,9 @@ func _show_page(page: String, force := false) -> void:
 			workspace.dex = page=="pokedex"
 		"database":
 			workspace = Database.new()
+		_:
+			workspace = BattleEditor.new()
+			workspace.page = page
 	workspace.size_flags_vertical = SIZE_EXPAND_FILL
 	workspace.size_flags_horizontal = SIZE_EXPAND_FILL
 	body.add_child(workspace)

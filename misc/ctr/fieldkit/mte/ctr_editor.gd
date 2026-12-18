@@ -10,11 +10,13 @@ const Store = preload("project_store.gd")
 const Maps = preload("map_tools.gd")
 const MapPanel = preload("map_panel.gd")
 const Card = preload("ctr_image.gd")
+const Battle = preload("battle_data.gd")
+const BattleEditor = preload("battle_editor.gd")
 const PokemonEditor = preload("pokemon_editor.gd")
 const CardData = preload("pokemon_card.gd")
 var catalog: CardData
-var editor: PokemonEditor
-var show_dex := false
+var editor
+var entry_page := "pokemon"
 var last_mon := "1"
 var store := Store.new()
 var plan := {}
@@ -77,7 +79,7 @@ func _ready() -> void:
 	english.text_changed.connect(func(value): plan.english_title = value.strip_edges(); _summary())
 	options.add_child(HSeparator.new())
 	options.add_child(edits)
-	_text(options, "Choose Database for Pokémon and Pokédex, or World and Events to work on maps.")
+	_text(options, "Open Database to edit Pokémon, Pokédex entries, abilities, natures, types and the type chart. Use World and Events to work on maps.")
 	options.add_child(HSeparator.new())
 	var actions := HBoxContainer.new()
 	options.add_child(actions)
@@ -108,7 +110,8 @@ func dirty() -> bool:
 
 func _settings() -> void:
 	if is_instance_valid(editor):
-		last_mon = editor.key
+		if editor is PokemonEditor:
+			last_mon = editor.key
 		editor.hide()
 		editor.queue_free()
 		editor = null
@@ -139,11 +142,11 @@ func navigate(command: String) -> void:
 			_settings()
 			english.grab_focus()
 			view_changed.emit("title")
-		"pokemon","pokedex":
-			if is_instance_valid(editor) and editor.dex==(command=="pokedex"):
+		"pokemon","pokedex","abilities","natures","types","type_chart":
+			if is_instance_valid(editor) and entry_page==command:
 				return
 			_settings()
-			open_entries(command=="pokedex")
+			open_entries(command)
 		_:
 			if command not in MapPanel.GUIDES and command!="sync":
 				return
@@ -156,14 +159,14 @@ func navigate(command: String) -> void:
 			else:
 				_map_job("sync" if command=="sync" else "prepare",[])
 
-func open_entries(dex: bool) -> void:
+func open_entries(command: String) -> void:
 	if source_path.is_empty() or busy() or is_instance_valid(editor) or (dirty() and not _save()):
 		return
-	show_dex = dex
+	entry_page = command
 	if catalog == null:
 		catalog = CardData.new()
 		_start("records",catalog.read.bind(source_path,card._records))
-		status.text = "Loading Pokémon, moves and Pokédex entries…"
+		status.text = "Loading Pokémon, Pokédex entries and battle data…"
 		progress.hide()
 	else:
 		_show_entries()
@@ -174,12 +177,16 @@ func _show_entries() -> void:
 	options.hide()
 	source_row.hide()
 	status.text = ""
-	editor = PokemonEditor.new()
+	if entry_page in Battle.PAGES:
+		editor = BattleEditor.new()
+		editor.page = entry_page
+	else:
+		editor = PokemonEditor.new()
+		editor.sound_image = card
+		editor.sound_path = source_path
+		editor.dex = entry_page=="pokedex"
 	editor.card = catalog
-	editor.sound_image = card
-	editor.sound_path = source_path
 	editor.plan = plan.duplicate(true)
-	editor.dex = show_dex
 	editor.size_flags_vertical = SIZE_EXPAND_FILL
 	editor.saved.connect(func(updated):
 		plan = updated.duplicate(true)
@@ -187,12 +194,20 @@ func _show_entries() -> void:
 		_summary()
 	)
 	add_child(editor)
-	editor._load(catalog.forms.get(last_mon,last_mon) if show_dex else last_mon)
-	editor._refresh_menu()
-	view_changed.emit("pokedex" if show_dex else "pokemon")
+	if editor is PokemonEditor:
+		editor._load(catalog.forms.get(last_mon,last_mon) if editor.dex else last_mon)
+		editor._refresh_menu()
+	view_changed.emit(entry_page)
 
 func _summary() -> void:
 	edits.text = "    %d Pokémon  •  %d Pokédex entries edited" % [plan.species.size()+plan.get("pokemon",{}).size(),plan.get("pokedex",{}).size()]
+	var count := 0
+	for group in plan.get("battle",{}):
+		if group=="chart":
+			for row in plan.battle.chart.values(): count += row.size()
+		else:
+			count += plan.battle[group].size()
+	if count: edits.text += "  •  %d battle edits" % count
 	status.text = ""
 
 func _revert() -> void:

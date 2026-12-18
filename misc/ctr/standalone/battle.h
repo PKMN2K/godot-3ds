@@ -49,6 +49,14 @@ static int stat_value(const Partner *p, int which, int stage) {
 	const Species *s = species + p->id;
 	int base = (int[]){ 0, s->atk, s->def, s->spa, s->spd, s->speed }[which];
 	int raw = (2 * base + 15) * p->level / 100 + 5;
+	const Nature *n = natures + p->nature;
+	raw = raw * (n->up == which ? 110 : n->down == which ? 90
+														 : 100) /
+			100;
+	const Ability *a = ability_of(p);
+	if (a->effect == STAT_BOOST && a->argument == which) {
+		raw = raw * (100 + a->percent) / 100;
+	}
 	int result = raw * (2 + max2(0, stage)) / (2 + max2(0, -stage));
 	if (which == 5 && p->condition == PARALYZED) {
 		result /= 4;
@@ -66,6 +74,10 @@ static bool has_type(const Partner *p, int type) {
 static int effectiveness(int type, const Partner *p) {
 	if (type < 0) {
 		return 4;
+	}
+	const Ability *a = ability_of(p);
+	if (a->argument == type && (a->effect == TYPE_IMMUNITY || (a->effect == TYPE_RESIST && a->percent == 100))) {
+		return 0;
 	}
 	const int *ids = species[p->id].types_id;
 	return matchup[type][ids[0]] * (ids[1] < 0 ? 2 : matchup[type][ids[1]]);
@@ -115,6 +127,10 @@ static void secondary(int side, const Move *m) {
 	if (!m->condition || p->condition) {
 		return;
 	}
+	const Ability *a = ability_of(p);
+	if (a->effect == STATUS_GUARD && a->argument == m->condition) {
+		return;
+	}
 	if ((m->condition == BURNED && has_type(p, FIRE_TYPE)) || (m->condition == POISONED && (has_type(p, POISON_TYPE) || has_type(p, STEEL_TYPE))) ||
 			(m->condition == PARALYZED && has_type(p, ELECTRIC_TYPE)) || (m->condition == FROZEN && has_type(p, ICE_TYPE))) {
 		return;
@@ -140,6 +156,13 @@ static int damage(int side, const Move *m, int match, bool critical, int varianc
 		result = result * 3 / 2;
 	}
 	result = result * match / 4;
+	const Ability *offense = ability_of(p), *defender = ability_of(d);
+	if (offense->argument == m->type && (offense->effect == TYPE_BOOST || (offense->effect == LOW_HP_BOOST && p->hp * 3 <= ceiling_hp(p)))) {
+		result = result * (100 + offense->percent) / 100;
+	}
+	if (defender->argument == m->type && defender->effect == TYPE_RESIST) {
+		result = result * (100 - defender->percent) / 100;
+	}
 	if (p->condition == BURNED && m->category == 0) {
 		result /= 2;
 	}
@@ -165,7 +188,7 @@ static void execute_move(int side) {
 		return;
 	}
 	int match = m->category == 2 ? 4 : effectiveness(m->type, d);
-	bool critical = m->power && m->category != 2 && !roll(16);
+	bool critical = m->power && m->category != 2 && ability_of(d)->effect != CRIT_GUARD && !roll(16);
 	int dealt = min2(d->hp, damage(side, m, match, critical, 85 + roll(16)));
 	d->hp -= dealt;
 	if (d->condition == FROZEN && m->type == FIRE_TYPE && dealt) {

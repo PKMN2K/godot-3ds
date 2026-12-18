@@ -60,8 +60,10 @@ func _run() -> void:
 		check(studio.body.get_combined_minimum_size().x<=1280 and page.content.get_combined_minimum_size().x<=page.pane.size.x,"Tab width "+str(i))
 	page._show_tab(0)
 	page.controls["HP"].value = 70
-	page.controls["Secondary"].text_changed.emit("Lucky")
-	page.controls["Hidden"].text_changed.emit("Extra")
+	for slot in ["Secondary","Hidden"]:
+		page.controls[slot].pressed.emit()
+		page.query.text_changed.emit("Canopy" if slot=="Secondary" else "Ripple")
+		page._accept_choice()
 	page._show_tab(1)
 	page.controls["Hatch cycles"].value = 12
 	page.controls["Attack"].value = 2
@@ -82,7 +84,7 @@ func _run() -> void:
 	check(page.dirty() and not studio._can_leave(),"Allowing unsaved changes")
 	check(page._save(),page.info.text)
 	var row: Dictionary = Context.read_table("species").dew
-	check(row.base.hp==70 and row.ability2=="Lucky" and row.hidden=="Extra" and row.hatch==12 and row.ev.atk==2,"Species profile")
+	check(row.base.hp==70 and row.ability2=="Canopy" and row.hidden=="Ripple" and row.hatch==12 and row.ev.atk==2,"Species profile")
 	check(row.tm==["nudge"] and row.hm==["splash"] and row.egg==["splash"] and row.tutor==["nudge"],"Move compatibility")
 	check(row.evolutions==[[4.0,18.0,"moss"],[8.0,"tonic","moss"]] and row.learn.back()==[12.0,"nudge"],"Evolution methods")
 	page._duplicate()

@@ -1,5 +1,6 @@
 extends RefCounted
 ## Identity and project data for native games with no cartridge dependency.
+const Battle = preload("battle_data.gd")
 const Context = preload("context.gd")
 const Rules = preload("pokemon_rules.gd")
 const Sequence = preload("res://opening/sequence.gd")
@@ -37,12 +38,14 @@ static func template(title: String) -> Dictionary:
 	var adventure := {"title":title,"home":"start","players":{"hero":"Alex"},
 		"starters":["dew"],"counters":{"dew":"moss"},"inventory":{"tonic":3,"prism":4},
 		"funds":500,"intro":"","standalone":{"uid":new_id(),"publisher":"Independent","assets":{}}}
+	var partners := {"dew":first,"moss":second}
+	adventure.standalone.battle = Battle.defaults(partners)
 	return {
 		"adventure":adventure,
 		"maps":{"start":{"name":"First clearing","bounds":[0,0,24,18],"spawn":[12.5,9.5],"events":[],"encounters":[]}},
 		"moves":{"nudge":{"name":"Nudge","type":"normal","category":"physical","power":40,"accuracy":100,"pp":30},
 			"splash":{"name":"Ripple","type":"water","category":"special","power":55,"accuracy":95,"pp":20}},
-		"species":{"dew":first,"moss":second},
+		"species":partners,
 		"items":{"tonic":{"name":"Tonic","effect":"heal","description":"Restores 20 HP.","price":80},
 			"prism":{"name":"Prism","effect":"catch","description":"Catch a wild creature.","price":100},
 			"cord":{"name":"Linking Cord","effect":"hold","description":"Use on a compatible partner to evolve it.","price":300}},
@@ -102,9 +105,15 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 			if assigned.has(number):
 				return "Regional number %d is already assigned to another Pokémon." % number
 			assigned[number] = id
+	var battle = data.get("battle") if data.has("battle") else Battle.defaults(species)
+	var problem_data := Battle.validate(battle)
+	if problem_data: return problem_data
 	var moves := Context.read_table("moves")
+	for move in moves.values():
+		if not move is Dictionary or not battle.types.has(move.get("type")):
+			return "A move refers to a missing type."
 	for id in species:
-		var problem := Rules.check_species(id,species[id],false,species,moves,items,maps)
+		var problem := Rules.check_species(id,species[id],false,species,moves,items,maps,battle)
 		if problem:
 			return species[id].name+" • "+problem
 	for map in maps.values():

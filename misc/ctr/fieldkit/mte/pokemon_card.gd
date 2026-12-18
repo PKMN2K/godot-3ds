@@ -16,7 +16,7 @@ const TUTOR := [520,519,518,338,307,308,434,620,
 	380,388,180,495,270,271,478,472,283,200,278,289,446,214,285]
 const MOVES := {"tm":TM,"hm":HM,"tutor":TUTOR}
 const OFFSETS := {"catch_rate":8,"gender":18,"hatch":19,"friendship":20,"growth":21,"group1":22,"group2":23,"ability":24,"ability2":25,"hidden":26}
-const COUNTS := {"names":721,"moves":621,"abilities":191,"items":775,"category":721,"entry":721,"alternate":721,
+const COUNTS := {"names":721,"moves":621,"abilities":191,"ability_text":191,"types":18,"natures":25,"items":775,"category":721,"entry":721,"alternate":721,
 	"egg":721,"learn":825,"evolutions":825}
 var tables := {}
 var species := {}
@@ -42,6 +42,8 @@ func read(path: String, records: PackedByteArray) -> String:
 	for line in content.split("\n",false):
 		var parts := line.split("\t")
 		if parts.size()!=3 or not COUNTS.has(parts[0]) or int(parts[1])>COUNTS[parts[0]]:
+			continue
+		if parts[0] in ["types","natures"] and int(parts[1])>=COUNTS[parts[0]]:
 			continue
 		if parts[0] in ["egg","learn","evolutions"]:
 			tables[parts[0]][parts[1]] = parts[2].hex_decode()
@@ -208,7 +210,7 @@ static func patch_personal(plan: Dictionary, raw_data: PackedByteArray, position
 				patches[chunk].append([offset%chunk_size,b[i]])
 
 static func build_rows(plan: Dictionary) -> String:
-	var lines := PackedStringArray()
+	var lines := preload("battle_data.gd").card_rows(plan.get("battle",{}))
 	for id in plan.get("pokemon",{}):
 		var row: Dictionary = plan.pokemon[id]
 		if row.has("name"):

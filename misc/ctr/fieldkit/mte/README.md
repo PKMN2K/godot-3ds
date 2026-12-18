@@ -145,6 +145,24 @@ godot --headless --script res://mte/ctr_cli.gd -- asset-backup /games/Bay/projec
 godot --headless --script res://mte/ctr_cli.gd -- asset-restore /backups/Bay-01/Bay-Assets-001-of-002.zip /games/Bay-Restored
 ```
 
+## Edit battle rules
+
+Choose **Database → Abilities**, **Natures**, **Types** or **Type chart**. Press **Ctrl+S** to save the current entry or all pending chart cells. **Revert** discards unsaved edits. Renaming an entry keeps its ID and updates the names shown in the other editors.
+
+| Editor | Standalone | New from 3DS (Omega Ruby Rev 2) |
+| --- | --- | --- |
+| Abilities | Add or duplicate up to 2,048 entries. Set an effect, target and percentage where applicable. The description is an editor note. | Edit the English name and description of any of the 191 ability IDs. Each ID keeps its original effect. |
+| Natures | Start with 25 natures and expand to 256. Choose a raised stat and a different lowered stat, or select Neutral. | Edit the English names and stat modifiers of the 25 original slots. Flavor preferences stay tied to the original slots. |
+| Types | Expand from 18 to 64. New types start neutral in both directions. Select them in Pokémon, Moves and evolution conditions. | Rename the 18 English type labels. Existing type icons and special rules stay attached to their IDs. |
+| Type chart | Edit every attacking and defending pair, including new types. | Edit all 324 matchups in the original battle table. |
+
+**Try a new type in standalone.** Add Sound in **Types** and save it. In **Type chart**, set Attack to Sound and Defense to Water, choose **2×** and save. Assign Sound to a move under **Moves**. To make a particular Pokémon immune, add an ability with **Ignore damage of a type** and select Sound. Assign it under **Pokémon → Stats & abilities** and select that slot as active.
+
+- The chart reads across each attacking row. Choose a cell and a damage multiplier, or double-click to cycle through 0×, ½×, 1× and 2×. Arrow keys move the selection and Space cycles the multiplier. The reverse matchup is independent. A dual-type target multiplies both values. **Reset chart** restores the standard matchups and makes custom types neutral. Save to keep the reset.
+- Natures raise one stat by 10% and lower another by 10%, rounding down. HP is unchanged. Standalone partners default to the first nature (Hardy in a new project) and their primary ability. Choose a fixed nature or **Random**, and choose a fixed ability slot or **Random regular** for each species. The game remembers each partner’s nature and slot. If an evolution has no matching slot it uses its primary ability.
+- Standalone abilities can boost damage of a type, boost it at one-third HP or less, reduce or prevent damage of a type, raise a stat, prevent a condition or block critical hits. Earlier standalone projects keep their ability names and start with **No effect**. Choose the desired behavior in **Abilities**.
+- Use **Playtest → Validate project**, then build with the matching editor and runtime. Open the standalone party screen with **L** to see names and stats. Cartridge projects require the original image and matching MapWorkshop. Test modified images in a separate Azahar profile.
+
 ## Edit Pokémon and Pokédex entries
 
 Choose **Database → Pokémon** and search for a species. In a cartridge project, you can also type its National number. Select a form in the list if it has its own stats. The same selection stays open as you switch between these tabs.
@@ -165,7 +183,7 @@ Open **Database → Pokédex** separately. The selected species follows you betw
 
 **New from 3DS** reads 721 species and 104 additional form records from the original Omega Ruby Rev 2 image. Form numbers identify separate records. This editor keeps the original species numbering, machine list and ability effects. Name and entry edits affect English text. When a map text edit and a saved Pokémon or Pokédex edit address the same line, the saved Pokémon or Pokédex field takes priority. Use **Revert** to discard unsaved changes. To remove a saved override, choose **Reset to original** in that editor and save. Choose **Game Settings → General** to return to the cartridge settings.
 
-**New standalone** also lets you duplicate a Pokémon and assign regional Pokédex numbers. The game uses the basic species data, types, stats, catch rate, base experience and level-up moves. The primary ability is a label. The game also runs evolution rules and uses starting friendship and gender. Additional ability slots, EV yields, experience curves, breeding options, wild held item tables, machine and tutor compatibility, egg moves and Pokédex entries are still stored for editing only.
+**New standalone** also lets you duplicate a Pokémon and assign regional Pokédex numbers. The game uses the basic species data, types, stats, catch rate, base experience and level-up moves. The game applies the active ability and nature, runs evolution rules and uses starting friendship and gender. EV yields, experience curves, breeding options, wild held item tables, machine and tutor compatibility, egg moves and Pokédex entries are still stored for editing only.
 
 ### Custom evolutions
 
@@ -192,7 +210,7 @@ A legacy standalone record that relies on actual trading, Beauty, affection, con
 
 1. Start Studio, choose **New standalone**, then enter a name inside an existing parent folder. Studio creates a folder with project.mteproj, a blank map, a player and editable starter records. No cartridge data is required.
 2. In **Game Settings → General**, set the title, publisher, player, partner, starting map, money and inventory. Assign the launcher icon and an optional title background. **Save settings** before changing pages.
-3. In **Pokémon**, edit a species or choose **Duplicate…** and give the copy a name. Save and return to the artwork page to assign its graphic. Use **Pokédex** for entries and **Database** for moves, trainers and items. Save each record before switching.
+3. In **Pokémon**, edit a species or choose **Duplicate…** and give the copy a name. Save and return to the artwork page to assign its graphic. Use **Pokédex** for entries and **Database** for battle rules, moves, trainers and items. Save each record before switching.
 4. In **World → Maps & terrain**, use **+ New** for more maps. Set a wild encounter table before painting tall grass. Paint terrain, collision and detail, and place the spawn and events on the Events tab. Choose **Check map** and **Save maps**. Return to the game page to choose which map to start on.
 5. Choose **Build → Build .cia…** and pick a new filename. Studio compiles the tables and artwork and packages the ARM game with your title, icon, publisher, product code and title ID. Install the CIA in an isolated Azahar profile. Open it in a dual-screen layout.
 6. **Save checkpoint** includes the six tables, identity, assigned images and models, and referenced converted libraries. Use **Asset backups…** to include original Blender and OBJ sources. **Restore checkpoint** creates an editable copy with the same identity. Rebuilding a project preserves its identity. Use **Change installation ID…** before installing a separate fork alongside it.
@@ -208,8 +226,8 @@ To use a scene, choose a named .blend or .obj with its materials, then select yo
 - Use A to start, interact and advance dialog. Use the Circle Pad or D-pad to move in eight directions. Hold B to run. Walk onto an exit to travel. Tap L for the party or R for the bag. X saves and Y loads.
 - Hold L or R to orbit the player, or drag on the lower map. Press L and R together to face north. Press Select or tap the partner portrait to cycle between walking, street-level and overhead views. Stereoscopic output is disabled.
 - In battle use the D-pad and A or touch a command. Fight opens up to four moves. Select a move to use it. B returns to commands. Bag offers the first available healing and capture items. Capture and escape work only in wild battles. Party switches the lead. The first six partners travel with you. Extra catches go to storage. Select a healthy partner at a terminal to exchange it with your lead. Healing events restore the traveling party and PP.
-- The native singles engine uses move priority, Speed, accuracy, physical and special stats, the 18-type chart, same-type bonuses, critical hits, PP and experience yield. The move form edits priority and condition chance. Advanced JSON supports stage changes, self targeting for secondary effects, drain and recoil. Conditions include sleep, paralysis, freeze, burn and poison.
-- This is an original engine with its own test content. Current simplifications include fixed IVs of 15, neutral natures, no EV investment, one cubic growth curve, automatic use of the four most recently learned moves and XP for the active partner. Abilities are labels. Held items can trigger evolution. Doubles, held-item battle effects, custom scripts, imported skeletal animation and audio remain outside this version. The in-game font is designed for English.
+- The native singles engine uses move priority, Speed, accuracy, physical and special stats, the project type chart, same-type bonuses, critical hits, PP and experience yield. The move form edits priority and condition chance. Advanced JSON supports stage changes, self targeting for secondary effects, drain and recoil. Conditions include sleep, paralysis, freeze, burn and poison.
+- This is an original engine with its own test content. Current simplifications include fixed IVs of 15, no EV investment, one cubic growth curve, automatic use of the four most recently learned moves and XP for the active partner. Held items can trigger evolution. Doubles, held-item battle effects, custom scripts, imported skeletal animation and audio remain outside this version. The in-game font is designed for English.
 - Limits include 64 maps of up to 256 × 256 cells, 256 events and 128 encounter entries per map, 512 species, 1,024 moves, 128 items, 512 trainers, 512 total party and stored creatures, 255 native graphics, 100,000 total triangles across assigned models and 12 MiB of compiled data.
 - Every new project generates a five-digit ID between E0000 and EFFFF. Check the displayed title ID before installing, since independently generated IDs can collide. Save files on the emulated SD card use the installation and project identifiers. Keep table and event order stable for compatible updates. The CIA uses a test signature. Hardware installation is unverified.
 
@@ -223,7 +241,7 @@ For a source build compile misc/ctr/standalone with GNU Make. Put the resulting 
 Choose **New from 3DS** for a complete, unencrypted 2 GiB Omega Ruby image with product code `CTR-P-ECRA` and NCCH version 2. With the companion installed, select a ZIP or the first `.zip.001` part and choose a new `.3ds` filename for the extracted source. Keep all parts together. Give the project a new folder name outside the repository. The importer indexes the main RomFS, reads the executable and icon metadata, checks both copies of the personal data and fingerprints the entire source.
 
 1. The English app label changes the short name in compatible launchers. Leave it blank to keep the source label. The in-game title artwork stays the same.
-2. Open **Database → Pokémon** or **Database → Pokédex**. [Edit and save each record](#edit-pokémon-and-pokédex-entries).
+2. Open **Database** to [edit battle rules](#edit-battle-rules), **Pokémon** or **Pokédex**. [Edit and save each record](#edit-pokémon-and-pokédex-entries).
 3. For maps, open **World → Maps & terrain**, select a zone, then **Open map & events**. Use **New Map** for a new location or **Design map** to paint the selected one. Inside **Design map**, choose **Blender / OBJ…** to convert a .blend scene or Wavefront .obj into terrain and object brushes, or load a converted .mtetiles library. Blender is needed only for conversion. Save the editable layout in the project’s `layouts` folder. **Compile to zone** replaces the chosen terrain. Save and close the map window, then wait for sync. See the [map guide](../../mapwork/README.md).
 4. Save your changes and choose **Build → Build .3ds…**. Select a new filename on a volume with at least 2 GiB free. Builds stream data in chunks, regenerate the RomFS integrity tree, update affected header hashes and preserve secondary partitions. Modified archives can move. When new zones exceed the original 536, MTE-OR generates the matching executable changes for the expanded zone table and local event scripts. A clean build must equal the source byte for byte. The builder rejects mismatched sources, malformed archives, incorrect block hashes and existing output files.
 5. Use **Save checkpoint** to keep a small editable copy. Use **Open project** or **Restore checkpoint** to resume, then **Select original .3ds** to reattach the exact original by SHA-256. Keep the original image even after making a test build.
@@ -285,6 +303,7 @@ Run `bash ../mapwork/check_editor.sh` from the Fieldkit source folder to check t
 
 ```sh
 godot --headless --script res://tests/ctr_source_test.gd -- /games/source.3ds /games/new-test-folder
+godot --headless --script res://tests/battle_card_test.gd -- /games/source.3ds /games/battle-test.3ds
 ```
 
 Keep all game data, backups, test saves and built images out of source control. Gameplay evidence comes from a dual-screen 3DS session with the compiled image.

@@ -7,7 +7,7 @@ const Project = preload("independent.gd")
 const Store = preload("project_store.gd")
 const Art = preload("independent_art.gd")
 const Tiles = preload("res://addons/map_painter/tiles.gd")
-const Records = preload("res://addons/field_guide/records.gd")
+const Battle = preload("battle_data.gd")
 const CONDITIONS := ["","sleep","paralysis","freeze","burn","poison"]
 const STAGES := ["","atk","def","spa","spd","spe"]
 const KINDS := ["talk","heal","pickup","warp","trainer","shop","storage"]
@@ -39,6 +39,8 @@ var buffer := StreamPeerBuffer.new()
 var asset_ids := {}
 var icon: Image
 var world_triangles := 0
+var battle := Battle.defaults({})
+var types := Battle.TYPES.duplicate()
 
 func _fail(message: String) -> bool:
 	error = message
@@ -249,19 +251,38 @@ func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: 
 
 func _moves(moves: Dictionary) -> void:
 	# Half units keep the chart exact, including dual-type immunities.
-	for attack in Records.TYPES:
-		_text(attack.capitalize())
-		for defense in Records.TYPES:
-			buffer.put_u8(roundi(Records.CHART[attack].get(defense,1.0)*2))
-		buffer.put_u16(0)
+	for attack in types:
+		_text(battle.types[attack].name)
+		for defense in types:
+			buffer.put_u8(roundi(battle.chart[attack].get(defense,1.0)*2))
+		for pad in ((-types.size())&3):
+			buffer.put_u8(0)
 	_word(moves.size())
 	for move in moves.values():
 		_text(move.name)
 		for value in [move.power,move.accuracy,move.pp,["physical","special","status"].find(move.category),
-				Records.TYPES.find(move.type),move.get("priority",0),CONDITIONS.find(move.get("status","")),
+				types.find(move.type),move.get("priority",0),CONDITIONS.find(move.get("status","")),
 				move.get("chance",100),STAGES.find(move.get("stage","")),move.get("change",0),int(move.get("self",false)),
 				roundi(move.get("recoil",0.0)*4096.0),roundi(move.get("drain",0.0)*4096.0)]:
 			_word(value)
+
+func _traits() -> void:
+	_word(battle.natures.size())
+	for i in battle.natures.size():
+		var n: Dictionary = battle.natures[str(i)]
+		_text(n.name)
+		_word(STAGES.find(n.up))
+		_word(STAGES.find(n.down))
+	_word(battle.abilities.size())
+	for a in battle.abilities.values():
+		_text(a.name)
+		_word(Battle.EFFECTS.keys().find(a.effect))
+		match a.effect:
+			"stat": _word(STAGES.find(a.argument))
+			"status": _word(CONDITIONS.find(a.argument))
+			"boost","pinch","immune","resist": _word(types.find(a.argument))
+			_: _word(0)
+		_word(a.amount)
 
 # Append evolutions after the maps so every referenced index can be validated by the game.
 func _evo_clause(method: int, val, refs: Dictionary) -> void:
@@ -272,7 +293,7 @@ func _evo_clause(method: int, val, refs: Dictionary) -> void:
 			a = refs[Rules.argument(method)].find(val)
 		"type":
 			# Card order and the standalone element chart use different indexes.
-			a = Records.TYPES.find(Rules.TYPES[int(val)])
+			a = types.find(val if val is String else Rules.TYPES[int(val)])
 		"stat":
 			a = int(val[0])
 			b = int(val[1])
@@ -303,7 +324,7 @@ func _evolutions(species: Dictionary, moves: Dictionary, items: Dictionary, maps
 		var paths: Array = mon.get("evolutions",[])
 		if mon.has("evolution") and not mon.has("evolutions"):
 			paths = [[4,mon.evolution.level,mon.evolution.id]]
-		var issue := Rules.check_evolutions(id,paths,false,species,moves,items,maps)
+		var issue := Rules.check_evolutions(id,paths,false,species,moves,items,maps,types)
 		if issue:
 			return _fail(mon.name+" • "+issue)
 		_word(mon.get("gender",127))
@@ -354,7 +375,7 @@ func compile_world() -> bool:
 	var trainers := Context.read_table("trainers")
 	if maps.size()>64 or species.size()>512 or moves.size()>1024 or items.size()>128 or trainers.size()>512:
 		return _fail("Native limits are 64 maps, 512 species, 1,024 moves, 128 items and 512 trainers.")
-	_word(0x3545544d)
+	_word(0x3645544d)
 	_word(data.uid.hex_to_int())
 	_word(Context.project_id.sha256_text().left(8).hex_to_int())
 	_text(cfg.title)
@@ -365,17 +386,31 @@ func compile_world() -> bool:
 	var starter := species.keys().find(cfg.starters[0])
 	for value in [asset_ids.get("hero",0),asset_ids.get("cover",0),cfg.funds,starter,maps.keys().find(cfg.home)]:
 		_word(value)
+	battle = Battle.local(cfg,species)
+	# Keep built-in type numbers fixed for status immunities and evolution.
+	types = Battle.TYPES.duplicate()
+	for type in battle.types:
+		if type not in types: types.append(type)
+	_word(types.size())
 	_moves(moves)
+	_traits()
+	var abilities: Array = battle.abilities.keys()
 	_word(species.size())
 	for id in species:
 		var s: Dictionary = species[id]
 		if s.learn.size() > 64:
 			return _fail("Limit each partner to 64 learned moves.")
 		_text(s.name)
-		_text(" / ".join(s.types))
-		_text(s.ability)
+		var labels := PackedStringArray()
+		for type in s.types: labels.append(battle.types[type].name)
+		_text(" / ".join(labels))
+		var nature: String = s.get("nature","0")
+		_word(int(nature) if nature else -1)
+		_word(s.get("ability_slot",0))
+		for field in Battle.SLOTS:
+			_word(abilities.find(s.get(field,"")))
 		for value in [asset_ids.get("species:"+id,0),s.base.hp,s.base.atk,s.base.def,s.base.spa,s.base.spd,s.base.spe,s.catch_rate,
-				Records.TYPES.find(s.types[0]),Records.TYPES.find(s.types[1]) if s.types.size()>1 else -1,
+				types.find(s.types[0]),types.find(s.types[1]) if s.types.size()>1 else -1,
 				s["yield"],s.learn.size()]:
 			_word(value)
 		for move in s.learn:

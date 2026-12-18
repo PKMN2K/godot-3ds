@@ -98,7 +98,7 @@ static int valid_test(const Requirement *test) {
 			return a < 6;
 		case 38:
 		case 39:
-			return a < ELEMENTS;
+			return a < num_types;
 		case 40:
 			return a > 0 && a <= 65535;
 		case 42:
