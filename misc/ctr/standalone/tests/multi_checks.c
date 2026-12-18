@@ -221,6 +221,20 @@ static void exercise_groups(void) {
 	REQUIRE(fabsf(atan2f(dx, dz) * 360 / TAU - 25.39f) < .01f);
 	REQUIRE(fabsf(atan2f(view.eye.y - view.aim.y, sqrtf(dx * dx + dz * dz)) * 360 / TAU - 24.34f) < .01f);
 	REQUIRE(command_view(0, 0, 5).eye.z == 4.80f && command_view(0, 1, 5).eye.z == 5.70f);
+	// A finishing spread hit still needs the previous view until the
+	// affected lane disappears. The other side keeps its own size class.
+	Unit original_lane = *unit_at(3);
+	int original_phase = phase, original_dead = fight.dead;
+	unit_at(3)->before = unit_at(3)->p.hp;
+	unit_at(3)->p.hp = 0;
+	fight.dead |= 1 << 3;
+	phase = AFTER_MOVE;
+	REQUIRE(lane_on_stage(3) && active_size(1) == 1 && active_size(0) == 2);
+	phase = READY;
+	REQUIRE(!lane_on_stage(3) && active_size(1) == 0 && active_size(0) == 2);
+	*unit_at(3) = original_lane;
+	phase = original_phase;
+	fight.dead = original_dead;
 	unit_at(1)->p.id = unit_at(3)->p.id = 0;
 	int hp = unit_at(0)->p.hp;
 	fight.side[0].spikes = 3;

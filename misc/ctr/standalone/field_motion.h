@@ -58,7 +58,7 @@ typedef struct {
 	int trick;
 	bool crossing, slipping, repel_expired, slow_water;
 	int dx, dz, turn, align;
-	bool moving;
+	bool moving, sneaking;
 } Walker;
 static Walker walk;
 static void arrive(void);
@@ -242,10 +242,11 @@ static float pad_strength(float pressure) {
 }
 static void stick_step(float dx, float dz, float pressure, bool dash) {
 	steer_towards(atan2f(dx, dz), true);
-	running = dash && pressure >= .56f;
+	walk.sneaking = pressure < .56f;
+	running = dash && !walk.sneaking;
 	float strength = pad_strength(pressure);
 	float speed;
-	if (pressure < .56f) {
+	if (walk.sneaking) {
 		speed = fmaxf(.160714286f, strength * (18.f / 14));
 	} else if (running) {
 		speed = 4.5f * fminf(1.f, pressure / .95f);
@@ -431,7 +432,7 @@ static void advance_step(int tag) {
 }
 static void field_tick(uint32_t held, circlePosition pad) {
 	bool continuous = walk.moving;
-	walk.moving = false;
+	walk.moving = walk.sneaking = false;
 	if (walk.trick) {
 		acro_tick();
 		return;

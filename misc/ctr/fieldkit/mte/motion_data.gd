@@ -2,7 +2,7 @@ extends RefCounted
 ## Each populated slot is a portable Porymap3D action. Keep loose source
 ## files outside this reserved folder so checkpoints contain only assignments.
 const FOLDER := "animations/mte"
-const PLAYER := ["Idle","Walk","Run","Battle entrance","Mach Bike","Acro Bike","Surf","Acro hop","Fishing cast","Fishing wait","Fishing bite"]
+const PLAYER := ["Idle","Walk","Run","Battle entrance","Mach Bike","Acro Bike","Surf","Acro hop","Fishing cast","Fishing wait","Fishing bite","Surf cast","Surf wait","Surf bite","Sneak"]
 const NPC := ["Idle","Conversation","Battle entrance"]
 const MAX_FRAMES := 301
 const MAX_BONES := 96

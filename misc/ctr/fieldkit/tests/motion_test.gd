@@ -26,8 +26,8 @@ func triangle(file: String) -> void:
 	rig.name="Rig"
 	model.add_child(rig)
 	rig.owner=model
-	rig.add_bone("Base")
-	rig.add_bone("Tip")
+	rig.add_bone("LHandEX")
+	rig.add_bone("RHandEX")
 	rig.set_bone_parent(1,0)
 	rig.set_bone_rest(1,Transform3D(Basis.IDENTITY,Vector3.UP))
 	rig.reset_bone_poses()
@@ -103,10 +103,33 @@ func test_model(dir: String, args: PackedStringArray) -> void:
 		check(store._json(Context.table_path("maps"),maps),"Add trainer")
 		print("Rig workspace ",temp)
 	if not sample:
-		for id in range(5,12):
+		for id in range(5,Motion.PLAYER.size()+1):
 			var target := Motion.FOLDER+"/hero-%d.p3a"%id
 			check(Store.allowed(target) and store._write(Context.root.path_join(target),FileAccess.get_file_as_bytes(rest)),"Assign "+Motion.PLAYER[id-1])
-		check(Motion.files(Context.root).size()==8,"Idle, four riding and three fishing actions")
+		check(Motion.files(Context.root).size()==12,"Idle, four riding, six fishing and Sneak")
+		var result := StreamPeerBuffer.new()
+		var assignments := [Motion.FOLDER+"/hero-8.p3a",Motion.FOLDER+"/hero-13.p3a"]
+		check(rig.write(result,obj,1,assignments),rig.error)
+		var block := result.data_array
+		var start := 12+rig.influences.size()
+		var clip_bytes := 8+2*rig.names.size()*48
+		var water := start+clip_bytes
+		var hands := water+clip_bytes
+		check(block.size()==hands+24 and block.decode_u32(start)==8 and block.decode_u32(water)==(Rig.ROD_TRACK|13),"Only the fishing clip has hand samples")
+		# Rest hand positions for this fixture are 0 and 0.5 in normalized units.
+		for frame in 2:
+			var matrix := start+8+frame*rig.names.size()*48
+			var shift := Vector3(block.decode_float(matrix+12),block.decode_float(matrix+28),block.decode_float(matrix+44))
+			check((shift+Vector3.UP*0.25).is_equal_approx(Rig.BIKE_CENTER),"Rider meets the handlebars")
+			check(is_zero_approx(block.decode_float(hands+frame*12+4)),"Rod follows the first hand")
+		rig.names[0]="Base"
+		rig.names[1]="Tip"
+		var plain := FileAccess.get_file_as_string(rest).replace("LHandEX","Base").replace("RHandEX","Tip")
+		var file := Context.root.path_join(assignments[1])
+		var legacy := StreamPeerBuffer.new()
+		check(store._write(file,plain.to_utf8_buffer()) and rig.write(legacy,obj,1,[assignments[1]]),"No attachment joints")
+		check(legacy.get_size()==start+clip_bytes and legacy.data_array.decode_u32(start)==13,"Unflagged clip without a grip")
+		check(store._write(file,FileAccess.get_file_as_bytes(rest)),"Restore rig action")
 	var reader := Catalog.new()
 	check(reader.collect(Context.root,PackedStringArray(),Callable()),reader.error)
 	check(reader.files.any(func(item): return item.path.ends_with("hero-1.p3a") and item.entry.begins_with("Animation/")),"Animation in asset backup")
@@ -132,9 +155,9 @@ func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var dir := ProjectSettings.globalize_path("user://trainer-"+Crypto.new().generate_random_bytes(8).hex_encode())
 	DirAccess.make_dir_recursive_absolute(dir)
-	for path in ["animations/mte/hero-1.p3a","animations/mte/field-172-3.p3a","animations/mte/battle-27-7.p3a","animations/mte/actor-guide-2.p3a"]:
+	for path in ["animations/mte/hero-1.p3a","animations/mte/hero-15.p3a","animations/mte/field-172-3.p3a","animations/mte/battle-27-7.p3a","animations/mte/actor-guide-2.p3a"]:
 		check(Store.allowed(path),"Checkpoint accepts "+path)
-	for path in ["animations/mte/../hero-1.p3a","animations/mte/actor-guide-4.p3a","animations/mte/field-1-0.p3a","animations/mte/hero-12.p3a","animations/mte/field-01-1.p3a","animations/mte/file.blend","animations/mte/hero-1-1.p3a"]:
+	for path in ["animations/mte/../hero-1.p3a","animations/mte/actor-guide-4.p3a","animations/mte/field-1-0.p3a","animations/mte/hero-16.p3a","animations/mte/field-01-1.p3a","animations/mte/file.blend","animations/mte/hero-1-1.p3a"]:
 		check(not Store.allowed(path),"Checkpoint rejects "+path)
 	var ui = Studio.instantiate()
 	root.add_child(ui)

@@ -39,18 +39,24 @@ enum { MACH_RIDE = 5,
 	ACRO_HOP,
 	FISH_CAST,
 	FISH_WAIT,
-	FISH_BITE };
+	FISH_BITE,
+	SURF_CAST,
+	SURF_WAIT,
+	SURF_BITE,
+	SNEAK };
+// The slot flag adds a normalized hand position per frame to fishing clips.
+#define ROD_TRACK 0x100
 typedef struct {
 	uint8_t joint[4], weight[4];
 } Influence;
 typedef struct {
 	int samples;
-	const float *matrices;
+	const float *matrices, *grip;
 } TrainerClip;
 typedef struct {
 	int bones;
 	const Influence *weights;
-	TrainerClip slot[FISH_BITE + 1];
+	TrainerClip slot[SNEAK + 1];
 } TrainerMotion;
 static TrainerMotion motions[256];
 
@@ -63,7 +69,7 @@ static int read_motions(void) {
 			return 0;
 		}
 		rig->bones = bounded(1, TRAINER_BONES);
-		int max_slot = id == player ? FISH_BITE : 3;
+		int max_slot = id == player ? SNEAK : 3;
 		int clips = bounded(1, max_slot);
 		int vertices = art[id].count * 3;
 		rig->weights = take(vertices * sizeof(Influence));
@@ -84,18 +90,24 @@ static int read_motions(void) {
 			}
 		}
 		for (int j = 0; j < clips; j++) {
-			int slot = bounded(1, max_slot);
+			int tag = bounded(1, ROD_TRACK + max_slot);
+			int slot = tag & ~ROD_TRACK;
+			if (slot < 1 || slot > max_slot || ((tag & ROD_TRACK) && (slot < FISH_CAST || slot > SURF_BITE))) {
+				return 0;
+			}
 			TrainerClip *clip = rig->slot + slot;
 			if (clip->samples) {
 				return 0;
 			}
 			clip->samples = bounded(2, 301);
 			int floats = clip->samples * rig->bones * 12;
-			clip->matrices = take(floats * sizeof(float));
+			int values = floats + ((tag & ROD_TRACK) ? clip->samples * 3 : 0);
+			clip->matrices = take(values * sizeof(float));
 			if (!clip->matrices) {
 				return 0;
 			}
-			for (int k = 0; k < floats; k++) {
+			clip->grip = (tag & ROD_TRACK) ? clip->matrices + floats : NULL;
+			for (int k = 0; k < values; k++) {
 				if (!(clip->matrices[k] >= -100000 && clip->matrices[k] <= 100000)) {
 					return 0;
 				}

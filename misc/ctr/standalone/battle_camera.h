@@ -54,14 +54,23 @@ static BattleView command_view(int near_size, int far_size, int foes) {
 	}
 	return foes == 2 ? pairs[near_size][far_size] : single[near_size][far_size];
 }
+// Damage changes HP before the impact, HP bar and faint animations finish.
+// Use the same visibility test for the stage, the HUD and the size class.
+static bool lane_on_stage(int k) {
+	const Unit *a = unit_at(k);
+	return a->index >= 0 && (alive(k) || !(fight.dead & (1 << k)) || (phase == FAINT && fight.actor == k) || ((phase == AFTER_MOVE || phase == AFTER_ROUND) && a->before > 0));
+}
+static bool single_on_stage(const Partner *p) {
+	return p->hp || phase == ACT || phase == RESIDUAL || phase == FAINT;
+}
 static int active_size(int side) {
 	if (!arena_active) {
 		const Partner *p = side ? &enemy : &lead;
-		return p->hp ? species[p->id].battle_size : 0;
+		return single_on_stage(p) ? species[p->id].battle_size : 0;
 	}
 	int largest = 0;
 	for (int k = start_of(side); k < end_of(side); k++) {
-		if (alive(k) || (phase == FAINT && fight.actor == k)) {
+		if (lane_on_stage(k)) {
 			largest = max2(largest, species[unit_at(k)->p.id].battle_size);
 		}
 	}
@@ -74,12 +83,6 @@ static float body_scale(int id) {
 static Point between(Point a, Point b, float t) {
 	return pt(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z));
 }
-static void look_at(BattleView view, float lens, float bank) {
-	Point e = view.eye, a = view.aim;
-	float x = e.x - a.x, y = e.y - a.y, z = e.z - a.z;
-	float horizontal = sqrtf(x * x + z * z);
-	banked_pose(a.x, a.y, a.z, atan2f(x, z), atan2f(y, horizontal), sqrtf(x * x + y * y + z * z), lens, bank);
-}
 static uint32_t command_start;
 static bool entering_single(void) {
 	return (!arena_active || fight.foes == 1) && (phase == ARRIVE_FOE || phase == ARRIVE_PLAYER);
@@ -87,18 +90,62 @@ static bool entering_single(void) {
 static float focal_length(float degrees) {
 	return 1.f / tanf(degrees * TAU / 720);
 }
+// Fit the standing mesh inside a cylinder so the camera stays steady while
+// the model sways. Project its side and cap extrema against the four edges
+// of the 400x240 screen. Only pull back when the measured view would crop.
+static float mesh_distance(float x, float y, float z, float yaw, float pitch, float lens, float radius, float height) {
+	float s = sinf(yaw), c = cosf(yaw), e = sinf(pitch), h = cosf(pitch);
+	float front = s * x + c * z, side = c * x - s * z;
+	float vertical = lens / .94f, horizontal = vertical * .6f;
+	float edges = front * h + fabsf(side) * horizontal + radius * sqrtf(h * h + horizontal * horizontal);
+	float distance = 0;
+	for (int i = 0; i < 2; ++i) {
+		float dy = y + (i ? height + .11f : .04f);
+		float depth = front * h + e * dy, up = h * dy - e * front;
+		distance = fmaxf(distance, edges + dy * e);
+		distance = fmaxf(distance, depth + up * vertical + radius * fabsf(h - vertical * e));
+		distance = fmaxf(distance, depth - up * vertical + radius * fabsf(h + vertical * e));
+	}
+	return distance;
+}
+static float fit_model(int id, float z, Point aim, float yaw, float pitch, float lens, float distance) {
+	const Mesh *m = meshes + species[id].art;
+	if (!m->n) {
+		return distance;
+	}
+	float size = body_scale(id);
+	return fmaxf(distance, mesh_distance(-aim.x, -aim.y, z - aim.z, yaw, pitch, lens, m->radius * size, m->height * size));
+}
+static float fit_pair(int near_id, int far_id, Point aim, float yaw, float pitch, float lens, float distance) {
+	distance = fit_model(near_id, 2.f, aim, yaw, pitch, lens, distance);
+	return fit_model(far_id, -2.2f, aim, yaw, pitch, lens, distance);
+}
+static void look_at(BattleView view, float lens, float bank, int near_id, int far_id) {
+	Point e = view.eye, a = view.aim;
+	float x = e.x - a.x, y = e.y - a.y, z = e.z - a.z;
+	float horizontal = sqrtf(x * x + z * z);
+	float yaw = atan2f(x, z), pitch = atan2f(y, horizontal);
+	float distance = sqrtf(x * x + y * y + z * z);
+	if (near_id >= 0 && far_id >= 0) {
+		distance = fit_pair(near_id, far_id, a, yaw, pitch, lens, distance);
+	}
+	banked_pose(a.x, a.y, a.z, yaw, pitch, distance, lens, bank);
+}
 // The wild reveal sweeps around the opponent with a fixed lens. The first
 // part moves in rapidly, then the camera follows a shallow arc.
 static void wild_view(float u, int id) {
 	float size = body_scale(id), t = unit(u * 5), tail = unit((u - .20f) / .80f);
 	float yaw = 30.f + 3.59f * (1 - t) + 7.65f * tail * (2 - tail);
 	float distance = 1.87f + .40f * (1 - t) * (1 - t);
-	pose(0, .54f * size, -2.2f, yaw * TAU / 360, (3.51f + .42f * t) * TAU / 360,
-			distance * fmaxf(1.f, size), focal_length(39.89f));
+	yaw *= TAU / 360;
+	float pitch = (3.51f + .42f * t) * TAU / 360, lens = focal_length(39.89f);
+	Point aim = pt(0, .54f * size, -2.2f);
+	distance = fit_model(id, aim.z, aim, yaw, pitch, lens, distance * fmaxf(1.f, size));
+	pose(0, aim.y, aim.z, yaw, pitch, distance, lens);
 }
 // Two six-second idle shots sampled from the wild battle command loop.
 // Widen the side-on part of the orbit to keep both custom models in frame.
-static bool idle_view(int id, uint32_t elapsed) {
+static bool idle_view(int near_id, int id, uint32_t elapsed) {
 	uint32_t ms = elapsed % 18000u;
 	if (ms < 6000) {
 		return false;
@@ -109,13 +156,18 @@ static bool idle_view(int id, uint32_t elapsed) {
 		float yaw = (angles[i] + (angles[i + 1] - angles[i]) * (ms % 500) / 500.f) * TAU / 360;
 		float half_width = 2.1f * sinf(yaw) + .50f;
 		float distance = fmaxf(4.55f, 2.1f * fabsf(cosf(yaw)) + .6f * focal_length(24.70f) * half_width);
-		pose(0, .56f, -.1f, yaw, -2.f * TAU / 360, distance, focal_length(24.70f));
+		float pitch = -2.f * TAU / 360, lens = focal_length(24.70f);
+		distance = fit_pair(near_id, id, pt(0, .56f, -.1f), yaw, pitch, lens, distance);
+		pose(0, .56f, -.1f, yaw, pitch, distance, lens);
 	} else {
 		float t = (ms - 12000) / 6000.f;
 		float size = body_scale(id);
 		float lens = focal_length(12.82f) * (1 - t) + focal_length(31.76f) * t;
-		pose(0, .57f * size, -2.2f, (30.09f + .82f * t) * TAU / 360, (1.35f + 1.54f * t) * TAU / 360,
-				(2.8f + .65f * t) * fmaxf(1.f, size / .67f), lens);
+		float yaw = (30.09f + .82f * t) * TAU / 360, pitch = (1.35f + 1.54f * t) * TAU / 360;
+		float distance = (2.8f + .65f * t) * fmaxf(1.f, size / .67f);
+		Point aim = pt(0, .57f * size, -2.2f);
+		distance = fit_model(id, aim.z, aim, yaw, pitch, lens, distance);
+		pose(0, aim.y, aim.z, yaw, pitch, distance, lens);
 	}
 	return true;
 }
@@ -142,7 +194,7 @@ static void entrance_view(bool player_side, float u, int id) {
 		d = fmaxf(d, (.55f * height + .04f) * focal_length(35.23f) + .3f * size);
 	}
 	Point eye = pt(d * sinf(yaw) * cosf(pitch), aim.y + d * sinf(pitch), z + sign * d * cosf(yaw) * cosf(pitch));
-	look_at((BattleView){ eye, aim }, focal_length(35.23f), bank);
+	look_at((BattleView){ eye, aim }, focal_length(35.23f), bank, -1, -1);
 }
 static void battle_view(bool group, float u, float zoom) {
 	if (arrival_samples) {
@@ -161,7 +213,9 @@ static void battle_view(bool group, float u, float zoom) {
 		}
 		return;
 	}
-	if (n == 1 && phase == READY && menu == COMMAND && idle_view(group ? unit_at(FOES)->p.id : enemy.id, clock_ms - command_start)) {
+	int near_id = group ? unit_at(0)->p.id : lead.id;
+	int far_id = group ? unit_at(FOES)->p.id : enemy.id;
+	if (n == 1 && phase == READY && menu == COMMAND && idle_view(near_id, far_id, clock_ms - command_start)) {
 		return;
 	}
 	BattleView v = command_view(active_size(0), active_size(1), n);
@@ -170,6 +224,7 @@ static void battle_view(bool group, float u, float zoom) {
 		v.eye = between(v.eye, pt(.33f, .97f, .48f), zoom);
 		v.aim = between(v.aim, pt(0, .49f, -2.2f), zoom);
 	}
-	look_at(v, 3.73205081f, 0);
+	bool fit = n == 1 && phase != THROW && phase != BREAK_OUT && phase != REGISTER && !caught_rewards();
+	look_at(v, 3.73205081f, 0, fit ? near_id : -1, fit ? far_id : -1);
 }
 #endif // BATTLE_CAMERA_H

@@ -58,10 +58,7 @@ static void arena_scene(int start, float t, uint32_t ground) {
 			z[k] = foe ? -2.2f : 2.f;
 		}
 		angle[k] = (foe ? 0.f : 3.14f) + (foe ? -1 : 1) * x[k] * .28f + .08f * sinf(t * .7f + k);
-		if (a->index < 0 || (!foe && phase == ARRIVE_FOE) || (foe && caught_rewards())) {
-			continue;
-		}
-		if (!alive(k) && (fight.dead & (1 << k)) && !((phase == FAINT && fight.actor == k) || ((phase == AFTER_MOVE || phase == AFTER_ROUND) && a->before > 0))) {
+		if (!lane_on_stage(k) || (!foe && phase == ARRIVE_FOE) || (foe && caught_rewards())) {
 			continue;
 		}
 		float r = n == 5 ? .65f : n == 2 ? 1.07f

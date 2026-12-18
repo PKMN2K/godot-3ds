@@ -4,6 +4,9 @@ extends RefCounted
 const Motion = preload("motion_data.gd")
 const Art = preload("independent_art.gd")
 const Context = preload("context.gd")
+# The handheld places a 1.54-tile trainer 0.245 tiles above the road.
+const BIKE_CENTER := Vector3(0,0.776-0.245,0.31)/1.54
+const ROD_TRACK := 0x100
 const WORLD_LIMIT := 12*1024*1024
 var error := ""
 var names := PackedStringArray()
@@ -152,21 +155,50 @@ func write(buffer: StreamPeerBuffer, model: Dictionary, id: int, files: Array) -
 	buffer.put_data(influences)
 	var global: Array[Transform3D] = []
 	global.resize(names.size())
+	# Paired hand sockets allow the compiler to remove baked jump travel.
+	# The game moves the bicycle and its rider together, including the hop.
+	var left := names.find("BikeGripL")
+	var right := names.find("BikeGripR")
+	if left<0 and right<0:
+		left = names.find("LHandEX")
+		right = names.find("RHandEX")
+	var rod := names.find("FishingGrip")
+	if rod<0: rod = names.find("LHandEX")
 	for path in files:
 		var slot := Motion.parse_path(path)
 		var clip := Motion.read_clip(Context.root.path_join(path),names)
 		if clip.is_empty(): return _fail("Invalid samples or mismatched joints in "+path+". Reassign the action to this model.")
-		if buffer.get_size()+clip.size()*48+8>WORLD_LIMIT: return _fail("Shorten the clips to fit the 12 MiB world limit.")
-		buffer.put_u32(slot.id)
-		buffer.put_u32(clip.size()/names.size())
-		for i in clip.size():
-			var j := i%names.size()
-			var base := skeleton_world if parents[j]<0 else global[parents[j]]
-			global[j] = base*clip[i]
-			var m: Transform3D = normalize*global[j]*inverse.get(j,Transform3D.IDENTITY)*denormalize
-			if not m.is_finite(): return _fail("Invalid joint transform in "+path)
-			for r in 3:
-				for v in [m.basis.x[r],m.basis.y[r],m.basis.z[r],m.origin[r]]:
-					if absf(v)>100000: return _fail("Joint transform out of range in "+path)
-					buffer.put_float(v)
+		var bike: bool = slot.id in [5,6,8] and left>=0 and right>=0
+		var fishing: bool = slot.id>=9 and slot.id<=14 and rod>=0
+		var samples := clip.size()/names.size()
+		var extra := samples*12 if fishing else 0
+		if buffer.get_size()+clip.size()*48+8+extra>WORLD_LIMIT: return _fail("Shorten the clips to fit the 12 MiB world limit.")
+		buffer.put_u32(slot.id | (ROD_TRACK if fishing else 0))
+		buffer.put_u32(samples)
+		var grips := PackedVector3Array()
+		for frame in samples:
+			for j in names.size():
+				var base := skeleton_world if parents[j]<0 else global[parents[j]]
+				global[j] = base*clip[frame*names.size()+j]
+			var shift := Vector3.ZERO
+			if bike:
+				var hands := (global[left].origin+global[right].origin)*0.5
+				shift = BIKE_CENTER-normalize*hands
+			if fishing:
+				var grip := normalize*global[rod].origin
+				if not grip.is_finite() or grip.length()>100000:
+					return _fail("Invalid rod attachment in "+path)
+				grips.append(grip)
+			for j in names.size():
+				var m: Transform3D = normalize*global[j]*inverse.get(j,Transform3D.IDENTITY)*denormalize
+				m.origin += shift
+				if not m.is_finite(): return _fail("Invalid joint transform in "+path)
+				for r in 3:
+					for v in [m.basis.x[r],m.basis.y[r],m.basis.z[r],m.origin[r]]:
+						if absf(v)>100000: return _fail("Joint transform out of range in "+path)
+						buffer.put_float(v)
+		for pos in grips:
+			buffer.put_float(pos.x)
+			buffer.put_float(pos.y)
+			buffer.put_float(pos.z)
 	return true

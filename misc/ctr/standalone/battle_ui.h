@@ -206,10 +206,7 @@ static void arena_stats(void) {
 		Unit *a = unit_at(i);
 		Partner *p = &a->p;
 		bool foe = team_of(i);
-		if (a->index < 0 || (foe && (phase == THROW || phase == REGISTER || caught_rewards())) || (!foe && phase == ARRIVE_FOE)) {
-			continue;
-		}
-		if (!alive(i) && (fight.dead & (1 << i)) && !((phase == FAINT && fight.actor == i) || ((phase == AFTER_MOVE || phase == AFTER_ROUND) && a->before > 0))) {
+		if (!lane_on_stage(i) || (foe && (phase == THROW || phase == REGISTER || caught_rewards())) || (!foe && phase == ARRIVE_FOE)) {
 			continue;
 		}
 		int n = foe ? fight.foes : fight.players, j = i - start_of(foe), width = n == 5 ? 79 : 155;

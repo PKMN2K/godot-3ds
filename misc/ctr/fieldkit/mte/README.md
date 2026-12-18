@@ -46,14 +46,22 @@ In **Assets → Game artwork**, assign a self-contained skinned GLB to the playe
 
 | Character | Slots and playback |
 | --- | --- |
-| Player | Idle loops while still. Walk and Run span two steps per cycle. Hold B on a map that allows running. Run falls back to Walk, then Idle. |
+| Player | Idle loops while still. Walk and Run span two steps per cycle. Hold B on a map that allows running. Light Circle Pad pressure uses Sneak. Both Sneak and Run fall back to Walk, then Idle. |
 | Player on a bike | Mach Bike and Acro Bike each play one pedal cycle per two tiles. Acro hop spans one trick. It falls back to Acro Bike. |
 | Player on water | Surf loops at 30 samples per second, including when stopped. |
 | Player fishing | Fishing cast plays once in 12 ticks. Fishing wait loops and Fishing bite spans the response window. The runtime supplies the rod and float. |
+| Fishing on water | Assign Surf cast, Surf wait and Surf bite for a seated rider. A missing phase uses Surf wait, then the corresponding land action, then Fishing wait. |
 | NPC | Idle loops on the map. Conversation plays while speaking to that event. Characters using the same role share its assignments. |
 | Player and opposing trainer | Battle entrance plays once before commands. The longer action determines the duration. Press A, B or tap the lower screen to skip. |
 
 For riding actions, animate the character in place. The runtime supplies the bike and board, banks the bike and lifts it during a hop. The imported model origin is 0.245 tiles above the ground on a bike and at deck level on the board. Unassigned riding slots use Idle or the base mesh. The built-in player has its own riding poses.
+
+For a rig with hand attachment joints, keep the same names in the GLB and the actions.
+
+* With both `BikeGripL` and `BikeGripR`, the compiler lines up their midpoint with the handlebars on each frame. This keeps a jump baked into a rider clip from lifting the rider twice. When both names are absent, it looks for the pair `LHandEX` and `RHandEX`.
+* Use `FishingGrip` at the hand that holds the rod. The game follows that joint through casts, waiting and bites. Without it, the compiler uses `LHandEX` if available. Rigs with neither joint keep the original fixed grip.
+
+Check the landing and the return to Surf in a fresh 3DS build. The animation preview shows the trainer alone.
 
 Use one armature with 1–96 bones, up to four weights per vertex, and up to 8,192 triangles. Skin every visible mesh to the same armature. Export an upright model facing positive Z, with the feet at ground level. Apply object transforms before rigging. Keep movement in place. Use matching local bone transforms, scale and joint names for .blend and .p3a actions. The editor does not automatically retarget different rigs or solve external IK constraints.
 

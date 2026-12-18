@@ -322,9 +322,25 @@ static void check_fishing(void) {
 	REQUIRE(field_clip(&pose, true, false) == FISH_WAIT);
 	pose.slot[FISH_CAST].samples = pose.slot[FISH_BITE].samples = 7;
 	REQUIRE(field_clip(&pose, true, false) == FISH_CAST && field_clip(&pose, false, false) == 1);
+	travel = 4;
+	REQUIRE(field_clip(&pose, true, false) == FISH_CAST);
+	pose.slot[SURF_WAIT].samples = 2;
+	REQUIRE(field_clip(&pose, true, false) == SURF_WAIT);
+	pose.slot[SURF_CAST].samples = pose.slot[SURF_BITE].samples = 7;
+	REQUIRE(field_clip(&pose, true, false) == SURF_CAST && fishing_sample(SURF_CAST, 7) == 0);
+	travel = 0;
+	REQUIRE(field_clip(&pose, true, false) == FISH_CAST);
+	const float track[] = { 0, .1f, -.1f, .2f, .3f, .1f };
+	TrainerClip grip = { .samples = 2, .grip = track };
+	Point middle = rod_grip(&grip, .5f);
+	REQUIRE(fabsf(middle.x - .154f) < .0001f && fabsf(middle.y - .308f) < .0001f && fabsf(middle.z) < .0001f);
+	REQUIRE(rod_grip(&grip, 1).x == .2f * TRAINER_SCALE);
 	motion_clock += (uint64_t)(CAST_TICKS + fishing.wait - 1) * SYSCLOCK_ARM11;
 	reel(0);
 	REQUIRE(mode == FISHING && !fishing.bite && field_clip(&pose, true, false) == FISH_WAIT);
+	travel = 4;
+	REQUIRE(field_clip(&pose, true, false) == SURF_WAIT && fishing_sample(SURF_WAIT, 7) == fishing_sample(FISH_WAIT, 7));
+	travel = 0;
 	reel(KEY_A);
 	REQUIRE(mode == MESSAGE && !fishing.chain && strstr(note, "Too soon"));
 	// Seed just the bite roll to keep the test independent of the RTC.
@@ -338,6 +354,9 @@ static void check_fishing(void) {
 	motion_clock += (uint64_t)(CAST_TICKS + fishing.wait) * SYSCLOCK_ARM11;
 	reel(0);
 	REQUIRE(mode == FISHING && fishing.bite && field_clip(&pose, true, false) == FISH_BITE);
+	travel = 4;
+	REQUIRE(field_clip(&pose, true, false) == SURF_BITE && fishing_sample(SURF_BITE, 7) == 0);
+	travel = 0;
 	motion_clock += (uint64_t)fishing.window * SYSCLOCK_ARM11;
 	reel(KEY_A);
 	REQUIRE(mode == MESSAGE && strstr(note, "slipped") && !fishing.chain);
@@ -630,8 +649,13 @@ static void check_motion(void) {
 	field_tick(0, (circlePosition){ -58, 0 });
 	float partial = walk.x;
 	REQUIRE(partial < ox && partial > ox - .01f && !running);
+	TrainerMotion walker = { 0 };
+	walker.slot[2].samples = 7;
+	REQUIRE(field_clip(&walker, true, false) == 2);
+	walker.slot[SNEAK].samples = 7;
+	REQUIRE(walk.sneaking && field_clip(&walker, true, false) == SNEAK);
 	field_tick(0, neutral);
-	REQUIRE(walk.x == partial && !walk.moving);
+	REQUIRE(walk.x == partial && !walk.moving && !walk.sneaking && field_clip(&walker, true, false) == 1);
 	field_tick(KEY_DLEFT, neutral);
 	REQUIRE(walk.align == 3 && walk.x > partial && walk.x < ox);
 	for (int i = 0; i < 3; i++) {
@@ -640,6 +664,7 @@ static void check_motion(void) {
 	REQUIRE(!walk.align && walk.x == ox && game.x == ox && field_log.repel == 2);
 	// Slide along water without entering it or cutting the diagonal.
 	field_tick(0, (circlePosition){ -110, -110 });
+	REQUIRE(!walk.sneaking && field_clip(&walker, true, false) == 2);
 	// A 45-degree change rotates the course 36 degrees on the first tick.
 	REQUIRE(fabsf((ox - walk.x) * 18 - 2.035498f) < .0001f);
 	REQUIRE(fabsf((walk.z - oy) * 18 - 1.478876f) < .0001f);
@@ -667,6 +692,30 @@ static void check_motion(void) {
 	REQUIRE(fabsf(atan2f(x, z) * 360 / TAU - 27.62f) < .01f);
 	REQUIRE(fabsf(atan2f(v.eye.y - v.aim.y, sqrtf(x * x + z * z)) * 360 / TAU - 4.85f) < .01f);
 	REQUIRE(fabsf(focal_length(30) - 3.73205f) < .0001f);
+	// A large imported opponent used to lose its head and tail on the
+	// far half of the orbit. Check both caps at 16 points around that pose.
+	float yaw = 164.f * TAU / 360, pitch = -2.f * TAU / 360, lens = focal_length(24.70f);
+	float d = mesh_distance(0, -.56f, -2.1f, yaw, pitch, lens, .82f, 1.47f);
+	REQUIRE(d > 4.55f && d < 9.f);
+	for (int i = 0; i < 16; i++) {
+		float u = .82f * cosf(i * TAU / 16), w = -2.1f + .82f * sinf(i * TAU / 16);
+		float across = u * cosf(yaw) - w * sinf(yaw), front = u * sinf(yaw) + w * cosf(yaw);
+		for (int j = 0; j < 2; ++j) {
+			float up = j ? 1.47f + .11f - .56f : .04f - .56f;
+			float depth = d - front * cosf(pitch) - up * sinf(pitch);
+			REQUIRE(depth > 0 && .6f * lens * fabsf(across) <= .941f * depth);
+			REQUIRE(lens * fabsf(up * cosf(pitch) - front * sinf(pitch)) <= .941f * depth);
+		}
+	}
+	Partner falling = { 0 };
+	int previous_phase = phase;
+	phase = ACT;
+	REQUIRE(single_on_stage(&falling));
+	phase = FAINT;
+	REQUIRE(single_on_stage(&falling));
+	phase = READY;
+	REQUIRE(!single_on_stage(&falling));
+	phase = previous_phase;
 	grace_steps = field_log.repel = 0;
 	mode = TITLE;
 	game.x = ox;

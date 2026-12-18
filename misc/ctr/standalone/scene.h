@@ -52,7 +52,7 @@ typedef struct {
 } WorldVertex;
 typedef struct {
 	int start, n;
-	float height, center_x, center_z;
+	float height, radius, center_x, center_z;
 	C3D_Tex *tex;
 } Mesh;
 
@@ -307,7 +307,7 @@ static int prepare_meshes(void) {
 			return 0;
 		}
 		m->start = cursor3d;
-		m->center_x = m->center_z = 0;
+		m->radius = m->center_x = m->center_z = 0;
 		m->height = a->count ? 0.f : (float)a->h / max2(a->w, a->h);
 		for (int k = 0; k < a->count; k++) {
 			const Face *f = a->faces + k;
@@ -316,6 +316,8 @@ static int prepare_meshes(void) {
 			for (int i = 0; i < 3; i++) {
 				const Vertex *v = f->vertices + i;
 				m->height = fmaxf(m->height, v->y / 1024.f);
+				float x = v->x / 1024.f, z = v->z / 1024.f;
+				m->radius = fmaxf(m->radius, x * x + z * z);
 				m->center_x += v->x;
 				m->center_z += v->z;
 				vertex(pt(v->x / 1024.f, v->y / 1024.f, v->z / 1024.f), (v->u + .5f) / a->w, (v->v + .5f) / a->h, color);
@@ -325,6 +327,7 @@ static int prepare_meshes(void) {
 		if (m->n) {
 			// Average the rendered vertices so a long, narrow tail does
 			// not pull the point of contact to the middle of empty space.
+			m->radius = sqrtf(m->radius);
 			m->center_x /= 1024.f * m->n;
 			m->center_z /= 1024.f * m->n;
 		}
@@ -634,6 +637,7 @@ static void bike_transform(float x, float y, float z, float yaw, float scale, fl
 	uniform(locModel + 1, -scale * s, scale * c * front, scale * c * up, y + c * h + lift * .28f);
 	uniform(locModel + 2, -scale * b * c, -scale * (b * s * front + a * up), scale * (a * front - b * s * up), z - b * s * h + a * d);
 }
+#define TRAINER_SCALE 1.54f
 #include "trainer_skin.h"
 static int field_clip(const TrainerMotion *rig, bool hero, bool speaking) {
 	int slot = speaking ? 2 : 1;
@@ -641,6 +645,15 @@ static int field_clip(const TrainerMotion *rig, bool hero, bool speaking) {
 		if (mode == FISHING) {
 			int phase = fishing.bite ? FISH_BITE : fishing_ticks() < CAST_TICKS ? FISH_CAST
 																				: FISH_WAIT;
+			if (travel == 4) {
+				int water = phase + (SURF_CAST - FISH_CAST);
+				if (rig->slot[water].samples) {
+					return water;
+				}
+				if (rig->slot[SURF_WAIT].samples) {
+					return SURF_WAIT;
+				}
+			}
 			if (rig->slot[phase].samples) {
 				return phase;
 			}
@@ -657,9 +670,28 @@ static int field_clip(const TrainerMotion *rig, bool hero, bool speaking) {
 			slot = SURF_RIDE;
 		} else if (walk.moving) {
 			slot = running && rig->slot[3].samples ? 3 : 2;
+			if (walk.sneaking && rig->slot[SNEAK].samples) {
+				slot = SNEAK;
+			}
 		}
 	}
 	return rig->slot[slot].samples ? slot : 1;
+}
+// Both the mesh and the rod sample the same phase of the field clock.
+static float fishing_sample(int slot, int n) {
+	if (slot == FISH_WAIT || slot == SURF_WAIT) {
+		return max2(0, fishing_ticks() - (fishing.bite ? 0 : CAST_TICKS)) % (n - 1);
+	}
+	int duration = slot == FISH_CAST || slot == SURF_CAST ? CAST_TICKS : fishing.window;
+	return (n - 1) * fminf(1.f, (float)fishing_ticks() / max2(1, duration - 1));
+}
+static Point rod_grip(const TrainerClip *clip, float sample) {
+	int first = min2((int)sample, clip->samples - 1);
+	const float *a = clip->grip + first * 3;
+	const float *b = clip->grip + min2(first + 1, clip->samples - 1) * 3;
+	float t = sample - first;
+	return pt((a[0] + (b[0] - a[0]) * t) * TRAINER_SCALE,
+			(a[1] + (b[1] - a[1]) * t) * TRAINER_SCALE, (a[2] + (b[2] - a[2]) * t) * TRAINER_SCALE);
 }
 static void draw_person(int id, int style, float x, float y, float z, float facing, float gait, float swing, bool speaking) {
 	if (id && motions[id].bones) {
@@ -668,17 +700,14 @@ static void draw_person(int id, int style, float x, float y, float z, float faci
 		if (n) {
 			uint64_t elapsed = speaking && slot == 2 ? motion_clock - speaker_start : motion_clock;
 			float sample = (float)(elapsed % ((uint64_t)(n - 1) * SYSCLOCK_ARM11)) / SYSCLOCK_ARM11;
-			if (slot == FISH_CAST || slot == FISH_BITE) {
-				int duration = slot == FISH_CAST ? CAST_TICKS : fishing.window;
-				sample = (n - 1) * fminf(1.f, (float)fishing_ticks() / max2(1, duration - 1));
-			} else if (slot == FISH_WAIT) {
-				sample = max2(0, fishing_ticks() - (fishing.bite ? 0 : CAST_TICKS)) % (n - 1);
+			if (slot >= FISH_CAST && slot <= SURF_BITE) {
+				sample = fishing_sample(slot, n);
 			} else if (slot == ACRO_HOP) {
 				sample = (n - 1) * (1.f - (float)step / stepTicks);
 			} else if (style == 0 && slot != 1 && slot != SURF_RIDE) {
 				sample = .5f * (n - 1) * walk.cycle;
 			}
-			if (draw_trainer(id, slot, sample, x, y, z, facing, 1.54f)) {
+			if (draw_trainer(id, slot, sample, x, y, z, facing, TRAINER_SCALE)) {
 				return;
 			}
 		}
@@ -1059,10 +1088,16 @@ static void fishing_gear(const Map *m, float x, float height, float z) {
 	float arc = fminf(1.20f, tz * .77f);
 	float forward = arc * cosf(angle), up = arc * sinf(angle);
 	Point grip = pt(.22f, .66f + lift * .35f, .31f);
+	const TrainerMotion *rig = motions + player;
+	const int slot = field_clip(rig, true, false);
+	const TrainerClip *clip = rig->slot + slot;
+	if (clip->grip) {
+		grip = rod_grip(clip, fishing_sample(slot, clip->samples));
+	}
 	Point last = grip;
 	int start = cursor3d;
-	strand(pt(.22f, grip.y - .12f, .15f), grip, .04f, 0x41364c);
-	puff(.22f, grip.y - .07f, .34f, .068f, .068f, .06f, 0xffae36, 2);
+	strand(pt(grip.x, grip.y - .12f, grip.z - .16f), grip, .04f, 0x41364c);
+	puff(grip.x, grip.y - .07f, grip.z + .03f, .068f, .068f, .06f, 0xffae36, 2);
 	for (int i = 1; i <= 6; ++i) {
 		float f = i / 6.f;
 		Point next = pt(grip.x, grip.y + up * f - flex * f * f, grip.z + forward * f);

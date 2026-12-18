@@ -21,6 +21,15 @@ public final class StandaloneMotionTest {
 		Path model = Path.of(args[0]), project = Files.createDirectory(Path.of(args[1]));
 		TrainerActions bank = new TrainerActions(project, "hero", model);
 		MotionData rest = bank.read(1);
+		check(bank.used(15) && !bank.used(16) && bank.describe(15, Map.of()).equals("Sneak"), "Standalone player slots");
+		for (int slot = 12; slot <= 14; slot++) {
+			check(bank.describe(slot, Map.of()).startsWith("Surf "), "Fishing on Surf");
+			bank.save(slot, rest);
+			check(bank.assigned(slot) && bank.read(slot).frames == rest.frames, "Store a Surf clip");
+			bank.remove(slot);
+		}
+		TrainerActions npc = new TrainerActions(project, "actor-trainer", model);
+		check(npc.used(3) && !npc.used(4) && !npc.used(12), "NPC slots stay separate");
 		PoseKeys edit = new PoseKeys(rest);
 		edit.put(bank.rig.names[0], 15, new float[] { 0, 0, 10, 0, 0, 0 });
 		bank.save(1, edit.bake());

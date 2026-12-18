@@ -35,6 +35,8 @@ The standalone runtime implements the following behavior in C. The reference was
 | Command framing | `DllBattle.cro` around `0x3ce60` and `0x5cbc4` selects the largest active class on each side. The branches at `0x3cf44`, `0x3d1e4` and `0x3d75c` select singles, doubles and hordes. | `battle_camera.h` selects eye and aim positions for nine singles and nine doubles combinations at 30°. One standalone stage unit equals 100 battle units. Hordes use two views based on opponent size. Their positions and model caps fit the five target labels. |
 | Battle entrances and idle shots | Wild and trainer view matrices in Azahar. The wild reveal uses a 39.89° lens, the banked send-out uses 35.23° and the first idle sweep uses 24.70°. | The renderer adapts the sampled angles to the model and message duration. Idle singles cycle from the command view through an orbit and a close-up. Input restores command framing. Custom trainer clips, throws and registration keep their own staging. |
 
+For imported creature meshes the standalone camera can pull back along the view direction. The singles command shot, wild reveal and idle shots use the mesh height and horizontal radius to keep the silhouette inside the screen. This adjustment preserves the sampled angles and lens. The camera retains the size of a defeated combatant through the impact and faint animation. The fit is a standalone adaptation. Check for overlap with the HP panels separately.
+
 To compare an independent trace, count one simulation tick per two 60 Hz video callbacks. For a view matrix with rotation R and translation t, recover the eye as −Rᵀt. In the Brawly single battle the small/medium command camera was at (155, 79, 386), aimed at (−47, 42, 0). In the Mossdeep double battle the large/medium camera was at (276, 420, 729), aimed at (−70, 55, 0). The field and multi ARM diagnostics below check the corresponding angles. Passing the local image to the multi test also checks selected module literals before building the diagnostic. The regular build needs no reference image.
 
 ### Steering, bikes and Surf
@@ -269,6 +271,20 @@ Run banks.cia in Azahar with both screens and your DSP firmware. Start a game. T
 ## Trainer actions
 
 Use [Characters → Trainer animations](../fieldkit/mte/README.md#edit-trainer-animations) with a rigged GLB. MTE8 adds one block between evolution paths and audio. Each animated art ID has a bone count, a clip count, four joint indices and four normalized byte weights per corner. Each clip records its slot, sample count and a 3×4 floating-point skin matrix per joint and sample. The compiler converts parent-local P3A samples using the skin’s inverse binds and the same normalization as the renderer. The ARM loader checks bounds, joint references, slot IDs, weight sums and finite transforms.
+
+Standalone player slots 12–14 hold the Surf versions of cast, wait and bite. Slot 15 holds Sneak. For player slots 9–14 only, bit 8 of the slot word indicates an optional rod grip track. The matrices are followed by one normalized XYZ float triple per sample. Unflagged clips keep the original layout. Bike attachment offsets are baked into the skin matrices and require no separate track. Rebuild from the project with the matching compiler and ARM runtime.
+
+For an asset test, assign a skinned player with hand joints, a different skinned trainer, two textured species with different silhouettes and both hit textures. Use a separate save. Keep the source art local and capture both screens in Azahar.
+
+| Replay | Inspect |
+| --- | --- |
+| Circle Pad below and above 56%, then B and the D-pad | Sneak, Walk, Run, return to center and camera follow |
+| Mach slope and Acro rail hop | Slide on foot, climb at speed, hands on bars throughout the hop and landing |
+| Shore and Surf fishing | Rod grip, seated wait, bite, missed window, successful hook and encounter |
+| Trainer and wild battles | Both entrance actions, reveal, idle camera, impact placement and silhouettes |
+| DexNav and capture | Search marker, tracked encounter, registration, party details and reload |
+
+Repeat with the optional slots empty to check older projects. These replays cover presentation. The ARM checks exercise the encounter and battle rules independently.
 
 The runtime blends adjacent 30 fps samples and skins the visible trainer geometry into the per-frame vertex stream. Shared meshes retain their original rest vertices. Movement uses two steps per cycle. Entrance actions are skippable and battle commands remain paused during the introduction.
 
