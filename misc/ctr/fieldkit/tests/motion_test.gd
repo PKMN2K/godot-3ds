@@ -103,9 +103,19 @@ func test_model(dir: String, args: PackedStringArray) -> void:
 	var bytes := build.buffer.data_array
 	var pack := args[1] if sample else dir.path_join("sample.mtepack")
 	check(store.pack(pack),store.error)
-	check(store.restore(pack,dir.path_join("restored")),store.error)
+	if not check(store.restore(pack,dir.path_join("restored")),store.error): return
 	check(build.compile_world() and bytes==build.buffer.data_array,"Same game data after checkpoint")
 	if sample and failures==0: check(build.build(args[2]),build.error)
+	if not sample:
+		var draft := {"version":1,"product":Store.Card.PRODUCT,"source_sha256":"a".repeat(64),"english_title":"","species":{}}
+		if not check(store.create_card(dir.path_join("card"),draft),store.error): return
+		var slot := Motion.FOLDER+"/field-172-3.p3a"
+		var data := FileAccess.get_file_as_bytes(rest)
+		check(store._write(Context.root.path_join(slot),data),"Store a cartridge assignment")
+		var snapshot := dir.path_join("card.mtepack")
+		check(store.pack(snapshot),store.error)
+		check(store.restore(snapshot,dir.path_join("restored-card")),store.error)
+		check(FileAccess.get_file_as_bytes(Context.root.path_join(slot))==data,"Cartridge assignment survived restore")
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()

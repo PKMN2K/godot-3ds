@@ -17,6 +17,8 @@ const MAX_FILE := 64 * 1024 * 1024
 const MAX_PACK := 256 * 1024 * 1024
 const MAX_FILES := 4096
 const STANDALONE_FILES := MAX_FILES + Audio.TOTAL
+# ZIPReader can include the parent folders of assigned slots as entries.
+const MOTION_DIRS := ["animations/", Motion.FOLDER + "/"]
 var error := ""
 
 func _fail(message: String) -> bool:
@@ -447,7 +449,7 @@ func restore(path: String, dest: String) -> bool:
 	var total := 0
 	for name in names:
 		var lower := name.to_lower()
-		if not (allowed(name) or (name.ends_with("/") and (name in ["data/", "opening/", "layouts/", "audio/"] or allowed(name + "model.glb")))) or seen.has(lower):
+		if not (name in MOTION_DIRS or allowed(name) or (name.ends_with("/") and (name in ["data/", "opening/", "layouts/", "audio/"] or allowed(name + "model.glb")))) or seen.has(lower):
 			zip.close()
 			return _fail("Unsafe, unexpected or duplicate checkpoint path: " + name)
 		seen[lower] = true
@@ -456,7 +458,7 @@ func restore(path: String, dest: String) -> bool:
 			zip.close()
 			return _fail("Too many cartridge checkpoint entries.")
 		for name in names:
-			if name not in [MANIFEST, Card.TABLE, Maps.WORLD, Maps.DELTA, "data/", "layouts/", "audio/"] and not _layout(name) and not Audio.valid_file(name) and not Motion.parse_path(name).get("card",false):
+			if name not in MOTION_DIRS and name not in [MANIFEST, Card.TABLE, Maps.WORLD, Maps.DELTA, "data/", "layouts/", "audio/"] and not _layout(name) and not Audio.valid_file(name) and not Motion.parse_path(name).get("card",false):
 				zip.close()
 				return _fail("Unexpected cartridge checkpoint entry " + name)
 	else:
