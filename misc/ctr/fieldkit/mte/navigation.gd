@@ -19,7 +19,7 @@ const SECTIONS := {
 		"tiles":"Tilesets & objects", "sync":"Sync map changes"
 	},
 	"Events": {
-		"events":"Map events", "talk":"NPCs & dialogue", "warp":"Warps", "trainer":"Trainer battles",
+		"events":"Map events", "talk":"NPCs & dialog", "warp":"Warps", "trainer":"Trainer battles",
 		"pickup":"Item pickups", "shop":"Shops", "heal":"Healing points", "storage":"Storage", "spawn":"Player spawn"
 	},
 	"Database": {

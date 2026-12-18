@@ -10,7 +10,7 @@ The same ten menus stay at the top of Studio in both project types. The row belo
 | --- | --- |
 | Project | Create, open, save, back up, restore or close a project |
 | World | Choose a map, edit terrain and encounters, work with tilesets or sync cartridge maps |
-| Events | Edit map events, NPC dialogue and warps |
+| Events | Edit map events, NPC dialog and warps |
 | Database | Edit Pokémon and Pokédex separately. Standalone projects also have moves, trainers and items |
 | Characters | Place NPCs or assign standalone player and rival artwork |
 | Assets | Assign artwork or open the map tools for models and scenery |
