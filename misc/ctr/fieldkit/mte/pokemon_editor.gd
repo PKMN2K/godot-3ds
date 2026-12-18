@@ -309,11 +309,11 @@ func _changed() -> void:
 			info.text += "    •    Save or revert before switching."
 	if not changed and not card:
 		if dex:
-			info.text = "Project data only. The standalone game has no Pokédex screen yet."
+			info.text = "Open the field guide with Y on the Party screen. Catch a species to unlock its entry."
 		elif section==6:
 			info.text = "The first matching path wins. Check the trigger before saving."
 		elif section in [1,3,4,5]:
-			info.text = "Gender and starting friendship affect evolutions. Breeding, EVs, machines and tutors are saved for editing only."
+			info.text = "Growth and EV yield apply in battle. Breeding, machines and tutors are saved for editing only."
 		else:
 			info.text = "Choose a nature and active ability for new partners. Edit their effects in Database."
 
@@ -482,6 +482,66 @@ func _show_tab(i: int, keep_scroll := false) -> void:
 	pane.set_deferred("scroll_vertical",previous)
 	_changed()
 
+# Read only the selected numeric profile. Names, art and all project IDs stay local.
+static func reference_stats(path: String, number: int) -> Dictionary:
+	if number<1 or number>721:
+		return {"error":"Choose a National number from 1 to 721."}
+	var source := FileAccess.open(path,FileAccess.READ)
+	var image := preload("ctr_image.gd").new()
+	if not source or not image._scan(source):
+		return {"error":image.error if image.error else "Choose an accessible Omega Ruby Rev 2 image."}
+	var raw: PackedByteArray = image._records
+	var pos := number*80
+	var stats := {"base":{},"ev":{},"types":[],"catch_rate":raw[pos+8],"yield":raw.decode_u16(pos+34),
+		"friendship":raw[pos+20],"growth":raw[pos+21],"gender":raw[pos+18]}
+	for i in 6:
+		stats.base[Rules.STATS[i]]=raw[pos+i]
+		stats.ev[Rules.STATS[i]]=(raw.decode_u16(pos+10)>>(2*i))&3
+	for offset in [6,7]:
+		var type := int(raw[pos+offset])
+		if type>=Rules.TYPES.size(): return {"error":"Invalid species type."}
+		if not stats.types.has(Rules.TYPES[type]): stats.types.append(Rules.TYPES[type])
+	var problem := Rules.check_species(str(number),stats,false)
+	return {"error":problem} if problem else stats
+
+func _reference_dialog() -> void:
+	var prompt := ConfirmationDialog.new()
+	prompt.title="Copy battle stats from Omega Ruby"
+	prompt.ok_button_text="Choose image…"
+	var box := VBoxContainer.new()
+	prompt.add_child(box)
+	_label(box,"National number")
+	var number := SpinBox.new()
+	number.min_value=1
+	number.max_value=721
+	box.add_child(number)
+	_label(box,"Replaces the six base stats, types, catch rate, growth, friendship,")
+	_label(box,"gender ratio, EV yields and base experience in this draft.")
+	_label(box,"Your name, moves, abilities, artwork and evolution paths stay in place.")
+	prompt.confirmed.connect(func():
+		number.apply()
+		var index := int(number.value)
+		var file := FileDialog.new()
+		file.access=FileDialog.ACCESS_FILESYSTEM
+		file.file_mode=FileDialog.FILE_MODE_OPEN_FILE
+		file.add_filter("*.3ds,*.cci","Omega Ruby Rev 2")
+		file.file_selected.connect(func(path):
+			var stats := reference_stats(path,index)
+			if stats.has("error"):
+				info.text=stats.error
+			else:
+				row.merge(stats,true)
+				_show_tab(0)
+				info.text="Copied battle stats from #%03d. Review and save or revert."%index
+			file.queue_free())
+		file.canceled.connect(file.queue_free)
+		add_child(file)
+		file.popup_centered_ratio(0.75)
+		prompt.queue_free())
+	prompt.canceled.connect(prompt.queue_free)
+	add_child(prompt)
+	prompt.popup_centered()
+
 func _profile() -> void:
 	var h := _line(content)
 	var stats := _panel(h)
@@ -489,6 +549,7 @@ func _profile() -> void:
 	_label(summary,"Base stats",TEAL,18).size_flags_horizontal = SIZE_EXPAND_FILL
 	total = _label(summary,"",Color.WHITE,17)
 	_total()
+	if not card: _button(stats,"Copy Omega Ruby stats…",_reference_dialog)
 	for i in [0,1,2,4,5,3]:
 		var stat: String = Rules.STATS[i]
 		_field(stats,Rules.LABELS[i],_number(row.base[stat],1,255,func(v):

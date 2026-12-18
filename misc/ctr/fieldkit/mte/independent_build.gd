@@ -12,7 +12,9 @@ const Tiles = preload("res://addons/map_painter/tiles.gd")
 const AbilityRules = preload("ability_rules.gd")
 const Battle = preload("battle_data.gd")
 const CONDITIONS := ["","sleep","paralysis","freeze","burn","poison"]
-const STAGES := ["","atk","def","spa","spd","spe"]
+const FieldRules = preload("field_rules.gd")
+const STAGES := FieldRules.STAGES
+var field_rules := false
 const KINDS := ["talk","heal","pickup","warp","trainer","shop","storage"]
 const LIMIT := 12 * 1024 * 1024
 const RSF := """BasicInfo:
@@ -214,6 +216,12 @@ func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: 
 			cells[idx+1] = Project.TERRAIN.find(detail)+1
 			cells[idx+3] = int(code=="w" and not detail in "trf" and (not paint.has("block") or paint.block[y][x]!="#"))
 			cells[idx+2] = int(code == "w" or detail in "trf" or (paint.has("block") and paint.block[y][x]=="#"))
+	# Older maps may describe the grass with rectangles rather than detail tiles.
+	for rect in row.get("grass",[]):
+		for y in range(maxi(0,floori(rect[1]-origin.y)),mini(h,ceili(rect[3]-origin.y))):
+			for x in range(maxi(0,floori(rect[0]-origin.x)),mini(w,ceili(rect[2]-origin.x))):
+				var at := (y*w+x)*4
+				if not cells[at+1] and not cells[at+2]: cells[at+1]=11
 	for rect in row.get("barriers",[]):
 		for y in range(maxi(0,floori(rect[1]-origin.y)),mini(h,ceili(rect[3]-origin.y))):
 			for x in range(maxi(0,floori(rect[0]-origin.x)),mini(w,ceili(rect[2]-origin.x))):
@@ -251,6 +259,8 @@ func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: 
 	for entry in wild:
 		for value in [species.find(entry.id),entry.weight,entry.levels[0],entry.levels[1]]:
 			_word(value)
+	if field_rules:
+		for entry in wild: _word(FieldRules.HABITATS.keys().find(entry.get("method","grass")))
 	return true
 
 func _moves(moves: Dictionary) -> void:
@@ -264,8 +274,9 @@ func _moves(moves: Dictionary) -> void:
 	_word(moves.size())
 	for move in moves.values():
 		_text(move.name)
+		if field_rules: _word(FieldRules.SKILLS.keys().find(move.get("skill","normal")))
 		for value in [move.power,move.accuracy,move.pp,["physical","special","status"].find(move.category),
-				types.find(move.type),move.get("priority",0),CONDITIONS.find(move.get("status","")),
+				types.find(move.type),move.get("priority",4 if move.get("skill")=="guard" else 0),CONDITIONS.find(move.get("status","")),
 				move.get("chance",100),STAGES.find(move.get("stage","")),move.get("change",0),int(move.get("self",false)),
 				roundi(move.get("recoil",0.0)*4096.0),roundi(move.get("drain",0.0)*4096.0)]:
 			_word(value)
@@ -399,8 +410,9 @@ func compile_world() -> bool:
 		return _fail("Native limits are 64 maps, 512 species, 1,024 moves, 128 items and 512 trainers.")
 	battle = Battle.local(cfg,species)
 	var clips := Motion.files(Context.root)
-	extended = not clips.is_empty() or AbilityRules.extended(battle.abilities,moves)
-	_word(0x3845544d if not clips.is_empty() else (0x3745544d if extended else 0x3645544d))
+	field_rules = FieldRules.needs_rules(maps,species,items,moves,data)
+	extended = field_rules or not clips.is_empty() or AbilityRules.extended(battle.abilities,moves)
+	_word(0x3945544d if field_rules else 0x3845544d if not clips.is_empty() else (0x3745544d if extended else 0x3645544d))
 	_word(data.uid.hex_to_int())
 	_word(Context.project_id.sha256_text().left(8).hex_to_int())
 	_text(cfg.title)
@@ -425,6 +437,14 @@ func compile_world() -> bool:
 		if s.learn.size() > 64:
 			return _fail("Limit each partner to 64 learned moves.")
 		_text(s.name)
+		if field_rules:
+			_word(s.get("growth",0))
+			for stat in ["hp","atk","def","spa","spd","spe"]: _word(s.get("ev",{}).get(stat,0))
+			for held in s.get("wild",["","",""]): _word(items.keys().find(held)+1)
+			var entry: Dictionary = data.get("pokedex",{}).get(id,{})
+			_word(entry.get("number",0))
+			_text(entry.get("category",""))
+			_text(entry.get("entry",""))
 		var labels := PackedStringArray()
 		for type in s.types: labels.append(battle.types[type].name)
 		_text(" / ".join(labels))
@@ -445,7 +465,8 @@ func compile_world() -> bool:
 		var item: Dictionary = items[id]
 		_text(item.name)
 		_text(item.description)
-		_word(["heal","catch","hold"].find(item.effect))
+		_word(FieldRules.ITEMS.keys().find(item.effect))
+		if field_rules: _word(FieldRules.parameter(item))
 		_word(item.price)
 		_word(cfg.inventory.get(id,0))
 	_word(trainers.size())
@@ -460,6 +481,7 @@ func compile_world() -> bool:
 			return false
 	if not _evolutions(species,moves,items,maps):
 		return false
+	if field_rules: _word(int(not clips.is_empty()))
 	if not clips.is_empty() and not _animations(data,clips):
 		return false
 	audio = preload("audio_bank.gd").new()

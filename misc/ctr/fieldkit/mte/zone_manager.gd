@@ -389,7 +389,7 @@ func _properties(r: Dictionary) -> void:
 			if rows.has(key) and key!=current:
 				_button(links,"Link to "+_title(key),_landmark_link.bind(key))
 	else:
-		_spin(_row(form,"Encounter chance"),"rate","% per grass step",r.rate,100)
+		_spin(_row(form,"Encounter chance"),"rate","% per wild step",r.rate,100)
 	_section("Travel")
 	var permissions := _row(form)
 	for k in ["cycle","run","surf","fly","escape"]:

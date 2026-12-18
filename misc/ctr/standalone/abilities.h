@@ -48,10 +48,10 @@ static int tile_terrain(void) {
 }
 static bool set_status(Partner *p, int condition) {
 	const Ability *a = ability_of(p);
-	if (!p->hp || !condition || p->condition || (a->effect == STATUS_GUARD && a->argument == condition)) {
+	if (!p->hp || !condition || p->condition || (a->effect == STATUS_GUARD && a->argument == (condition == BAD_POISON ? POISONED : condition))) {
 		return false;
 	}
-	if ((condition == BURNED && has_type(p, FIRE_TYPE)) || (condition == POISONED && (has_type(p, POISON_TYPE) || has_type(p, STEEL_TYPE))) ||
+	if ((mode == BATTLE && !has_type(p, 9) && (battle_terrain == 9 || (battle_terrain == 7 && condition == SLEEPING))) || (condition == FROZEN && mode == BATTLE && battle_weather == 2) || (condition == BURNED && has_type(p, FIRE_TYPE)) || ((condition == POISONED || condition == BAD_POISON) && (has_type(p, POISON_TYPE) || has_type(p, STEEL_TYPE))) ||
 			(condition == PARALYZED && has_type(p, ELECTRIC_TYPE)) || (condition == FROZEN && has_type(p, ICE_TYPE))) {
 		return false;
 	}
@@ -81,9 +81,9 @@ static bool ability_test(int side, const AbilityEvent *event, const Instruction 
 		case AT_FOE_TYPE:
 			return has_type(other, a);
 		case AT_STATUS:
-			return p->condition == a;
+			return p->condition == a || (p->condition == BAD_POISON && a == POISONED);
 		case AT_FOE_STATUS:
-			return other->condition == a;
+			return other->condition == a || (other->condition == BAD_POISON && a == POISONED);
 		case AT_WEATHER:
 			return (field_rule ? weather[game.map] : battle_weather) == a;
 		case AT_TERRAIN:
@@ -170,6 +170,11 @@ static void ability_action(int side, AbilityEvent *event, const Instruction *lin
 			int *state = op == AA_WEATHER ? &battle_weather : &battle_terrain;
 			if (*state != a) {
 				*state = a;
+				if (op == AA_WEATHER) {
+					weather_left = 5;
+				} else {
+					terrain_left = 5;
+				}
 				AbilityEvent change = { .event = op == AA_WEATHER ? AE_WEATHER : AE_TERRAIN };
 				resolve_abilities(side, change, chain);
 				resolve_abilities(!side, change, chain);
@@ -238,6 +243,14 @@ static void open_battle(bool first) {
 		ability_until[0] = 0;
 		battle_weather = weather[game.map];
 		battle_terrain = tile_terrain();
+	}
+	if (first || switching_in) {
+		switching_in = false;
+		if (speed(1) > speed(0)) {
+			trigger_ability(1, AE_ENTER);
+			trigger_ability(0, AE_ENTER);
+			return;
+		}
 		trigger_ability(0, AE_ENTER);
 	}
 	trigger_ability(1, AE_ENTER);
@@ -250,9 +263,19 @@ static void change_battler(int position) {
 	party_limits[position] = party_limits[0];
 	party_limits[0] = tmp;
 	party_limits[0].used[AL_ENTRY] = 0;
+	if (lead.condition == BAD_POISON) {
+		lead.turns = 0;
+	}
+	int bit = 1 << position;
+	participants = (participants & ~bit) | ((participants & 1) ? bit : 0) | 1;
+	guard_chain[0] = guarding[0] = 0;
 	swap_partner(position);
 	memset(stages[0], 0, sizeof stages[0]);
-	trigger_ability(0, AE_ENTER);
+	// Wait until the next opposing combatant exists before applying entry effects.
+	switching_in = !enemy.hp;
+	if (!switching_in) {
+		trigger_ability(0, AE_ENTER);
+	}
 }
 static void clear_turn_limits(void) {
 	for (int i = 0; i < 6; i++) {

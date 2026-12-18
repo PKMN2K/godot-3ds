@@ -78,6 +78,12 @@ func test_model(dir: String, args: PackedStringArray) -> void:
 	var build := Build.new()
 	check(build.compile_world(),build.error)
 	check(build.buffer.data_array.decode_u32(0)==0x3845544d,"MTE8 world")
+	var items := Context.read_table("items")
+	items.prism.ball="quick"
+	check(store._json(Context.table_path("items"),items),"Add a capture effect")
+	check(build.compile_world() and build.buffer.data_array.decode_u32(0)==0x3945544d,"MTE9 with trainer motion")
+	items.prism.erase("ball")
+	check(store._json(Context.table_path("items"),items),"Restore basic item")
 	var bad := FileAccess.get_file_as_string(rest).replace(rig.names[0]+"\t0\t","Unknown\t0\t")
 	check(store._write(path,bad.to_utf8_buffer()) and not build.compile_world(),"Wrong joint rejected")
 	check(store._write(path,"P3A\t1\t2\t30\tBroken\n".to_utf8_buffer()) and not build.compile_world(),"Missing samples rejected")

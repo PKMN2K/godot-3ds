@@ -6,6 +6,7 @@ const Context = preload("res://mte/context.gd")
 
 signal applied(id: String, changes: Dictionary)
 
+const FieldRules = preload("res://mte/field_rules.gd")
 const Document = preload("document.gd")
 const KINDS := {
 	"talk": "Sign or character", "heal": "Healing station", "shop": "Shopkeeper",
@@ -93,14 +94,14 @@ func encounters(maps: Dictionary, id: String) -> void:
 	_begin(maps, id, "Wild encounters")
 	_dialog.ok_button_text = "Apply encounters"
 	_catalog = _table("species")
-	_hint("%s   •   Grass encounters" % maps[id].get("name", id))
-	_hint("Weight controls how often a species appears. The chances update automatically.")
+	_hint("%s   •   Wild encounters" % maps[id].get("name", id))
+	_hint("Each habitat rolls separately. Cave floor covers walkable land outside tall grass.")
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(656, 240) * _scale
+	scroll.custom_minimum_size = Vector2(804, 240) * _scale
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_child(scroll)
-	_grid(6, scroll)
-	for heading in ["Species", "Min Lv", "Max Lv", "Weight", "Chance", ""]:
+	_grid(7, scroll)
+	for heading in ["Species", "Habitat", "Min Lv", "Max Lv", "Weight", "Chance", ""]:
 		_form.add_child(_label(heading))
 	for row in maps[id].get("encounters", []):
 		_add_row(row if row is Dictionary else {})
@@ -498,6 +499,7 @@ func _add_row(existing: Dictionary = {}) -> void:
 	var weight := float(existing.weight) if Document.Records._number(existing.get("weight")) else 10.0
 	var entry := {
 		"original": existing, "species": _picker(_catalog, selected),
+		"method": _picker(FieldRules.HABITATS,existing.get("method","grass")),
 		"low": _number(levels[0], 1, 100), "high": _number(levels[1], 1, 100),
 		"weight": _number(weight, 1, 9999),
 		"chance": _label(""), "remove": Button.new()
@@ -507,7 +509,8 @@ func _add_row(existing: Dictionary = {}) -> void:
 	entry.remove.text = "Remove"
 	entry.remove.pressed.connect(_remove_row.bind(entry.remove))
 	entry.weight.value_changed.connect(_chances)
-	for key in ["species", "low", "high", "weight", "chance", "remove"]:
+	entry.method.item_selected.connect(_chances)
+	for key in ["species", "method", "low", "high", "weight", "chance", "remove"]:
 		_form.add_child(entry[key])
 	if existing.is_empty():
 		_chances()
@@ -519,7 +522,7 @@ func _remove_row(button: Button) -> void:
 	for row in _rows:
 		if row.remove != button:
 			continue
-		for key in ["species", "low", "high", "weight", "chance", "remove"]:
+		for key in ["species", "method", "low", "high", "weight", "chance", "remove"]:
 			_form.remove_child(row[key])
 			row[key].queue_free()
 		_rows.erase(row)
@@ -528,11 +531,12 @@ func _remove_row(button: Button) -> void:
 
 
 func _chances(_v := 0.0) -> void:
-	var total := 0.0
+	var total := {}
 	for row in _rows:
-		total += row.weight.value
+		var key := _value(row.method)
+		total[key] = total.get(key,0.0) + row.weight.value
 	for row in _rows:
-		var percent: float = 100.0 * row.weight.value / total
+		var percent: float = 100.0 * row.weight.value / total[_value(row.method)]
 		row.chance.text = "<0.1%" if percent < 0.1 else "%.1f%%" % percent
 
 
@@ -542,6 +546,9 @@ func _save_rows() -> void:
 	for row in _rows:
 		var entry: Dictionary = row.original.duplicate(true)
 		entry.id = _value(row.species)
+		var method := _value(row.method)
+		if method!="grass": entry.method=method
+		else: entry.erase("method")
 		if not _catalog.has(entry.id):
 			_notice.text = "Choose a species from the Species table for each row."
 			return
@@ -553,11 +560,11 @@ func _save_rows() -> void:
 		if entry.get("weight") != row.weight.value:
 			entry.weight = int(row.weight.value)
 		map.encounters.append(entry)
-	if map.encounters.is_empty():
+	if not map.encounters.any(func(e): return e.get("method","grass")=="grass"):
 		var grass: bool = not map.get("grass", []).is_empty()
 		for line in map.get("paint", {}).get("detail", []):
 			grass = grass or "h" in line
 		if grass:
-			_notice.text = "Keep at least one species while this map has tall grass."
+			_notice.text = "Keep a tall grass entry while this map has tall grass."
 			return
 	_commit({_id: map})

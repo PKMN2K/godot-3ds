@@ -1,0 +1,115 @@
+extends SceneTree
+## A small playable route. Pass output checkpoint and CIA paths to build it.
+const Store = preload("res://mte/project_store.gd")
+const Context = preload("res://mte/context.gd")
+const Build = preload("res://mte/independent_build.gd")
+const Editor = preload("res://mte/pokemon_editor.gd")
+const Records = preload("res://addons/field_guide/records.gd")
+var store := Store.new()
+var failures := 0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(test: bool, label: String) -> bool:
+	if not test:
+		failures+=1
+		printerr("FAIL ",label)
+	return test
+
+func write(key: String, value: Dictionary) -> void:
+	check(store._json(Context.table_path(key),value),"Write "+key)
+
+func route() -> void:
+	var maps := Context.read_table("maps")
+	var field: Dictionary = maps.start
+	field.name="Tidepool Trail"
+	field.world={"rate":100,"battle":1}
+	field.events=[{"kind":"trainer","name":"Scout","id":"scout","at":[13.5,9.5],"actor":"trainer"}]
+	field.encounters=[{"id":"moss","levels":[4,4],"weight":5},
+		{"id":"dew","levels":[5,6],"weight":3,"method":"surf"},
+		{"id":"dew","levels":[3,4],"weight":2,"method":"fish"}]
+	field.paint={"ground":[],"detail":[]}
+	for z in 18:
+		var ground := ""
+		var detail := ""
+		for x in 24:
+			var water := z>=10 and z<=15 and x>=10 and x<=17
+			ground+="w" if water else ("p" if z in [8,9] and x>=12 else "g")
+			if z in [0,17] or x in [0,23] or (z==6 and x in [6,7,11,14,15,18]):
+				detail+="t"
+			elif z>=7 and z<=9 and x>=6 and x<=11:
+				detail+="h"
+			else:
+				detail+="x" if z==7 and x in [12,13,17] else "."
+		field.paint.ground.append(ground)
+		field.paint.detail.append(detail)
+	field.encounters[2].method="missing"
+	check(not Records.validate("maps",field).is_empty(),"Invalid habitat rejected")
+	field.encounters[2].method="fish"
+	write("maps",maps)
+	var trainers := Context.read_table("trainers")
+	trainers.scout.party.append({"id":"dew","level":4})
+	write("trainers",trainers)
+	var moves := Context.read_table("moves")
+	moves.ward={"name":"Shell guard","category":"status","type":"water","power":0,"accuracy":100,"pp":10,"skill":"guard"}
+	moves.gentle={"name":"Soft tap","category":"physical","type":"normal","power":60,"accuracy":100,"pp":30,"skill":"mercy"}
+	moves.volley={"name":"Bubble rush","category":"special","type":"water","power":20,"accuracy":100,"pp":15,"skill":"barrage"}
+	var invalid: Dictionary = moves.ward.duplicate()
+	invalid.skill="barrage"
+	check(not Records.validate("moves",invalid,["water"]).is_empty(),"Damaging skill on status move rejected")
+	write("moves",moves)
+	var species := Context.read_table("species")
+	species.dew.learn.append_array([[4,"ward"],[5,"gentle"],[6,"volley"]])
+	species.moss.ev={"hp":0,"atk":1,"def":0,"spa":0,"spd":0,"spe":0}
+	species.moss.growth=4
+	species.moss.catch_rate=200
+	species.moss["yield"]=168
+	species.moss.wild=["fruit","fruit","fruit"]
+	write("species",species)
+	var items := Context.read_table("items")
+	items.flash={"name":"Flash orb","price":200,"description":"Best on turn one.","effect":"catch","ball":"quick"}
+	items.ace={"name":"Ace orb","price":800,"description":"Always catches.","effect":"catch","ball":"master"}
+	items.fruit={"name":"Trail fruit","price":50,"description":"Held HP recovery.","effect":"hold","held":"oran"}
+	items.spray={"name":"Sea spray","price":40,"description":"Repels weaker wildlife.","effect":"repel","amount":100}
+	items.remedy={"name":"Remedy","price":50,"description":"Clears status.","effect":"cure","cure":"any"}
+	items.revive={"name":"Revive","price":100,"description":"Restores half HP.","effect":"revive","amount":50}
+	items.flash.ball="unknown"
+	check(not Records.validate("items",items.flash).is_empty(),"Invalid ball rejected")
+	items.flash.ball="quick"
+	write("items",items)
+	var cfg := Context.read_table("adventure")
+	cfg.inventory.merge({"flash":4,"ace":2,"spray":3,"remedy":2,"revive":2})
+	cfg.standalone.pokedex={"moss":{"number":2,"category":"Marsh runner","entry":"It gathers soft reeds to build a nest above the high tide line."}}
+	write("adventure",cfg)
+
+func run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var dir := ProjectSettings.globalize_path("user://trail-"+Crypto.new().generate_random_bytes(8).hex_encode())
+	DirAccess.make_dir_recursive_absolute(dir)
+	if not check(store.create_independent(dir.path_join("project"),"Tidepool Trail"),store.error):
+		quit(1)
+		return
+	route()
+	var build := Build.new()
+	if check(build.compile_world(),build.error):
+		var bytes := build.buffer.data_array
+		check(bytes.decode_u32(0)==0x3945544d,"Field data format")
+		var path := args[0] if args.size()>=2 else dir.path_join("trail.mtepack")
+		if check(store.pack(path),store.error) and check(store.restore(path,dir.path_join("restored")),store.error):
+			check(build.compile_world() and bytes==build.buffer.data_array,"Checkpoint preserves gameplay data")
+			if args.size()>=2 and not failures: check(build.build(args[1]),build.error)
+		var maps := Context.read_table("maps")
+		maps.start.encounters[0].method="cave"
+		write("maps",maps)
+		check(not build.compile_world(),"Cave table cannot fill painted grass")
+		maps.start.encounters.append({"id":"moss","levels":[4,5],"weight":1})
+		write("maps",maps)
+		check(build.compile_world(),"Four compatible habitats")
+	check(Editor.reference_stats(dir.path_join("missing.3ds"),1).has("error"),"Missing reference file")
+	if args.size()>2:
+		var stats := Editor.reference_stats(args[2],261)
+		check(stats.get("catch_rate")==255 and stats.get("yield")==56 and stats.base.hp==35 and stats.ev.atk==1,"Read local reference stats")
+	store._clean(dir)
+	print("Standalone field and battle tests • failures = ",failures)
+	quit(int(failures>0))

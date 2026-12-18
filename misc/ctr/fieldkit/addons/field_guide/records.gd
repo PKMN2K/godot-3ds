@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const FieldRules = preload("res://mte/field_rules.gd")
 const Context = preload("res://mte/context.gd")
 
 const Battle = preload("res://mte/battle_data.gd")
@@ -133,11 +134,18 @@ static func validate(table: String, row: Dictionary, available_types := []) -> S
 				if not evo is Dictionary or not _integer(evo.get("level")) or not _has("species", evo.get("id")):
 					return "Check the evolution level and species ID."
 		"moves":
+			var skill = row.get("skill","normal")
+			if not FieldRules.SKILLS.has(skill):
+				return "Choose a supported move effect."
+			if skill in ["mercy","barrage","crit"] and (row.get("category")=="status" or row.get("power",0)==0):
+				return "This effect needs a damaging move."
+			if skill in ["guard","recover","toxic","rain","sun","sand","hail"] and row.get("category")!="status":
+				return "Choose the Status category for this effect."
 			if row.get("type") not in available_types or row.get("category") not in ["physical", "special", "status"]:
 				return "Check the element and move category."
 			if not _integer(row.get("power"), 0, 999) or not _integer(row.get("pp")) or not _integer(row.get("accuracy")):
 				return "Check move power, accuracy and PP."
-			if row.has("stage") and (row.stage not in ["atk", "def", "spa", "spd", "spe"] or not _integer(row.get("change"), -6, 6)):
+			if row.has("stage") and ((row.stage == "" or row.stage not in FieldRules.STAGES) or not _integer(row.get("change"), -6, 6)):
 				return "Check the stage and change fields."
 			if row.has("status") and row.status not in ["sleep", "paralysis", "freeze", "burn", "poison"]:
 				return "Unknown status effect."
@@ -156,7 +164,7 @@ static func validate(table: String, row: Dictionary, available_types := []) -> S
 			if not row.get("grass", []).is_empty() and row.get("encounters", []).is_empty():
 				return "Grass needs an encounter table."
 			for encounter in row.get("encounters", []):
-				if not encounter is Dictionary or not _has("species", encounter.get("id")) or not _integer(encounter.get("weight"), 1, 9999):
+				if not encounter is Dictionary or not FieldRules.HABITATS.has(encounter.get("method","grass")) or not _has("species", encounter.get("id")) or not _integer(encounter.get("weight"), 1, 9999):
 					return "Check encounter species and weights."
 				var levels = encounter.get("levels")
 				if not _point(levels) or not _integer(levels[0]) or not _integer(levels[1]) or levels[0] > levels[1]:
@@ -185,6 +193,11 @@ static func validate(table: String, row: Dictionary, available_types := []) -> S
 				if member.get("id") != "counter" and not _has("species", member.get("id")):
 					return "Unknown species ID."
 		"items":
-			if not _integer(row.get("price"), 0, 999999) or not _label(row.get("description")) or row.get("effect") not in ["heal", "catch", "hold"]:
-				return "Check the price, description and effect (heal, catch or hold)."
+			if not _integer(row.get("price"), 0, 999999) or not _label(row.get("description")) or not FieldRules.ITEMS.has(row.get("effect")):
+				return "Check the price, description and item effect."
+			if row.effect in ["heal","repel","revive"]:
+				if row.has("amount") and not _integer(row.amount,1,100 if row.effect=="revive" else 999):
+					return "Check the amount or duration."
+			elif FieldRules.parameter(row)<0:
+				return "Choose a valid capture, held item or status effect."
 	return ""

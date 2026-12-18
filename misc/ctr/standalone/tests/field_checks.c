@@ -1,0 +1,285 @@
+/**************************************************************************/
+/*  field_checks.c                                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#define play application_play
+#include "../game.c"
+#undef play
+
+// Run against the route built by field_battle_test.gd on the actual ARM runtime.
+static int tests_run, problem;
+#define REQUIRE(cond)            \
+	do {                         \
+		++tests_run;             \
+		if (!(cond) && !problem) \
+			problem = __LINE__;  \
+	} while (0)
+enum { TONIC,
+	PRISM,
+	CORD,
+	FLASH_ORB,
+	ACE_ORB,
+	FRUIT,
+	SPRAY,
+	REMEDY,
+	REVIVER };
+static FieldSave saved;
+
+static void check_field(void) {
+	const Map *m = maps + game.map;
+	REQUIRE(m->ne == 3 && m->chance == 100);
+	REQUIRE(encounter_weight(m, GRASS) == 5 && encounter_weight(m, SURF) == 3 && encounter_weight(m, FISH) == 2);
+	REQUIRE(choose_encounter(m, GRASS, 4) == 0 && choose_encounter(m, SURF, 0) == 1 && choose_encounter(m, FISH, 1) == 2);
+	REQUIRE(choose_encounter(m, CAVE, 0) == -1 && choose_encounter(m, GRASS, 5) == -1);
+	REQUIRE(ground_method(cell(m, game.x - 1, game.y)) == GRASS);
+	REQUIRE(ground_method(cell(m, game.x, game.y)) == CAVE);
+	REQUIRE(ground_method(cell(m, game.x, game.y + 1)) < 0);
+	travel = 4;
+	REQUIRE(ground_method(cell(m, game.x, game.y + 1)) == SURF);
+	travel = 0;
+	face = 0;
+	REQUIRE(cast_line() && mode == FISHING);
+	reel(KEY_A);
+	REQUIRE(mode == MESSAGE);
+	REQUIRE(cast_line());
+	clock_ms = cast_time + bite_delay + 1201;
+	reel(0);
+	REQUIRE(mode == MESSAGE);
+	REQUIRE(cast_line());
+	clock_ms = cast_time + bite_delay;
+	reel(KEY_TOUCH);
+	REQUIRE(mode == BATTLE && wild_kind == FISH && enemy.id == 0);
+	mode = BAG;
+	choice = SPRAY;
+	choose_item(KEY_A);
+	REQUIRE(field_log.repel == 100 && game.stock[SPRAY] == 2);
+	mode = FIELD;
+	REQUIRE(!meet_wild(GRASS, true) && mode == FIELD);
+	REQUIRE(meet_wild(SURF, true) && enemy.level >= lead.level);
+	REQUIRE(meet_wild(GRASS, false) && enemy.id == 1 && enemy.level == 4);
+	REQUIRE(registered(false) == 2 && registered(true) == 1 && species[1].number == 2);
+}
+static void check_catches(void) {
+	REQUIRE(phase == ARRIVE_FOE);
+	advance_turn();
+	REQUIRE(phase == ARRIVE_PLAYER);
+	advance_turn();
+	REQUIRE(!phase && menu == COMMAND && bag_count() == 6 && bag_item(2) == FLASH_ORB);
+	REQUIRE(ball_bonus(QUICK) == 5 && ball_bonus(TIMER) == 1);
+	turns_done = 10;
+	REQUIRE(ball_bonus(QUICK) == 1 && ball_bonus(TIMER) == 4);
+	turns_done = 0;
+	float full = capture_rate(STANDARD);
+	REQUIRE(full > 66 && full < 67 && capture_rate(QUICK) == 255);
+	enemy.condition = SLEEPING;
+	REQUIRE(capture_rate(STANDARD) > 2.4f * full);
+	enemy.condition = HEALTHY;
+	enemy.hp = 1;
+	REQUIRE(capture_rate(STANDARD) > full);
+	restore_partner(&enemy);
+	REQUIRE(!critical_threshold(240, 30) && critical_threshold(240, 31) == 20 && critical_threshold(240, 451) == 80);
+	trainer_id = 0;
+	catch_wild(ACE_ORB);
+	REQUIRE(!phase && game.stock[ACE_ORB] == 2);
+	trainer_id = -1;
+	roster.count = MAX_SPECIES;
+	catch_wild(ACE_ORB);
+	REQUIRE(!phase && game.stock[ACE_ORB] == 2);
+	roster.count = 1;
+	species[1].catch_rate = 1;
+	rng = 42;
+	catch_wild(PRISM);
+	REQUIRE(phase == THROW && !attempt.success && game.stock[PRISM] == 3);
+	advance_turn();
+	REQUIRE(phase == BREAK_OUT && roster.count == 1 && !game.seen[1]);
+	advance_turn();
+	advance_turn();
+	REQUIRE(phase == ACT && acted == 2 && activeSide == 1);
+	species[1].catch_rate = 200;
+	restore_partner(&lead);
+	challenge(1, 4);
+	prompt_command();
+	commands(KEY_TOUCH, 245, 65);
+	REQUIRE(menu == BATTLE_BAG);
+	commands(KEY_TOUCH, 40, 116);
+	REQUIRE(phase == THROW && attempt.success && attempt.shakes == 3 && game.stock[FLASH_ORB] == 3);
+	advance_turn();
+	REQUIRE(phase == REGISTER && roster.count == 2 && roster.team[1].level == 4 && registered(true) == 2);
+	REQUIRE(ball_bonus(REPEAT) == 3);
+	advance_turn();
+	REQUIRE(phase == REWARDS && lead.level == 6 && lead.xp == 5 && lead.training.ev[1] == 1);
+	REQUIRE(roster.team[1].xp == 0 && !roster.team[1].training.ev[1]);
+	advance_turn();
+	REQUIRE(!phase && menu == LEARN && caught_rewards() && learn_move == 4);
+	commands(KEY_TOUCH, 30, 65);
+	REQUIRE(knows(&lead, 4) && !knows(&lead, 0) && lead.pp[0] == 15);
+	advance_turn();
+	REQUIRE(mode == FIELD && grace_steps == 3);
+	REQUIRE(!meet_wild(GRASS, true));
+	REQUIRE(lead.training.met_level == 5 && lead.level == 6);
+}
+static void check_saves(void) {
+	REQUIRE(persist(1));
+	int old = lead.training.iv[3];
+	lead.training.iv[3] = 255;
+	game.stock[PRISM] = 0;
+	REQUIRE(persist(0) && lead.training.iv[3] == old && knows(&lead, 4) && game.stock[PRISM] == 3 && field_log.repel == 100);
+	REQUIRE(roster.team[1].training.ball == FLASH_ORB + 1 && roster.team[1].training.met_level == 4 && roster.team[1].training.location == game.map + 1);
+	make_save(&saved);
+	saved.sum ^= 1;
+	REQUIRE(!restore_save(&saved, sizeof saved));
+	saved.sum ^= 1;
+	REQUIRE(!restore_save(&saved, sizeof saved - 1));
+	REQUIRE(restore_save(&saved, sizeof(WorldSave)) && roster.count == 2 && lead.training.iv[0] == 15 && !field_log.repel);
+	REQUIRE(restore_save(&saved, sizeof(JourneySave)));
+	REQUIRE(restore_save(&saved, sizeof(Snapshot)));
+	REQUIRE(restore_save(&saved, sizeof(Progress)));
+	REQUIRE(restore_save(&saved, sizeof saved) && lead.training.ev[1] == 1 && knows(&lead, 4));
+	saved.training[0].known[0] = num_moves + 1;
+	saved.sum = checksum(&saved, offsetof(FieldSave, sum));
+	REQUIRE(!restore_save(&saved, sizeof saved) && knows(&lead, 4));
+}
+static void check_turns(void) {
+	challenge(1, 4);
+	prompt_command();
+	enemy_held = 0;
+	REQUIRE(!caught_rewards() && field_log.share && experience_gain(0) == 96 && experience_gain(1) == 48);
+	REQUIRE(!use_medicine(TONIC, 0) && game.stock[TONIC] == 3);
+	lead.hp = 1;
+	REQUIRE(use_medicine(TONIC, 0) && lead.hp == min2(ceiling_hp(&lead), 21));
+	lead.condition = BAD_POISON;
+	lead.turns = 3;
+	REQUIRE(use_medicine(REMEDY, 0) && !lead.condition && !lead.turns);
+	roster.team[1].hp = 0;
+	REQUIRE(!use_medicine(TONIC, 1) && use_medicine(REVIVER, 1) && roster.team[1].hp == ceiling_hp(&roster.team[1]) / 2);
+	journey.partners[0].held = FRUIT + 1;
+	lead.hp = 1;
+	held_response(0, false);
+	REQUIRE(lead.hp == 11 && !journey.partners[0].held);
+	rest_team();
+	stages[0][6] = -3;
+	REQUIRE(hit_chance(0, moves) == 50);
+	stages[0][6] = 0;
+	stages[1][7] = 6;
+	REQUIRE(hit_chance(0, moves) == 33);
+	stages[1][7] = 0;
+	int plain = damage(0, moves + 1, 4, false, 100);
+	battle_weather = 1;
+	REQUIRE(damage(0, moves + 1, 4, false, 100) > plain);
+	battle_weather = 2;
+	REQUIRE(damage(0, moves + 1, 4, false, 100) < plain && !set_status(&enemy, FROZEN));
+	battle_weather = 0;
+	begin_round(2, false);
+	advance_turn();
+	REQUIRE(guarding[0] && activeSide == 0 && lead.pp[2] == 9);
+	advance_turn();
+	REQUIRE(activeSide == 1 && lead.hp == ceiling_hp(&lead));
+	advance_turn();
+	advance_turn();
+	REQUIRE(!phase && turns_done == 1);
+	enemy.hp = 1;
+	action[0] = 3;
+	execute_move(0);
+	REQUIRE(enemy.hp == 1);
+	restore_partner(&enemy);
+	action[0] = 0;
+	execute_move(0);
+	REQUIRE(move_hits >= 2 && move_hits <= 5 && lead.pp[0] == 14);
+	restore_partner(&enemy);
+	change_battler(1);
+	REQUIRE(participants == 3 && experience_gain(1) == 96);
+	change_battler(1);
+	lead.hp = 0;
+	phase = FAINT;
+	advance_turn();
+	REQUIRE(!phase && menu == REPLACE);
+	commands(KEY_B, -1, -1);
+	REQUIRE(menu == REPLACE);
+	commands(KEY_A, -1, -1);
+	REQUIRE(phase == SWITCH_IN && lead.hp > 0);
+	rest_team();
+	trainer_id = 0;
+	party_index = 0;
+	next_trainer();
+	enemy.hp = 0;
+	phase = FAINT;
+	for (int n = 0; n < 12 && phase; n++) {
+		advance_turn();
+	}
+	REQUIRE(menu == OFFER && !game.won[0]);
+	commands(KEY_B, -1, -1);
+	REQUIRE(phase == ARRIVE_NEXT && party_index == 1 && enemy.id == 0);
+	int money = game.coins;
+	enemy.hp = 0;
+	phase = FAINT;
+	for (int n = 0; n < 12 && phase; n++) {
+		advance_turn();
+	}
+	REQUIRE(game.won[0] && game.coins == money + 100 && mode == MESSAGE);
+	trainer_id = -1;
+	challenge(1, 4);
+	for (int i = 2; i < 6; i++) {
+		roster.team[i] = new_member(0, 5);
+	}
+	roster.count = 6;
+	catch_wild(ACE_ORB);
+	advance_turn();
+	REQUIRE(phase == REGISTER && team_size() == 6 && roster.count == 7 && roster.team[6].id == 1 && reward_count == 6);
+}
+static void verify_field(void) {
+	const int totals[] = { 1000000, 600000, 1640000, 1059860, 800000, 1250000 };
+	for (int i = 0; i < 6; i++) {
+		REQUIRE(total_xp(i, 100) == totals[i] && total_xp(i, 1) == 0);
+	}
+	Partner p = lead;
+	p.training.ev[1] = 251;
+	p.training.ev[2] = 252;
+	p.training.ev[3] = 6;
+	train(&p, species + 1);
+	train(&p, species + 1);
+	REQUIRE(p.training.ev[1] == 252);
+	check_field();
+	check_catches();
+	check_saves();
+	check_turns();
+	char line[90];
+	if (problem) {
+		snprintf(line, sizeof line, "Failed on line %d of field_checks.c.", problem);
+	} else {
+		snprintf(line, sizeof line, "All %d ARM checks passed.", tests_run);
+	}
+	say(problem ? "Field check failed" : "Field checks passed", line, FIELD);
+}
+int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
+	int r = application_play(upper, lower, 0, -1, -1);
+	if (frame == 6) {
+		verify_field();
+	}
+	return r;
+}

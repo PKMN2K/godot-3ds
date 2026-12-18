@@ -907,15 +907,137 @@ static void companion(int index, float x, float y, float z, float angle, float s
 	transform(x, y, z, angle, size);
 	sendBatch(start, &paper);
 }
-static float leap(int tick) {
-	return tick > 0 && tick < 9 ? sinf(tick * TAU / 18) : 0;
+// Ballistic throw, a short bounce and one rock per visible shake. Effects
+// live in world space so a moving camera uses the same depth as the actors.
+static float unit(float t) {
+	return fmaxf(0.f, fminf(1.f, t));
+}
+static void sparks(float x, float y, float z, float t, uint32_t color) {
+	if (t <= 0 || t >= 1) {
+		return;
+	}
+	for (int k = 0; k < 10; k++) {
+		float a = TAU * k / 10, r = .16f + t * .78f, w = .092f * (1 - t);
+		puff(x + cosf(a) * r, y + sinf(a) * r + t * (1 - t), z + .16f * sinf(2 * a), w, 1.5f * w, w, k & 1 ? color : 0xfffbd2, 2);
+	}
+}
+static void capsule(float x, float z) {
+	static const uint32_t shells[] = { 0x0cafae, 0x3197f2, 0x37466b, 0x2ce6bd, 0x70cdff, 0x9bca47, 0xff8454, 0xf6f4e7, 0x3f81cf, 0x7451b9, 0xb04398, 0xf997ad };
+	float t = phase == REGISTER ? 2700.f : (float)(clock_ms - beat_start);
+	float u = unit(t / 490);
+	float cx = -1.62f + u * (x + 1.62f), cz = 1.74f + u * (z - 1.74f);
+	float y = 1.47f - .36f * u + 4.f * 1.36f * u * (1.f - u);
+	if (t >= 490) {
+		float fall = unit((t - 620) / 280), bounce = unit((t - 900) / 200);
+		y = 1.11f - .8f * fall * fall + .18f * 4.f * bounce * (1.f - bounce);
+	}
+	float rock = (t - 1040) / 440;
+	if (rock > 0 && rock < attempt.shakes) {
+		float arc = rock - floorf(rock);
+		cx += .18f * sinf(arc * TAU);
+		y += .045f * fabsf(sinf(arc * TAU));
+	}
+	if (attempt.critical && t < 490) {
+		cx += .085f * sinf(3 * TAU * u);
+	}
+	uint32_t light_color = phase == REGISTER ? 0x67fdb5 : 0xffcd59;
+	shadow(cx, .019f, cz, .32f);
+	puff(cx, y, cz, .309f, .307f, .309f, 0xeaf4f3, 1);
+	puff(cx, y + .085f, cz, .296f, .233f, .296f, shells[items[attempt.item].param], 1);
+	taper(cx, y - .045f, cz, .316f, .316f, .085f, .316f, 0x18243f);
+	puff(cx - .085f, y, cz + .29f, .108f, .108f, .064f, 0x152447, 1);
+	puff(cx - .092f, y, cz + .335f, .071f, .071f, .047f, light_color, 1);
+	sparks(x, 1.1f, z, unit((t - 467) / 315), 0x8cfff0);
+	if (phase == REGISTER) {
+		sparks(x, .54f, z, unit(progress() * 2.6f), 0xffc650);
+	}
+}
+static void impact(float a, float px, float pz, float fx, float fz) {
+	if (a <= 0 || a >= 1) {
+		return;
+	}
+	static const uint32_t palette[] = { 0xfff3bb, 0xff7d49, 0x55bdff, 0xffda36, 0x95ee59, 0xbfedff, 0xff804c, 0xd790ff, 0xf6be76, 0xb9cbff, 0xf68bbb, 0xd3f65a, 0xc5b98a, 0xb38efa, 0x8886ff, 0xa48095, 0xd2e1eb, 0xffaddc };
+	uint32_t c = (unsigned)last_type < 18 ? palette[last_type] : 0xffe0a0;
+	float tx = flash_side ? fx : px, tz = flash_side ? fz : pz;
+	if (last_category == 1 && a < .52f) {
+		for (int i = 0; i < 6; i++) {
+			float u = unit(a / .52f - i * .052f), w = .195f - i * .024f;
+			float x = (flash_side ? px : fx) * (1 - u) + tx * u, z = (flash_side ? pz : fz) * (1 - u) + tz * u;
+			puff(x, .87f + .26f * sinf(u * TAU * .5f), z, w, w, w, i == 0 ? 0xfffbd4 : c, 2);
+		}
+	}
+	sparks(tx, .88f, tz + .32f, unit((a - .44f) / .55f), c);
 }
 static void duel_scene(void) {
 	float t = frame * .095f;
-	float a = activeSide ? 0 : leap(frame - strikeFrame), b = activeSide ? leap(frame - strikeFrame) : 0;
+	float u = progress(), strike = 0;
+	if (phase == ACT && move_hits) {
+		float fraction = unit(u * 1.32f) * move_hits;
+		strike = fraction - floorf(fraction);
+	}
+	float lunge = (last_category == 1 ? .30f : 1.f) * sinf(TAU * .5f * unit(strike * 1.5f));
+	float a = activeSide ? 0 : lunge, b = activeSide ? lunge : 0;
 	float px = -1.23f + .55f * a, pz = 1.34f - .53f * a, fx = 2.05f - .69f * b, fz = -1.78f + .67f * b;
-	pose(0, .61f, 0, .045f * sinf(t * .166f), .195f, 4.95f, 2.28f);
+	float ally = 1.f, foe = 1.f, zoom = 0;
+	if (phase == ARRIVE_FOE && !arrival_samples) {
+		ally = 0;
+		foe = unit(u * 3);
+		zoom = .72f * (1 - u);
+	}
+	if (phase == ARRIVE_NEXT || phase == BREAK_OUT) {
+		foe = unit(u * 3);
+	}
+	if (phase == ARRIVE_PLAYER || phase == SWITCH_IN) {
+		ally = unit(u * 3);
+	}
+	if (phase == FAINT) {
+		if (!lead.hp) {
+			ally = 1 - unit(u * 1.65f);
+		}
+		if (!enemy.hp) {
+			foe = 1 - unit(u * 1.65f);
+		}
+	} else if (phase != ACT && phase != RESIDUAL) {
+		if (!lead.hp) {
+			ally = 0;
+		}
+		if (!enemy.hp) {
+			foe = 0;
+		}
+	}
+	if (phase == THROW) {
+		float ms = clock_ms - beat_start;
+		foe = 1 - unit((ms - 475) / 200);
+		zoom = unit((ms - 530) / 510);
+	}
+	if (phase == REGISTER) {
+		foe = 0;
+		zoom = 1;
+	}
+	if (phase == BREAK_OUT) {
+		foe = unit(u * 4);
+		zoom = 1 - unit(u * 2);
+	}
+	if (caught_rewards()) {
+		foe = 0;
+	}
+	if (phase == ACT && strike > .48f) {
+		float bump = .16f * sinf((strike - .48f) * TAU * 3);
+		if (flash_side) {
+			fx += bump;
+		} else {
+			px -= bump;
+		}
+	}
+	pose(1.93f * zoom, .61f - .13f * zoom, -1.64f * zoom, .045f * sinf(t * .166f), .195f, 4.95f - 2.43f * zoom, 2.28f);
 	int scene = maps[game.map].backdrop;
+	bool water = trainer_id < 0 && (wild_kind == SURF || wild_kind == FISH);
+	if (trainer_id < 0 && wild_kind == CAVE) {
+		scene = 2;
+	}
+	if (water) {
+		scene = 1;
+	}
 	static const uint32_t floors[] = { 0x8cca66, 0xeac47d, 0x727688, 0x9b714b, 0xc9edfc };
 	static const uint32_t pads[] = { 0x78c762, 0xf4da90, 0x8990a1, 0xd7b674, 0xf1fbff };
 	if (scene != 2 && scene != 3) {
@@ -924,7 +1046,7 @@ static void duel_scene(void) {
 	}
 	int start = cursor3d;
 	taper(0, -.50f, 0, 6.1f, 6.1f, .42f, 5.93f, 0x967758);
-	taper(0, -.08f, 0, 5.93f, 5.93f, .08f, 5.82f, floors[scene]);
+	taper(0, -.08f, 0, 5.93f, 5.93f, .08f, 5.82f, water ? 0x439ec5 : floors[scene]);
 	for (int k = 0; k < 13; k++) {
 		float ang = k * TAU / 26;
 		float x = cosf(ang) * 5.18f, z = -sinf(ang) * 5.18f;
@@ -949,7 +1071,7 @@ static void duel_scene(void) {
 		float x = k ? 2.05f : -1.23f, z = k ? -1.78f : 1.34f;
 		disc(x, .003f, z, 1.41f, 1.17f, ink(0xc5e580));
 		disc(x, .006f, z, 1.33f, 1.11f, ink(0x68b65e));
-		disc(x, .009f, z, 1.10f, .91f, ink(pads[scene]));
+		disc(x, .009f, z, 1.10f, .91f, ink(water ? 0x74cbe2 : pads[scene]));
 	}
 	if (arrival_samples) {
 		if (trainer_id >= 0 && motions[opponent_actor].slot[3].samples) {
@@ -959,8 +1081,24 @@ static void duel_scene(void) {
 			shadow(-.98f, .016f, 1.03f, .55f);
 		}
 	} else {
-		shadow(px, .016f, pz, .79f - .08f * a);
-		shadow(fx, .016f, fz, .83f - .08f * b);
+		if (ally > 0) {
+			shadow(px, .016f, pz, (.79f - .08f * a) * ally);
+		}
+		if (foe > 0) {
+			shadow(fx, .016f, fz, (.83f - .08f * b) * foe);
+		}
+	}
+	if (!arrival_samples) {
+		if (phase == THROW || phase == REGISTER) {
+			capsule(fx, fz);
+		}
+		if (phase == ARRIVE_PLAYER || phase == SWITCH_IN) {
+			sparks(px, .74f, pz, unit(u * 1.8f), 0x64eff5);
+		}
+		if (phase == BREAK_OUT || phase == ARRIVE_NEXT) {
+			sparks(fx, .77f, fz, unit(u * 1.8f), 0xffcf6a);
+		}
+		impact(strike, px, pz, fx, fz);
 	}
 	sendBatch(start, &paper);
 	if (arrival_samples) {
@@ -971,8 +1109,12 @@ static void duel_scene(void) {
 		draw_trainer(player, 4, sample, -.98f, .02f, 1.03f, 2.25f, 1.75f);
 		return;
 	}
-	companion(lead.id, px, .042f + .052f * fabsf(sinf(t)) + .18f * a, pz, 1.92f + .09f * sinf(t * .7f), 1.31f);
-	companion(enemy.id, fx, .043f + .063f * fabsf(cosf(t)) + .2f * b, fz, -.79f + .12f * cosf(t * .8f), 1.72f);
+	if (ally > .01f) {
+		companion(lead.id, px, .042f + .052f * fabsf(sinf(t)) + .18f * a, pz, 1.92f + .09f * sinf(t * .7f), 1.31f * ally);
+	}
+	if (foe > .01f) {
+		companion(enemy.id, fx, .043f + .063f * fabsf(cosf(t)) + .2f * b, fz, -.79f + .12f * cosf(t * .8f), 1.72f * foe);
+	}
 }
 
 #endif // SCENE_H

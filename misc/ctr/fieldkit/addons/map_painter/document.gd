@@ -226,7 +226,7 @@ func validate() -> String:
 		problem = Records.validate("maps", copy)
 		if not problem.is_empty():
 			return "%s • %s" % [id, problem]
-		if row.get("encounters", []).is_empty():
+		if not row.get("encounters", []).any(func(e): return e.get("method","grass")=="grass"):
 			for line in row.get("paint", {}).get("detail", []):
 				if "h" in line:
 					return "%s needs wild encounters for tall grass." % id

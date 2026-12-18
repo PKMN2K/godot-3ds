@@ -21,13 +21,31 @@ The upper display uses citro3d and a PICA200 vertex program for perspective, tex
 
 MTE6 stores a type count followed by each display name and a row of half-unit multipliers padded to four bytes. The first 18 type IDs keep their original roles. Moves, natures and abilities follow. Species refer to the three ability slots and specify the initial slot and nature. In the save, the two bytes that used to be padding now hold the individual nature and ability slot. Old zero-filled records select the first nature and primary slot. Keep the compiler, MapWorkshop and ARM runtime from the same release.
 
-To build the battle test, run `godot --headless --path misc/ctr/fieldkit --script res://tests/battle_database_test.gd -- /tmp/battle.cia` from the repository root. In Azahar, press L to check the starter's Sound type, Driven nature, Resonance ability, 54 Attack and 18 Defense. Talk to the Scout and use Nudge. The opposing ability blocks the attack despite a 2× chart entry.
+To build the battle test, run `godot --headless --path misc/ctr/fieldkit --script res://tests/battle_database_test.gd -- /tmp/battle.cia` from the repository root. In Azahar, press L to check the starter's Sound type, Driven nature, Resonance ability, the Attack boost and Defense penalty. Talk to the Scout and use Nudge. The opposing ability blocks the attack despite a 2× chart entry.
 
-The game reads the element chart and move attributes from the compiled database. Combatant state includes each individual's HP, PP, experience and condition. The active six are the first six entries. The new save format accepts the older single-partner format, brings over species and levels, refills PP and starts partial XP at zero. Older builds cannot read a full party. Keep a copy of your original save before updating.
+### Standalone field and battle checks
+
+MTE9 adds move effects, item parameters, per-species training, wild items, regional numbers, Pokédex text and one habitat ID per encounter row. A presence word after evolution data indicates whether a motion block follows. The compiler still emits MTE6, MTE7 or MTE8 for projects that only need those features. Keep the wire indices in `field_rules.gd` and `field_data.h` synchronized.
+
+The first six partners travel together. A checksummed save extension stores each partner’s IVs, EVs and four learned moves, where and how it was caught, the seen species, Repel steps and Exp. Share. Older party saves recover the level-based moves and use 15 IVs and zero EVs. The original single-partner format reconstructs the collection and starts with full PP. Keep a copy before updating. Older runtimes cannot load a newly written save. Keep move, item, species, event and map indices stable.
+
+From the repository root, build the normal runtime first and place makerom alongside it. Then run the following commands. The optional final argument to the editor test is your own Rev 2 image for a read-only profile check.
+
+```sh
+export MTE_CTR_HOME="$PWD/misc/ctr/standalone/build"
+godot --headless --path misc/ctr/fieldkit --script res://tests/field_battle_test.gd -- /tmp/trail.mtepack /tmp/trail.cia
+make -C misc/ctr/standalone field-checks
+cp "$MTE_CTR_HOME/makerom" "$MTE_CTR_HOME/field-checks/"
+MTE_CTR_HOME="$MTE_CTR_HOME/field-checks" godot --headless --path misc/ctr/fieldkit --script res://tests/field_battle_test.gd -- /tmp/checks.mtepack /tmp/checks.cia
+```
+
+Use a fresh Azahar profile with both displays visible. The diagnostic image runs the ARM checks at boot and writes a test save to its emulated SD card. The production target excludes the checks. In the playable image step left, choose Bag and throw a Flash orb on turn one. Check the registration, level gain and move choice. Save and load. Face the water below the start to fish, or face right to challenge the Scout. The four habitats and item controls are covered in the [Studio guide](../fieldkit/mte/README.md#standalone-encounters-and-battles).
+
+The formulas are independent implementations. See the [Generation VI and VII capture reference](https://www.dragonflycave.com/mechanics/gen-vi-vii-capturing/) for shake and critical rolls. This runtime uses floating-point capture modifiers and a subset of the original game’s bonuses. It does not reproduce every rounding boundary or the original RNG.
 
 ### Standalone ability checks
 
-A project with trainer animations uses MTE8. Without them, advanced rules and contact moves use MTE7. Older projects keep the MTE6 layout. All three formats use the same save layout. MTE7 adds one contact word to each move and a rule count to each ability. Each rule uses an eight-byte header followed by four bytes per test and effect. The compiler and loader validate counts, enum values, event restrictions and arguments. The save layout stays unchanged. See the [visual editor and rule language](../fieldkit/mte/README.md#advanced-abilities-in-standalone-projects).
+Without MTE9 features, a project with trainer animations uses MTE8. Without them, advanced rules and contact moves use MTE7. Older projects keep the MTE6 layout. All three formats use the same save layout. MTE7 adds one contact word to each move and a rule count to each ability. Each rule uses an eight-byte header followed by four bytes per test and effect. The compiler and loader validate counts, enum values, event restrictions and arguments. See the [visual editor and rule language](../fieldkit/mte/README.md#advanced-abilities-in-standalone-projects).
 
 From the repository root, build the normal ARM application and place makerom beside it as described above. Use fresh output paths for both tests. The diagnostic target writes a separate runtime under `build/checks`.
 

@@ -2,6 +2,7 @@ extends ScrollContainer
 ## Form changes update the database editor's pending record. Its existing
 ## validator and conflict checks still handle saves.
 const Context = preload("context.gd")
+const FieldRules = preload("res://mte/field_rules.gd")
 const Records = preload("res://addons/field_guide/records.gd")
 signal changed(content: String)
 var row := {}
@@ -131,6 +132,22 @@ func edit(id: String, record: Dictionary) -> void:
 	scroll_vertical = 0
 	_draw_fields()
 
+func _effect(value: String) -> void:
+	row.effect=value
+	for key in ["amount","ball","held","cure"]: row.erase(key)
+	_draw_fields.call_deferred()
+
+func _move_effect(value: String) -> void:
+	row.skill=value
+	if value in ["guard","recover","rain","sun","sand","hail","toxic"]:
+		row.category="status"
+		row.power=0
+		row.priority=4 if value=="guard" else 0
+	elif value in ["crit","mercy","barrage"] and row.category=="status":
+		row.category="physical"
+		row.power=40
+	_draw_fields.call_deferred()
+
 func _draw_fields() -> void:
 	for child in grid.get_children():
 		child.free()
@@ -161,6 +178,28 @@ func _draw_fields() -> void:
 					_changed()
 				)
 				_add("Contact",contact)
+				_add("Move effect",_pick(FieldRules.SKILLS,row.get("skill","normal"),_move_effect))
+				var stats := {"":"None","atk":"Attack","def":"Defense","spa":"Sp. Attack","spd":"Sp. Defense","spe":"Speed","accuracy":"Accuracy","evasion":"Evasion"}
+				_add("Stat change",_pick(stats,row.get("stage",""),func(v):
+					if v=="":
+						row.erase("stage")
+						row.erase("change")
+					else:
+						row.stage=v
+						if not row.has("change"): row.change=-1
+					_draw_fields.call_deferred()
+				))
+				if row.has("stage"): _add("Stages",_number(row,"change",-6,6,-1))
+				_add("Stat / status target",_pick({"foe":"Opponent","user":"User"},"user" if row.get("self",false) else "foe",func(v): row.self=v=="user"))
+				for key in ["drain","recoil"]:
+					var amount := SpinBox.new()
+					amount.max_value=100
+					amount.value=roundf(100.0*row.get(key,0.0))
+					amount.value_changed.connect(func(v):
+						row[key]=v/100.0
+						_changed()
+					)
+					_add(key.capitalize()+" (%)",amount)
 			_add("Power",_number(row,"power",0,999))
 			_add("Accuracy",_number(row,"accuracy",1,100))
 			_add("PP",_number(row,"pp",1,100))
@@ -180,5 +219,15 @@ func _draw_fields() -> void:
 			_list(true)
 		"items":
 			_text("Description","description")
-			_enum("Effect","effect",["heal","catch","hold"])
+			if Context.read_table("adventure").has("standalone"):
+				_add("Effect",_pick(FieldRules.ITEMS,row.effect,_effect))
+				match row.effect:
+					"catch": _add("Capture rule",_pick(FieldRules.BALLS,row.get("ball","normal"),func(v): row.ball=v))
+					"heal": _add("HP restored",_number(row,"amount",1,999,20))
+					"revive": _add("HP restored (%)",_number(row,"amount",1,100,50))
+					"repel": _add("Steps",_number(row,"amount",1,999,100))
+					"cure": _add("Condition cured",_pick(FieldRules.CURES,row.get("cure","any"),func(v): row.cure=v))
+					"hold": _add("Held effect",_pick(FieldRules.HELD,row.get("held","none"),func(v): row.held=v))
+			else:
+				_enum("Effect","effect",["heal","catch","hold"])
 			_add("Price",_number(row,"price",0,999999))

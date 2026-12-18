@@ -30,93 +30,277 @@
 
 #ifndef BATTLE_UI_H
 #define BATTLE_UI_H
+static Pixel type_color(int id) {
+	static const Pixel colors[] = { RGB(0xc1c3b8), RGB(0xff8953), RGB(0x73bcff), RGB(0xffdc63), RGB(0x94da6d), RGB(0x88f2ef), RGB(0xf28271), RGB(0xd292ee), RGB(0xe9bf79), RGB(0xb4b4ff), RGB(0xff85ab), RGB(0xc9da46), RGB(0xdbbf89), RGB(0xbc9dfa), RGB(0xaf98ff), RGB(0xaf9591), RGB(0xaacee2), RGB(0xffb0e4) };
+	return (unsigned)id < 18 ? colors[id] : MINT;
+}
+static int shown_hp(const Partner *p, int side) {
+	if (phase != ACT && phase != RESIDUAL) {
+		return p->hp;
+	}
+	int a = hp_start[side];
+	float u = progress();
+	if (move_hits) {
+		u = fmaxf(0, (u - .26f) * 1.7f);
+	}
+	return bound(a + (int)roundf((p->hp - a) * fminf(1, u)), 0, ceiling_hp(p));
+}
 static void battle_stats(const Partner *p, int x, int y, bool ally) {
-	char s[64];
-	panel(top, x, y, 174, 49, NIGHT);
-	label(top, x + 9, y + 7, species[p->id].name, 2, WHITE, 12);
-	snprintf(s, sizeof s, "Lv%d %s", p->level, conditions[p->condition]);
-	label(top, x + 9, y + 26, s, 1, GOLD, 12);
+	int hp = shown_hp(p, !ally), maximum = ceiling_hp(p);
+	char text_line[52];
+	panel(top, x, y, 174, ally ? 51 : 42, NIGHT);
+	rect(top, x, y, 3, ally ? 51 : 42, type_color(species[p->id].types_id[0]));
+	label(top, x + 9, y + 7, species[p->id].name, 1, WHITE, 17);
+	snprintf(text_line, sizeof text_line, "Lv %d", p->level);
+	label(top, x + 125, y + 7, text_line, 1, CYAN, 7);
+	label(top, x + 9, y + 21, "HP", 1, GOLD, 2);
+	rect(top, x + 26, y + 21, 137, 6, RGB(0x324e65));
+	rect(top, x + 26, y + 21, 137 * hp / maximum, 6, hp * 5 <= maximum ? PEACH : hp * 2 <= maximum ? GOLD
+																								   : MINT);
+	if (p->condition) {
+		label(top, x + 9, y + 33, conditions[p->condition], 1, PEACH, 4);
+	}
 	if (ally) {
-		snprintf(s, sizeof s, "%d / %d HP", p->hp, ceiling_hp(p));
-		label(top, x + 91, y + 26, s, 1, WHITE, 13);
+		snprintf(text_line, sizeof text_line, "%d / %d", hp, maximum);
+		label(top, x + 97, y + 33, text_line, 1, WHITE, 12);
+		if (p->level < 100) {
+			rect(top, x + 9, y + 45, 154, 2, INK);
+			rect(top, x + 9, y + 45, 154 * p->xp / growth(p), 2, RGB(0x68b7ff));
+		}
+	} else if (game.seen[p->id]) {
+		label(top, x + 121, y + 32, "OWNED", 1, MINT, 5);
 	}
-	meter(top, x + 9, y + 37, 156, p->hp, ceiling_hp(p));
-	if (ally && p->level < 100) {
-		rect(top, x + 9, y + 45, 156 * p->xp / growth(p->level), 2, CYAN);
+}
+static void dex_page(int id, bool caught) {
+	const Species *s = species + id;
+	bool owned = game.seen[id] > 0;
+	char line[96];
+	panel(bottom, 7, 6, 306, 228, INK);
+	snprintf(line, sizeof line, caught ? "REGISTERED     %03d" : "FIELD GUIDE     %03d", s->number ? s->number : id + 1);
+	label(bottom, 18, 17, line, 1, MINT, 32);
+	if (!caught) {
+		snprintf(line, sizeof line, "%d seen  %d owned", registered(false), registered(true));
+		label(bottom, 182, 17, line, 1, CYAN, 21);
 	}
+	panel(bottom, 17, 36, 80, 79, NIGHT);
+	creature(bottom, id, 57, 99, 51);
+	label(bottom, 108, 45, s->name, 2, WHITE, 16);
+	label(bottom, 108, 69, owned ? s->types : "Seen", 1, CYAN, 32);
+	label(bottom, 108, 88, owned ? s->category : "Catch to reveal its entry.", 1, GOLD, 32);
+	Text entry = owned ? s->entry : "";
+	if (caught) {
+		label(bottom, 18, 126, detail_line, 1, MINT, 47);
+	}
+	guide_pages = 1;
+	if (*entry) {
+		for (int row = 0; *entry; row++) {
+			int n = min2(46, strlen(entry));
+			if (entry[n]) {
+				int split = n;
+				while (split && entry[split] != ' ') {
+					split--;
+				}
+				if (split) {
+					n = split;
+				}
+			}
+			if (caught && row == 3) {
+				break;
+			}
+			if (!caught) {
+				guide_pages = row / 5 + 1;
+			}
+			if (caught || row / 5 == guide_page) {
+				label(bottom, 18, (caught ? 145 : 126) + (row % 5) * 14, entry, 1, WHITE, n);
+			}
+			entry += n;
+			while (*entry == ' ') {
+				entry++;
+			}
+		}
+	} else if (owned) {
+		snprintf(line, sizeof line, "HP %d   ATK %d   DEF %d   SPEED %d", s->hp, s->atk, s->def, s->speed);
+		label(bottom, 18, 151, line, 1, WHITE, 45);
+		snprintf(line, sizeof line, "SP. ATK %d   SP. DEF %d", s->spa, s->spd);
+		label(bottom, 18, 170, line, 1, WHITE, 45);
+	}
+	snprintf(line, sizeof line, "Left/Right Browse   A Page %d/%d   B Back", guide_page + 1, guide_pages);
+	center(bottom, 160, 212, caught ? "A or tap   Continue" : guide_pages > 1 ? line
+																			  : "Left / Right   Browse       B   Back",
+			1, CYAN, 47);
+}
+static void move_summary(const Partner *p) {
+	const Training *t = &p->training;
+	char line[80];
+	for (int i = 0; i < slots(p); i++) {
+		const Move *m = technique(p, i);
+		int y = 57 + i * 22;
+		panel(bottom, 16, y, 288, 20, INK);
+		rect(bottom, 16, y, 3, 20, type_color(m->type));
+		label(bottom, 25, y + 6, m->name, 1, WHITE, 22);
+		label(bottom, 164, y + 6, elements[m->type], 1, type_color(m->type), 10);
+		snprintf(line, sizeof line, "%d/%d PP", p->pp[i], m->pp);
+		label(bottom, 234, y + 6, line, 1, p->pp[i] ? MINT : PEACH, 11);
+	}
+	if (t->location) {
+		snprintf(line, sizeof line, "Met at Lv %d   %.27s", t->met_level, maps[t->location - 1].name);
+		center(bottom, 160, 151, line, 1, CYAN, 45);
+		if (t->ball) {
+			snprintf(line, sizeof line, "Caught with %.28s", items[t->ball - 1].name);
+			center(bottom, 160, 165, line, 1, GOLD, 45);
+		}
+	}
+	snprintf(line, sizeof line, "EVs  HP%d ATK%d DEF%d SPA%d SPD%d SPE%d", t->ev[0], t->ev[1], t->ev[2], t->ev[3], t->ev[4], t->ev[5]);
+	center(bottom, 160, 185, line, 1, WHITE, 50);
+}
+static void field_pages(void) {
+	rect(bottom, 0, 0, 320, 240, NIGHT);
+	if (mode == JOURNAL) {
+		dex_page(choice, false);
+		return;
+	}
+	center(bottom, 160, 15, items[medicine].name, 2, GOLD, 23);
+	for (int i = 0; i < team_size(); i++) {
+		Partner *p = roster.team + i;
+		char line[56];
+		snprintf(line, sizeof line, "%.17s   %d / %d HP  %s", species[p->id].name, p->hp, ceiling_hp(p), conditions[p->condition]);
+		panel(bottom, 12, 42 + i * 27, 296, 24, choice == i ? MINT : INK);
+		label(bottom, 20, 50 + i * 27, line, 1, choice == i ? NIGHT : WHITE, 45);
+	}
+	center(bottom, 160, 219, "Up / Down   A Use   B Back", 1, CYAN, 46);
+}
+static void combat_hud(void) {
+	if (phase == REGISTER && attempt.first) {
+		dex_page(enemy.id, true);
+		return;
+	}
+	int id = phase == REWARDS && reward_index >= 0 && reward_index < team_size() ? roster.team[reward_index].id : phase == THROW || phase == REGISTER || phase == BREAK_OUT || phase == ARRIVE_FOE || phase == ARRIVE_NEXT ? enemy.id
+																																																						   : lead.id;
+	if (phase == ACT && activeSide >= 0) {
+		id = battler(activeSide)->id;
+	}
+	creature(bottom, id, 160, 119, 69);
+	center(bottom, 160, 133, feedback, strlen(feedback) <= 24 ? 2 : 1, WHITE, 49);
+	center(bottom, 160, 160, detail_line, 1, GOLD, 49);
+	if (phase == THROW) {
+		int n = bound(((int)(clock_ms - beat_start) - 760) / 440, 0, attempt.shakes);
+		int count = attempt.critical ? 1 : 3;
+		for (int i = 0; i < count; i++) {
+			oval(bottom, 160 + (2 * i - count + 1) * 16, 184, 6, 6, i < n ? MINT : INK);
+		}
+	} else if (phase == REWARDS && reward_index >= 0 && reward_index < team_size()) {
+		Partner *p = roster.team + reward_index;
+		if (p->level < 100) {
+			meter(bottom, 62, 185, 196, p->xp, growth(p));
+		}
+	}
+	rect(bottom, 18, 207, 284, 2, INK);
+	rect(bottom, 18, 207, (int)(284 * progress()), 2, MINT);
+	center(bottom, 160, 221, "A or tap to advance", 1, CYAN, 44);
 }
 static void battle(void) {
 	duel_scene();
+	rect(bottom, 0, 0, 320, 240, NIGHT);
 	if (arrival_samples) {
-		rect(bottom, 0, 0, 320, 240, NIGHT);
 		center(bottom, 160, 80, trainer_id < 0 ? "Wild encounter" : trainers[trainer_id].name, 2, GOLD, 24);
 		center(bottom, 160, 114, "Get ready!", 2, WHITE, 24);
-		center(bottom, 160, 208, "A or tap to skip", 1, CYAN, 32);
+		center(bottom, 160, 208, "A, B or tap to skip", 1, CYAN, 32);
 		return;
 	}
-	battle_stats(&enemy, 10, 10, false);
-	battle_stats(&lead, 216, 181, true);
-	rect(bottom, 0, 0, 320, 240, NIGHT);
-	center(bottom, 160, 11, trainer_id < 0 ? "Wild encounter" : trainers[trainer_id].name, 2, GOLD, 24);
-	center(bottom, 160, 37, feedback, 1, WHITE, 50);
-	static const Text actions[] = { "Fight", "Bag", "Party", "Run" };
-	if (phase || menu == COMMAND || menu == BATTLE_BAG) {
-		for (int side = 0; side < 2; side++) {
-			if (frame < ability_until[side]) {
-				center(bottom, 160, 177 + side * 12, ability_line[side], 1, side ? PEACH : MINT, 49);
-			}
-		}
-		if (battle_weather || battle_terrain != tile_terrain()) {
-			char climate[48];
-			snprintf(climate, sizeof climate, "%s  /  %s", weather_names[battle_weather], terrain_names[battle_terrain]);
-			center(bottom, 160, 202, climate, 1, GOLD, 46);
-		}
+	if (phase != THROW && phase != REGISTER && !caught_rewards() && enemy.hp + hp_start[1] > 0 && (enemy.hp || phase == ACT || phase == RESIDUAL)) {
+		battle_stats(&enemy, 10, 10, false);
+	}
+	if (phase != ARRIVE_FOE && (lead.hp || phase == ACT || phase == RESIDUAL)) {
+		battle_stats(&lead, 216, 179, true);
+	}
+	char s[100];
+	snprintf(s, sizeof s, "TURN %02d", turns_done + 1);
+	label(bottom, 10, 10, s, 1, CYAN, 11);
+	center(bottom, 160, 10, trainer_id < 0 ? "WILD ENCOUNTER" : trainers[trainer_id].name, 1, GOLD, 25);
+	int team = trainer_id < 0 ? 1 : trainers[trainer_id].n;
+	for (int i = 0; i < team; i++) {
+		oval(bottom, 305 - 10 * i, 13, 3, 3, i < party_index ? INK : i == party_index ? GOLD
+																					  : WHITE);
 	}
 	if (phase) {
-		if (frame - strikeFrame < 14) {
-			Partner *p = battler(activeSide);
-			creature(bottom, p->id, 160, 141, 63);
-			center(bottom, 160, 157, species[p->id].name, 2, MINT, 23);
-		}
+		combat_hud();
 		return;
 	}
-	int availableSlots[4];
-	bool exhausted = available(&lead, availableSlots) == 0;
+	center(bottom, 160, 34, feedback, 1, WHITE, 49);
+	static const Text actions[] = { "Fight", "Bag", "Party", "Run" };
+	static const Pixel accents[] = { RGB(0xff947d), GOLD, MINT, RGB(0x8ec9ff) };
+	int available_slots[4];
+	bool exhausted = !available(&lead, available_slots);
 	for (int i = 0; i < page_size(); i++) {
 		int x = 7 + 156 * (i % 2), y = 56 + 48 * (i / 2);
+		Pixel accent = menu == COMMAND ? accents[i] : MINT;
+		if (menu == MOVES) {
+			accent = type_color(exhausted ? -1 : technique(&lead, i)->type);
+		}
 		Pixel fg = i == option ? NIGHT : WHITE;
-		panel(bottom, x, y, 150, 43, i == option ? MINT : INK);
-		char s[64];
+		panel(bottom, x, y, 150, 43, i == option ? accent : INK);
+		rect(bottom, x + 1, y + 3, 3, 37, accent);
 		if (menu == COMMAND) {
 			center(bottom, x + 75, y + 15, actions[i], 2, fg, 11);
-		} else if (menu == MOVES) {
-			const Move *m = technique(&lead, i);
-			center(bottom, x + 75, y + 7, exhausted ? fallback.name : m->name, 1, fg, 23);
-			snprintf(s, sizeof s, "%s   PP %d/%d", elements[m->type], lead.pp[i], m->pp);
-			center(bottom, x + 75, y + 26, exhausted ? "No PP left" : s, 1, fg, 23);
-		} else if (menu == BATTLE_BAG) {
-			int item = first_item(i);
-			center(bottom, x + 75, y + 7, item < 0 ? (i ? "No capture item" : "No healing item") : items[item].name, 1, fg, 23);
-			snprintf(s, sizeof s, "%s   x%d", i ? "Capture" : "Heal", item < 0 ? 0 : game.stock[item]);
+		} else if (menu == MOVES || menu == LEARN) {
+			if (i == 4) {
+				center(bottom, x + 75, y + 18, "Keep current moves", 1, fg, 22);
+				continue;
+			}
+			const Partner *p = menu == LEARN ? roster.team + reward_index : &lead;
+			const Move *m = menu == MOVES && exhausted ? &fallback : technique(p, i);
+			center(bottom, x + 75, y + 8, m->name, 1, fg, 22);
+			if (m == &fallback) {
+				snprintf(s, sizeof s, "No PP left");
+			} else {
+				snprintf(s, sizeof s, "%.10s   PP %d/%d", elements[m->type], p->pp[i], m->pp);
+			}
 			center(bottom, x + 75, y + 26, s, 1, fg, 23);
+		} else if (menu == BATTLE_BAG) {
+			int id = bag_item(bag_page * 6 + i);
+			center(bottom, x + 75, y + 8, items[id].name, 1, fg, 23);
+			snprintf(s, sizeof s, "%s    x%d", is_medicine(id) ? "Medicine" : "Capture", game.stock[id]);
+			center(bottom, x + 75, y + 26, s, 1, fg, 23);
+		} else if (menu == OFFER) {
+			center(bottom, x + 75, y + 16, i ? "Switch" : "Stay in", 2, fg, 12);
 		} else {
 			Partner *p = roster.team + i;
-			center(bottom, x + 75, y + 7, species[p->id].name, 1, fg, 23);
+			center(bottom, x + 75, y + 8, species[p->id].name, 1, fg, 23);
 			snprintf(s, sizeof s, "Lv%d  %d/%d HP  %s", p->level, p->hp, ceiling_hp(p), conditions[p->condition]);
 			center(bottom, x + 75, y + 26, s, 1, fg, 23);
 		}
 	}
 	if (menu == MOVES) {
 		const Move *m = exhausted ? &fallback : technique(&lead, option);
-		char s[64];
 		snprintf(s, sizeof s, "%s   Power %d   Accuracy %d%%", m->category == 2 ? "Status" : m->category ? "Special"
 																										 : "Physical",
 				m->power, m->accuracy);
-		center(bottom, 160, 169, s, 1, GOLD, 45);
+		center(bottom, 160, 173, s, 1, GOLD, 45);
+	} else if (menu == COMMAND) {
+		for (int i = 0; i < 2; i++) {
+			if (frame < ability_until[i]) {
+				center(bottom, 160, 160 + i * 12, ability_line[i], 1, i ? PEACH : MINT, 48);
+			}
+		}
+		Text place = terrain_names[battle_terrain];
+		if (trainer_id < 0 && battle_terrain < 7) {
+			static const Text habitats[] = { "Tall grass", "Cave", "Surfing", "Fishing" };
+			place = habitats[wild_kind];
+		}
+		snprintf(s, sizeof s, "%s    /    %s", weather_names[battle_weather], place);
+		center(bottom, 160, 189, s, 1, CYAN, 44);
+		for (int i = 0; i < team_size(); i++) {
+			oval(bottom, 160 + 12 * (2 * i - team_size() + 1), 217, 5, 5, roster.team[i].hp ? roster.team[i].condition ? GOLD : MINT : INK);
+		}
+		return;
 	}
-	center(bottom, 160, 215, menu == COMMAND ? "D-pad   A Choose   or tap a command" : menu == REPLACE ? "Choose a healthy partner"
-																									   : "A Select      B Back",
-			1, CYAN, 48);
+	Text help = menu == REPLACE ? "Choose a healthy partner" : menu == LEARN ? "A   Replace move       B   Keep current moves"
+																			 : "A   Select       B   Back";
+	if (menu == BATTLE_BAG) {
+		snprintf(s, sizeof s, "L   Prev         B  Back  %d/%d       Next   R", bag_page + 1, (bag_count() + 5) / 6);
+		help = s;
+	}
+	center(bottom, 160, 218, help, 1, CYAN, 49);
 }
 
 #endif // BATTLE_UI_H

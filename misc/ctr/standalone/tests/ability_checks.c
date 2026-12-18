@@ -42,6 +42,9 @@ static int tests_run, problem;
 	} while (0)
 static void verify_rules(void) {
 	// This build instruments the actual Ability Lab project on the ARM CPU.
+	// Pin the HP stat for the exact 50% threshold and fractional healing checks.
+	memset(lead.training.iv, 15, sizeof lead.training.iv);
+	restore_partner(&lead);
 	REQUIRE(ability_of(&lead)->count == 4);
 	lead.pp[0] = 3;
 	trigger_ability(0, AE_MAP);

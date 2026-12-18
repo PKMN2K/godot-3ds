@@ -189,16 +189,8 @@ static bool evolve(unsigned triggers, int item) {
 		lead.id = path->target;
 		play_clip(&call, cry[lead.id], false);
 		lead.hp = bound(old.hp + ceiling_hp(&lead) - ceiling_hp(&old), 1, ceiling_hp(&lead));
-		for (int mi = 0; mi < slots(&lead); mi++) {
-			const Move *m = technique(&lead, mi);
-			lead.pp[mi] = m->pp;
-			for (int j = 0; j < slots(&old); j++) {
-				if (m == technique(&old, j)) {
-					lead.pp[mi] = old.pp[j];
-					break;
-				}
-			}
-		}
+		// A change of species keeps the individual's learned moves and PP.
+		lead.xp = min2(lead.xp, growth(&lead) - 1);
 		if (item >= 0) {
 			game.stock[item]--;
 		}

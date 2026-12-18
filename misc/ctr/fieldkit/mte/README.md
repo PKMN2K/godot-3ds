@@ -77,8 +77,8 @@ These are editing previews. Build a game and use both 3DS displays to check the 
 
 | Setting | Standalone | New from 3DS |
 |---|---|---|
-| Environment | Choose a lighting and camera preset and a battle backdrop. Weather affects the field and evolution conditions. | Choose an existing camera and lighting source. Lighting edits separate shared area data. Indoor controls the skybox. Battle scenes, transitions and weather use the game's own settings. |
-| Encounters | Set a chance per tall-grass step and edit species, levels and weights in Wild encounters. | Open the selected map’s native encounter tables in the workshop. |
+| Environment | Choose a lighting and camera preset and a battle backdrop. Weather affects the field, battles and evolution conditions. | Choose an existing camera and lighting source. Lighting edits separate shared area data. Indoor controls the skybox. Battle scenes, transitions and weather use the game's own settings. |
+| Encounters | Set the chance per eligible step. In Wild encounters, set species, levels and weights for each habitat. | Open the selected map’s native encounter tables in the workshop. |
 | Arrival and departure | Show a message, heal the party or combine both on a map change. | In Map Connections, add a sign-style message on a walkable tile near a door. It runs when stepped on from either direction. The warp itself can skip the landing tile. For an entrance message choose a tile the player walks across after landing. |
 | Travel | Set cycling, running, Surf, Fly departure and landing, and the Escape Rope destination. A Fly landing must have been visited. | Set native cycling, running, Fly departure and Escape Rope permissions. Existing story requirements still apply. Disabling Surf blocks supported water tiles in this zone. Re-enable to restore unchanged tiles. Reapply the setting after painting new water. |
 | Pins and landmarks | Pins appear on the lower screen. Evolution landmarks are active whole-map conditions. | Town map groups affect the native map. Free pin positions and landmark tags are project notes. The built-in evolution sites stay in place. Use the shortcuts to connect a route to the original areas. |
@@ -256,7 +256,9 @@ Open **Database → Pokédex** separately. The selected species follows you betw
 
 **New from 3DS** reads 721 species and 104 additional form records from the original Omega Ruby Rev 2 image. Form numbers identify separate records. This editor keeps the original species numbering, machine list and ability effects. Name and entry edits affect English text. When a map text edit and a saved Pokémon or Pokédex edit address the same line, the saved Pokémon or Pokédex field takes priority. Use **Revert** to discard unsaved changes. To remove a saved override, choose **Reset to original** in that editor and save. Choose **Game Settings → General** to return to the cartridge settings.
 
-**New standalone** also lets you duplicate a Pokémon and assign regional Pokédex numbers. The game uses the basic species data, types, stats, catch rate, base experience and level-up moves. The game applies the active ability and nature, runs evolution rules and uses starting friendship and gender. EV yields, experience curves, breeding options, wild held item tables, machine and tutor compatibility, egg moves and Pokédex entries are still stored for editing only.
+**New standalone** also lets you duplicate a Pokémon and assign regional Pokédex numbers. The game uses species data, EV yields, experience curves, wild held items, level-up moves, abilities, natures, friendship, gender, evolution rules and the primary Pokédex entry. Breeding, machine and tutor compatibility and egg moves remain editor data.
+
+To start with a reference profile, pick a standalone species in **Database → Pokémon**. In **Stats & abilities**, choose **Copy Omega Ruby stats…**, enter a National number from 1 to 721 and select your own supported Omega Ruby Rev 2 image. Review the six stats, types, catch rate, base experience, EV yield, growth, gender ratio and friendship. Save or revert the draft. Moves, names, abilities, art and evolution paths stay yours. The game and the checkpoint need no original image.
 
 ### Custom evolutions
 
@@ -266,14 +268,14 @@ For example, choose **Level up** with **All conditions**, then set **Minimum lev
 
 | Standalone trigger | When a rule is checked |
 | --- | --- |
-| Level up | After winning a battle in which the lead gained a level. Choose a map, weather, landmark, held item, move or party type, stat or another requirement. |
+| Level up | At battle end, including after a catch, for each party member that gained a level. Choose a map, weather, landmark, held item, move or party type, stat or another requirement. |
 | Win a battle | After defeating a wild opponent or a trainer’s last partner. Choose wins, a defeated species, a move use count or reputation. |
 | Use an item | Open the Bag with R and press A on the selected item. The Linking Cord is a trade substitute. New projects include it in Items. Add it to your inventory, shop or a pickup. In an existing project choose an existing item or create one with the Hold effect. |
 | Complete an event | Choose a pickup or trainer victory as a quest objective, or a conversation or sign as a story flag. A matching objective or flag stays complete after a save. These are event milestones, without a separate quest log. |
 
 In **World → Maps & terrain**, choose the weather and landmark for each map in the top bar. Both apply to the whole map. Weather also affects lighting or adds field effects. The **Party has type** condition looks at the other members of the active six. Move checks use the four current moves. A move use counts when it spends PP. Reputation increases by one for each different trainer defeated. Friendship starts at the authored value and rises by five with each level. High friendship requires 220.
 
-Use **X** in the Bag to give the lead a held item or take it back. A matching held-item requirement consumes it on evolution. An item used from the Bag is spent on successful evolution. Evolution keeps level, experience, status and the HP difference up to the new maximum. Moves follow the new species’ learnset, retaining PP for shared moves. Wins, defeated species and move counts are individual to each partner and reset on evolution. Save with **X** in the field. Use **Y** to continue.
+Use **X** in the Bag to give the lead a held item or take it back. A matching held-item requirement consumes it on evolution. An item used from the Bag is spent on successful evolution. Evolution keeps level, experience, status and the HP difference up to the new maximum. Known moves and their remaining PP carry over. Future levels use the new species’ learnset. Wins, defeated species and move counts are individual to each partner and reset on evolution. Save with **X** in the field. Use **Y** to continue.
 
 A legacy standalone record that relies on actual trading, Beauty, affection, console inversion, Nincada’s special method or the alternate female form needs a supported substitute before building. Existing projects and checksummed saves can be opened. Back up a save before updating, since earlier releases cannot read the extended progress data.
 
@@ -294,13 +296,31 @@ Select the destination in **Assign to**, then choose **Import artwork…**. Laun
 
 To use a scene, choose a named .blend or .obj with its materials, then select your trusted Blender executable when prompted. You can also open a .mtetiles file directly. **Tile libraries** lists the converted objects. Select the object and choose **Assign selected object**. Repeat for each brush or character using the same library. The painter uses a shared project palette of six ground and five detail slots. A slot retains its collision and encounter behavior when its appearance changes. Studio makes a 2D thumbnail for painting. The standalone game keeps the terrain mesh, fits the XZ footprint to a cell and renders the relief, props and characters with a perspective camera and depth testing. For solid 3D characters, assign models. A plain image on a character slot remains a flat cutout facing the camera. The lower map, menus and portraits use 2D graphics. Objects occupy one grid cell. Add extra collision tiles for larger footprints.
 
+### Standalone encounters and battles
+
+In **Wild encounters** choose a habitat for each row. Weights are relative within a habitat. A grass row with weight 3 next to another with weight 1 gets 75% of grass encounters, regardless of fish weights. The map rate applies to movement. Repel suppresses lower-level encounters on eligible steps. Trainers and doors take precedence. After a battle you can take three steps before another random encounter.
+
+| Habitat | Where to test |
+| --- | --- |
+| Tall grass | Paint the tall grass detail or use an existing grass rectangle. Older rows default to grass. |
+| Cave floor | Walk on passable land outside tall grass. Add these rows only where you want encounters across the floor. |
+| Surfing | Allow Surf, press **Start** then **L**, and enter painted water. |
+| Fishing | Face adjacent open water and press **A**. Press **A** again or tap within 1.2 seconds of the bite. Press **B** to cancel. Fishing needs a table and no rod item. |
+
+Use **Database → Moves** to set priority, accuracy, stat changes including accuracy and evasion, conditions, recoil and drain. Select a move effect for protection, recovery, a nonlethal attack, bad poison, a higher critical rate, multiple hits, a guaranteed hit or a five-turn weather change. Protection gets priority +4 when selected. You can override priority.
+
+In **Database → Items**, choose healing, status cure, revive, Repel, held or capture. Choose a **Capture rule** for the item. Try Quick on the first turn, Net against Water or Bug, Dive while surfing or fishing, Dusk in caves or at night, Repeat against an owned species or Timer in a long battle. Nest favors low levels. Standard, Great, Ultra, Heal and guaranteed catches are also available. HP and major conditions affect the roll. Critical captures require more than 30 different species owned. A failed throw costs the item and gives the opponent an action. Trainer battles and full storage block the throw before spending anything.
+
+Use **Growth & breeding** for the species’ experience curve, EV yields and possible wild held items. Newly generated partners roll each IV from 0 to 31. Effort is capped at 252 per stat and 510 overall. Healthy participants receive full experience after a knockout or catch. Exp. Share starts on and gives other healthy members of the traveling six half experience. A new catch cannot earn its own reward. When a fifth move becomes available, select one to forget or press **B** to keep the current moves.
+
 ### Controls and limits
 
 - Use A to start, interact and advance dialog. Use the Circle Pad or D-pad to move in eight directions. Hold B to run. Walk onto an exit to travel. Tap L for the party or R for the bag. X saves and Y loads.
 - Hold L or R to orbit the player, or drag on the lower map. Press L and R together to face north. Press Select or tap the partner portrait to cycle between walking, street-level and overhead views. Stereoscopic output is disabled.
-- In battle use the D-pad and A or touch a command. Fight opens up to four moves. Select a move to use it. B returns to commands. Bag offers the first available healing and capture items. Capture and escape work only in wild battles. Party switches the lead. The first six partners travel with you. Extra catches go to storage. Select a healthy partner at a terminal to exchange it with your lead. Healing events restore the traveling party and PP.
-- The native singles engine uses move priority, Speed, accuracy, physical and special stats, the project type chart, same-type bonuses, critical hits, PP and experience yield. The move form edits priority and condition chance. Advanced JSON supports stage changes, self targeting for secondary effects, drain and recoil. Conditions include sleep, paralysis, freeze, burn and poison.
-- This is an original engine with its own test content. Current simplifications include fixed IVs of 15, no EV investment, one cubic growth curve, automatic use of the four most recently learned moves and XP for the active partner. Held items can trigger evolution. The ability language supports the triggers and effects listed above. Doubles, held-item battle effects, general-purpose game scripts and creature animation imports remain outside this version. The in-game font is designed for English.
+- Use the D-pad and A or tap a battle command. Fight opens up to four moves. B goes back. Bag shows six usable items per page with L and R for paging. Choose a target for medicine. Wild battles allow capture and escape. A voluntary switch costs a turn. A replacement after fainting or between opposing trainer partners is free. A, B or a tap advances timed messages.
+- The first six partners travel with you. Extra catches go to storage. Select a healthy partner at a terminal to exchange it with your lead. Healing events restore the traveling party and PP. In Party, R shows known moves, PP, effort and capture details. X toggles Exp. Share and Y opens the field guide. Left and Right browse seen species. Catch a species to reveal its entry. A pages through long entries.
+- The singles engine uses priority, Speed, accuracy, physical and special stats, the type chart, same-type bonuses, critical hits, status, PP and experience yield. Held effects include passive healing, single-use HP or status recovery, a full-HP survival effect and physical or special power bonuses.
+- This is an independent singles engine. Doubles, horde encounters, DexNav, Mega Evolution, general-purpose game scripts and creature animation imports remain outside this version. The in-game font is designed for English.
 - Limits include 64 maps of up to 256 × 256 cells, 256 events and 128 encounter entries per map, 512 species, 1,024 moves, 128 items, 512 trainers, 512 total party and stored creatures, 255 native graphics, 100,000 total triangles across assigned models and 12 MiB of compiled data.
 - Every new project generates a five-digit ID between E0000 and EFFFF. Check the displayed title ID before installing, since independently generated IDs can collide. Save files on the emulated SD card use the installation and project identifiers. Keep table and event order stable for compatible updates. The CIA uses a test signature. Hardware installation is unverified.
 

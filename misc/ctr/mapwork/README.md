@@ -77,8 +77,8 @@ These are editing previews. Build a game and use both 3DS displays to check the 
 
 | Setting | Standalone | New from 3DS |
 |---|---|---|
-| Environment | Choose a lighting and camera preset and a battle backdrop. Weather affects the field and evolution conditions. | Choose an existing camera and lighting source. Lighting edits separate shared area data. Indoor controls the skybox. Battle scenes, transitions and weather use the game's own settings. |
-| Encounters | Set a chance per tall-grass step and edit species, levels and weights in Wild encounters. | Open the selected map’s native encounter tables in the workshop. |
+| Environment | Choose a lighting and camera preset and a battle backdrop. Weather affects the field, battles and evolution conditions. | Choose an existing camera and lighting source. Lighting edits separate shared area data. Indoor controls the skybox. Battle scenes, transitions and weather use the game's own settings. |
+| Encounters | Set the chance per eligible step. In Wild encounters, set species, levels and weights for each habitat. | Open the selected map’s native encounter tables in the workshop. |
 | Arrival and departure | Show a message, heal the party or combine both on a map change. | In Map Connections, add a sign-style message on a walkable tile near a door. It runs when stepped on from either direction. The warp itself can skip the landing tile. For an entrance message choose a tile the player walks across after landing. |
 | Travel | Set cycling, running, Surf, Fly departure and landing, and the Escape Rope destination. A Fly landing must have been visited. | Set native cycling, running, Fly departure and Escape Rope permissions. Existing story requirements still apply. Disabling Surf blocks supported water tiles in this zone. Re-enable to restore unchanged tiles. Reapply the setting after painting new water. |
 | Pins and landmarks | Pins appear on the lower screen. Evolution landmarks are active whole-map conditions. | Town map groups affect the native map. Free pin positions and landmark tags are project notes. The built-in evolution sites stay in place. Use the shortcuts to connect a route to the original areas. |
@@ -176,7 +176,13 @@ Extract the editor into a fresh folder and run **Open-MTE-OR.cmd**. Choose **Pro
 
 To edit a sample, use **Restore checkpoint** with its .mtepack file. A restored project keeps its title ID. Choose **Change installation ID…** if you want a separate installation. The [Studio guide](fieldkit/mte/README.md#build-a-standalone-game) covers asset formats, controls and limits. The upper screen renders maps and battles in 3D. Assign models for solid characters and terrain. PNG and JPEG artwork stays flat. The lower screen shows the map, portraits and touch controls.
 
-Hold L or R to rotate the view or drag across the map. Press Select or tap the portrait to cycle camera angles. Press L and R together to reset north. Short taps on L and R open the party and bag. Hold B while moving to run. In battle choose Fight, Bag, Party or Run. Use B to return from move selection. Back up your save before updating an installation.
+Hold L or R to rotate the view or drag across the map. Press Select or tap the portrait to cycle camera angles. Press L and R together to reset north. Short taps on L and R open the party and bag. Hold B while moving to run. In battle choose Fight, Bag, Party or Run. Use B to return from move selection. Page through items with L and R. In Party, press X to toggle Exp. Share or Y to browse the field guide. Back up your save before updating an installation.
+
+### Standalone encounters
+
+In **Wild encounters**, give each row a habitat. Tall grass, cave floor, surfing and fishing use separate weights. Paint water and face it from the shore. Press A to cast, then press A or tap when the bite appears. Choose **Start → L** to surf on a map that allows Surf.
+
+Use **Database → Moves** for move effects, accuracy and evasion stages, recoil and drain. **Database → Items** includes capture rules, medicine, held effects and Repel. Add items to the starting inventory, a pickup or the shop. **Database → Pokémon → Copy Omega Ruby stats…** can read one battle profile from a local Rev 2 image. Review the draft and save the species before rebuilding. The image is optional and stays outside the project.
 
 ## Nintendo 3DS cartridge projects
 

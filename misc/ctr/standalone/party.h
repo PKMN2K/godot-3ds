@@ -30,26 +30,34 @@
 
 #ifndef PARTY_H
 #define PARTY_H
-// The first six slots travel together. Each catch keeps its own health,
-// experience, conditions and remaining PP even if the species is the same.
+// Legacy saves store the first 24 bytes of each partner. Keep the training
+// records in a checksummed extension so identities follow swaps and storage.
 enum { HEALTHY,
 	SLEEPING,
 	PARALYZED,
 	FROZEN,
 	BURNED,
-	POISONED };
+	POISONED,
+	BAD_POISON };
+typedef struct {
+	uint16_t known[4]; // One-based move IDs. Zero terminates the list.
+	uint8_t iv[6], ev[6];
+	uint8_t location, met_level, ball; // One-based IDs. Older saves lack an origin.
+} Training;
 typedef struct {
 	int id, level, hp, xp;
-	// These two bytes were zero padding in earlier saves (Hardy, primary).
 	uint8_t pp[4], condition, turns, nature, slot;
+	Training training;
 } Partner;
+_Static_assert(offsetof(Partner, training) == 24, "Legacy party member size");
 typedef struct {
 	int count;
 	Partner team[MAX_SPECIES];
 } Collection;
 typedef struct {
 	Progress meta;
-	Collection collection;
+	int count;
+	uint8_t team[MAX_SPECIES][offsetof(Partner, training)];
 	uint32_t sum;
 } Snapshot;
 typedef struct {
@@ -62,6 +70,18 @@ typedef struct {
 	uint32_t seen_maps[2];
 	uint32_t sum;
 } WorldSave;
+typedef struct {
+	uint32_t sighted[MAX_SPECIES / 32];
+	int repel, share;
+} FieldLog;
+typedef struct {
+	WorldSave world;
+	uint32_t version;
+	Training training[MAX_SPECIES];
+	FieldLog log;
+	uint32_t sum;
+} FieldSave;
+static FieldLog field_log;
 static uint64_t visited;
 static Collection roster;
 #define lead (roster.team[0])
@@ -69,17 +89,36 @@ static Partner enemy;
 static int team_size(void) {
 	return min2(roster.count, 6);
 }
-static int max_hp(int who, int level) {
-	return (2 * species[who].hp + 15) * level / 100 + level + 10;
-}
 static int ceiling_hp(const Partner *p) {
-	return max_hp(p->id, p->level);
+	return (2 * species[p->id].hp + p->training.iv[0] + p->training.ev[0] / 4) * p->level / 100 + p->level + 10;
 }
 static int slots(const Partner *p) {
-	return min2(4, usable(p->id, p->level));
+	int n = 0;
+	while (n < 4 && p->training.known[n]) {
+		n++;
+	}
+	return n;
 }
 static const Move *technique(const Partner *p, int i) {
-	return moves + move_for(p->id, p->level, i);
+	return moves + p->training.known[i] - 1;
+}
+static bool knows(const Partner *p, int move) {
+	for (int i = 0; i < slots(p); i++) {
+		if (p->training.known[i] == move + 1) {
+			return true;
+		}
+	}
+	return false;
+}
+static void teach(Partner *p, int pos, int move) {
+	p->training.known[pos] = move + 1;
+	p->pp[pos] = moves[move].pp;
+}
+static void initial_moves(Partner *p) {
+	int count = usable(p->id, p->level);
+	for (int i = 0; i < min2(count, 4); i++) {
+		p->training.known[i] = 1 + move_for(p->id, p->level, i);
+	}
 }
 static void restore_partner(Partner *p) {
 	p->condition = HEALTHY;
@@ -92,7 +131,6 @@ static void restore_partner(Partner *p) {
 static const Ability *ability_of(const Partner *p) {
 	const Species *s = species + p->id;
 	int id = s->abilities[p->slot];
-	// An evolution may not define the same secondary or hidden slot.
 	return abilities + (id < 0 ? s->abilities[0] : id);
 }
 static Partner new_member(int id, int level) {
@@ -100,13 +138,34 @@ static Partner new_member(int id, int level) {
 	Partner p = { .id = id, .level = level };
 	p.nature = s->nature < 0 ? roll(num_natures) : s->nature;
 	p.slot = s->slot == 3 ? (s->abilities[1] >= 0 ? roll(2) : 0) : s->slot;
+	for (int i = 0; i < 6; i++) {
+		p.training.iv[i] = roll(32);
+	}
+	initial_moves(&p);
 	restore_partner(&p);
 	return p;
+}
+static void sight(int id) {
+	field_log.sighted[id / 32] |= 1u << (id % 32);
+}
+static bool sighted(int id) {
+	return game.seen[id] || (field_log.sighted[id / 32] & (1u << (id % 32)));
+}
+static int registered(bool owned) {
+	int n = 0;
+	for (int i = 0; i < num_species; i++) {
+		n += owned ? game.seen[i] > 0 : sighted(i);
+	}
+	return n;
 }
 static void start_party(void) {
 	roster.count = 1;
 	lead = new_member(game.id, game.level);
+	lead.training.location = game.map + 1;
+	lead.training.met_level = lead.level;
 	init_history(0, game.id, (unsigned)osGetTime());
+	field_log = (FieldLog){ .share = 1 };
+	sight(game.id);
 }
 static void rest_team(void) {
 	for (int i = 0; i < team_size(); i++) {
@@ -121,25 +180,58 @@ static void swap_partner(int i) {
 	lead = roster.team[i];
 	roster.team[i] = old;
 }
-// Older saves had a single controllable partner and a level per seen species.
-static bool upgrade_party(Snapshot *s) {
-	Progress *p = &s->meta;
-	if (p->id < 0 || p->id >= num_species || p->level < 1 || p->level > 100 || p->hp <= 0) {
-		return false;
+static int total_xp(int curve, int n) {
+	if (n <= 1) {
+		return 0;
 	}
-	Collection *c = &s->collection;
-	c->count = 1;
-	c->team[0] = new_member(p->id, p->level);
-	c->team[0].hp = min2(p->hp, ceiling_hp(c->team));
-	for (int i = 0; i < num_species; i++) {
-		if (i != p->id && p->seen[i] > 0 && p->seen[i] <= 100) {
-			c->team[c->count++] = new_member(i, p->seen[i]);
-		}
+	int cube = n * n * n;
+	switch (curve) {
+		case 1:
+			if (n <= 50) {
+				return cube * (100 - n) / 50;
+			}
+			if (n <= 68) {
+				return cube * (150 - n) / 100;
+			}
+			if (n <= 98) {
+				return cube * ((1911 - 10 * n) / 3) / 500;
+			}
+			return cube * (160 - n) / 100;
+		case 2:
+			if (n <= 15) {
+				return cube * ((n + 1) / 3 + 24) / 50;
+			}
+			if (n <= 36) {
+				return cube * (n + 14) / 50;
+			}
+			return cube * (n / 2 + 32) / 50;
+		case 3:
+			return 6 * cube / 5 - 15 * n * n + 100 * n - 140;
+		case 4:
+			return 4 * cube / 5;
+		case 5:
+			return 5 * cube / 4;
+		default:
+			return cube;
 	}
-	return true;
 }
-static int growth(int level) {
-	return 3 * level * (level + 1) + 1;
+static int growth(const Partner *p) {
+	int c = species[p->id].growth;
+	return total_xp(c, p->level + 1) - total_xp(c, p->level);
+}
+static void train(Partner *p, const Species *foe) {
+	int old = ceiling_hp(p), left = 510;
+	for (int j = 0; j < 6; j++) {
+		left -= p->training.ev[j];
+	}
+	for (int j = 0; j < 6; j++) {
+		int gain = min2(left, min2(252 - p->training.ev[j], foe->yield[j]));
+		p->training.ev[j] += gain;
+		left -= gain;
+	}
+	if (p->hp) {
+		p->hp += ceiling_hp(p) - old;
+	}
 }
 static bool valid_party(Collection *c) {
 	if (c->count < 1 || c->count > MAX_SPECIES) {
@@ -147,12 +239,28 @@ static bool valid_party(Collection *c) {
 	}
 	for (int i = 0; i < c->count; i++) {
 		Partner *p = c->team + i;
-		if (p->id < 0 || p->id >= num_species || p->level < 1 || p->level > 100 || p->hp < 0 || (!i && !p->hp) || p->condition > POISONED || p->nature >= num_natures || p->slot > 2 || p->xp < 0 || p->xp >= growth(p->level)) {
+		if (p->id < 0 || p->id >= num_species || p->level < 1 || p->level > 100 || p->hp < 0 || (!i && !p->hp) || p->condition > BAD_POISON || p->nature >= num_natures || p->slot > 2 || p->xp < 0 || !slots(p)) {
 			return false;
 		}
+		int ev = 0;
+		for (int j = 0; j < 6; j++) {
+			if (p->training.iv[j] > 31 || p->training.ev[j] > 252) {
+				return false;
+			}
+			ev += p->training.ev[j];
+		}
+		if (ev > 510 || p->training.location > num_maps || p->training.met_level > 100 || p->training.ball > num_items) {
+			return false;
+		}
+		p->xp = p->level == 100 ? 0 : min2(p->xp, growth(p) - 1);
 		p->hp = min2(p->hp, ceiling_hp(p));
-		for (int j = 0; j < slots(p); j++) {
-			p->pp[j] = min2(p->pp[j], technique(p, j)->pp);
+		for (int j = 0; j < 4; j++) {
+			if (p->training.known[j] > num_moves || (j >= slots(p) && p->training.known[j])) {
+				return false;
+			}
+			if (p->training.known[j]) {
+				p->pp[j] = min2(p->pp[j], technique(p, j)->pp);
+			}
 		}
 	}
 	return true;
@@ -165,74 +273,139 @@ static uint32_t checksum(const void *p, size_t bytes) {
 	}
 	return sum;
 }
+static void make_save(FieldSave *save) {
+	memset(save, 0, sizeof(*save));
+	WorldSave *world = &save->world;
+	JourneySave *history = &world->old;
+	Snapshot *data = &history->party;
+	Progress *p = &data->meta;
+	*p = game;
+	p->id = lead.id;
+	p->level = lead.level;
+	p->hp = lead.hp;
+	p->xp = lead.xp;
+	p->check = checksum(p, offsetof(Progress, check));
+	data->count = roster.count;
+	for (int i = 0; i < roster.count; i++) {
+		memcpy(data->team[i], &roster.team[i], sizeof(data->team[i]));
+		save->training[i] = roster.team[i].training;
+	}
+	data->sum = checksum(data, offsetof(Snapshot, sum));
+	history->progress = journey;
+	history->sum = checksum(history, offsetof(JourneySave, sum));
+	memcpy(world->seen_maps, &visited, sizeof visited);
+	world->sum = checksum(world, offsetof(WorldSave, sum));
+	save->log = field_log;
+	save->version = 1;
+	save->sum = checksum(save, offsetof(FieldSave, sum));
+}
+static int readable_size(u64 n) {
+	return n == sizeof(Progress) || n == sizeof(Snapshot) || n == sizeof(JourneySave) || n == sizeof(WorldSave) || n == sizeof(FieldSave);
+}
+static bool restore_save(const FieldSave *save, u64 bytes) {
+	static Collection pending;
+	const WorldSave *world = &save->world;
+	const JourneySave *history = &world->old;
+	const Snapshot *data = &history->party;
+	const Progress *p = &data->meta;
+	bool current = bytes == sizeof(FieldSave);
+	if (!readable_size(bytes) || p->magic != MAGIC || p->project != game.project || p->uid != game.uid || p->check != checksum(p, offsetof(Progress, check)) || !in_map(p->map, p->x, p->y) || p->coins < 0 || p->coins > 99999999) {
+		return false;
+	}
+	const Cell *at = cell(maps + p->map, p->x, p->y);
+	if (at->wall && !(at->reserved && (maps[p->map].flags & SURF_OK))) {
+		return false;
+	}
+	if (current && (save->version != 1 || save->sum != checksum(save, offsetof(FieldSave, sum)) || save->log.repel < 0 || save->log.repel > 999 || (unsigned)save->log.share > 1)) {
+		return false;
+	}
+	if (bytes >= sizeof(WorldSave) && world->sum != checksum(world, offsetof(WorldSave, sum))) {
+		return false;
+	}
+	if (bytes >= sizeof(JourneySave) && history->sum != checksum(history, offsetof(JourneySave, sum))) {
+		return false;
+	}
+	for (int i = 0; i < num_items; i++) {
+		if (p->stock[i] < 0 || p->stock[i] > 9999) {
+			return false;
+		}
+	}
+	memset(&pending, 0, sizeof pending);
+	if (bytes == sizeof(Progress)) {
+		if (p->id < 0 || p->id >= num_species || p->level < 1 || p->level > 100 || p->hp <= 0) {
+			return false;
+		}
+		pending.count = 1;
+		pending.team[0] = new_member(p->id, p->level);
+		pending.team[0].hp = p->hp;
+		pending.team[0].xp = p->xp;
+		for (int i = 0; i < num_species; i++) {
+			if (i != p->id && p->seen[i] > 0 && p->seen[i] <= 100) {
+				pending.team[pending.count++] = new_member(i, p->seen[i]);
+			}
+		}
+	} else {
+		if (data->sum != checksum(data, offsetof(Snapshot, sum)) || data->count < 1 || data->count > MAX_SPECIES) {
+			return false;
+		}
+		pending.count = data->count;
+		for (int i = 0; i < data->count; i++) {
+			Partner *q = pending.team + i;
+			memcpy(q, data->team[i], sizeof(data->team[i]));
+			if (q->id < 0 || q->id >= num_species || q->level < 1 || q->level > 100) {
+				return false;
+			}
+			if (current) {
+				q->training = save->training[i];
+			} else {
+				memset(q->training.iv, 15, sizeof q->training.iv);
+				initial_moves(q);
+			}
+			if (bytes >= sizeof(JourneySave)) {
+				const History *h = history->progress.partners + i;
+				if (h->held > num_items || h->gender > 2 || h->personality > 1) {
+					return false;
+				}
+			}
+		}
+	}
+	if (!valid_party(&pending)) {
+		return false;
+	}
+	game = *p;
+	roster = pending;
+	visited = 0;
+	if (bytes >= sizeof(WorldSave)) {
+		memcpy(&visited, world->seen_maps, sizeof visited);
+	}
+	if (bytes >= sizeof(JourneySave)) {
+		journey = history->progress;
+	} else {
+		memset(&journey, 0, sizeof journey);
+		for (int i = 0; i < roster.count; i++) {
+			init_history(i, roster.team[i].id, game.project + 1171u * i);
+		}
+	}
+	field_log = current ? save->log : (FieldLog){ .share = 1 };
+	travel = at->reserved ? 4 : 0;
+	return true;
+}
 static int persist(int write) {
 	char path[48];
 	snprintf(path, sizeof path, "/mte-%05lx-%08lx.save", (unsigned long)game.uid, (unsigned long)game.project);
 	Handle h;
-	if (FSUSER_OpenFileDirectly(&h, ARCHIVE_SDMC, (FS_Path){ PATH_EMPTY, 1, "" }, (FS_Path){ PATH_ASCII, strlen(path) + 1, path },
-				write ? FS_OPEN_CREATE | FS_OPEN_WRITE : FS_OPEN_READ, 0) < 0) {
+	if (FSUSER_OpenFileDirectly(&h, ARCHIVE_SDMC, (FS_Path){ PATH_EMPTY, 1, "" }, (FS_Path){ PATH_ASCII, strlen(path) + 1, path }, write ? FS_OPEN_CREATE | FS_OPEN_WRITE : FS_OPEN_READ, 0) < 0) {
 		return 0;
 	}
-	static WorldSave world;
-	JourneySave save;
-	memset(&save, 0, sizeof save);
-	Snapshot data = { 0 };
-	Progress *p = &data.meta;
-	uint32_t done = 0;
-	int ok;
+	static FieldSave save;
+	bool ok;
 	if (write) {
-		*p = game;
-		p->id = lead.id;
-		p->level = lead.level;
-		p->hp = lead.hp;
-		p->xp = lead.xp;
-		p->check = checksum(p, offsetof(Progress, check));
-		data.collection = roster;
-		data.sum = checksum(&data, offsetof(Snapshot, sum));
-		save.party = data;
-		save.progress = journey;
-		save.sum = checksum(&save, offsetof(JourneySave, sum));
-		world.old = save;
-		memcpy(world.seen_maps, &visited, sizeof visited);
-		world.sum = checksum(&world, offsetof(WorldSave, sum));
-		ok = FSFILE_Write(h, &done, 0, &world, sizeof world, FS_WRITE_FLUSH) >= 0 && done == sizeof world;
+		uint32_t done = 0;
+		make_save(&save);
+		ok = FSFILE_Write(h, &done, 0, &save, sizeof save, FS_WRITE_FLUSH) >= 0 && done == sizeof save;
 	} else {
 		u64 bytes = 0;
-		ok = FSFILE_GetSize(h, &bytes) >= 0 && (bytes == sizeof(Progress) || bytes == sizeof(Snapshot) || bytes == sizeof(JourneySave) || bytes == sizeof(WorldSave)) && read_all(h, 0, &world, bytes);
-		if (ok && bytes == sizeof(WorldSave)) {
-			ok = world.sum == checksum(&world, offsetof(WorldSave, sum));
-		}
-		save = world.old;
-		data = save.party;
-		ok = ok && p->magic == MAGIC && p->project == game.project && p->uid == game.uid && p->check == checksum(p, offsetof(Progress, check)) && in_map(p->map, p->x, p->y) && (!cell(maps + p->map, p->x, p->y)->wall || (cell(maps + p->map, p->x, p->y)->reserved && (maps[p->map].flags & SURF_OK))) && p->coins >= 0 && p->coins <= 99999999;
-		if (ok) {
-			ok = bytes == sizeof(Progress) ? upgrade_party(&data) : data.sum == checksum(&data, offsetof(Snapshot, sum));
-		}
-		if (ok) {
-			ok = valid_party(&data.collection);
-		}
-		if (ok && bytes >= sizeof(JourneySave)) {
-			ok = save.sum == checksum(&save, offsetof(JourneySave, sum));
-			for (int i = 0; i < data.collection.count && ok; i++) {
-				const History *h = &save.progress.partners[i];
-				ok = h->held <= num_items && h->gender <= 2 && h->personality <= 1;
-			}
-		}
-		if (ok) {
-			game = *p;
-			roster = data.collection;
-			journey = save.progress;
-			visited = 0;
-			if (bytes == sizeof(WorldSave)) {
-				memcpy(&visited, world.seen_maps, sizeof visited);
-			}
-			travel = cell(maps + p->map, p->x, p->y)->reserved ? 4 : 0;
-			if (bytes < sizeof(JourneySave)) {
-				for (int i = 0; i < roster.count; i++) {
-					init_history(i, roster.team[i].id, game.project + 1171u * i);
-				}
-			}
-		}
+		ok = FSFILE_GetSize(h, &bytes) >= 0 && readable_size(bytes) && read_all(h, 0, &save, bytes) && restore_save(&save, bytes);
 	}
 	FSFILE_Close(h);
 	return ok;
