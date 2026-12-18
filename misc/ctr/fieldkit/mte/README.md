@@ -13,6 +13,20 @@ On Windows, after putting the fork's executable next to the Fieldkit folder, run
 
 Windows hosts Studio and MapWorkshop. The game target is a dual-screen Nintendo 3DS image. Use **Build → Build .cia…** for a standalone project and **Build → Build .3ds…** for a cartridge project. In Azahar select a layout that displays both screens and keep test saves in a separate profile. A map model preview is an authoring aid. Verify movement, events and touch input in the rebuilt game.
 
+## HOME Menu banner and icons
+
+1. Extract the complete Windows editor to a fresh folder. Run **Open-MTE-OR.cmd** and open or create a standalone project. Choose **Presentation → Game title** to set the title and publisher.
+2. Choose **Presentation → HOME Menu banner & icon**. The editor starts with your existing launcher icon or the built-in flower tile. Both icon previews use the same 48 × 48 and 24 × 24 RGB565 layout as the Omega Ruby Rev 2 application icon.
+3. Choose **48 × 48**, then **Import…** for PNG, JPEG or WebP artwork up to 4096 pixels per side and 16 MiB. **Fill frame** crops and **Fit inside** adds margins. Adjust zoom and X/Y position. The background color fills transparent icon pixels. Click or drag on the enlarged icon to paint. Right-click to sample a color. **Erase** reveals the image below your brush strokes. **Clear** removes the paint layer.
+4. Check the **24 × 24** preview. It follows the larger icon automatically. Select it to paint corrections or import a separate picture. **Reset** discards the current size's import and edits, restoring the automatic image. Undo and redo apply to the current painting session. Switching sizes, importing or resetting starts a fresh undo history.
+5. The banner generator uses your title and large icon on a pixel landscape. Change **Sky** to recolor it. **Import…** uses your own full banner. **Use title art** copies the current in-game title background assignment into the banner slot, where you can crop it separately. **Generate** returns to the automatic layout. Keep important details near the center. The preview shows the 256 × 128 artwork at twice its resolution. The 3DS HOME Menu controls final framing.
+6. Sound defaults to silence. To use a jingle, add it under **Assets → Music & cries**, return to the HOME Menu editor and select it. **Play** previews the first 2.5 seconds or the entire clip if shorter. Longer clips fade out at the cutoff. The editor sends the mono project clip to both channels of a 24 kHz stereo banner sound. It checks the channel count, duration and samples before packaging.
+7. Choose **Save settings** or press **Ctrl+S**. Both **Build → Build .cia…** and **Build → Build large .cia…** embed and verify the artwork. Rebuild the game after each edit. A checkpoint includes these settings and their source assets. Keep your installation ID to preserve access to existing saves.
+
+**Export ZIP…** writes the current draft to a new archive with `banner.bnr`, `icon.smdh`, the three PNGs and `sound.wav`. Exporting a draft leaves the saved settings unchanged. Use this for review or handoff. Building a CIA takes care of packaging automatically.
+
+The bundled [bannertool](https://github.com/Epicpkmn11/bannertool/releases/tag/v1.2.2) creates a static textured banner. The template uses the game's uppercase bitmap alphabet. Import your own lettering as artwork for other scripts, custom logos or exact typography. MTE-OR writes the original Unicode title and publisher into the icon metadata and encodes the two independently editable icon sizes. The in-game title screen and the **New from 3DS** workflow are separate.
+
 ## Using the menu
 
 The same menu stays visible from startup through editing and building. The highlighted heading and the row underneath identify the current tool. Hover over a disabled command to check what it needs. In a reopened cartridge project choose **Game Settings → Select original .3ds** to enable image-dependent commands.
@@ -413,7 +427,7 @@ A legacy standalone record that relies on actual trading, Beauty, affection, con
 2. In **Game Settings → General**, set the title, publisher, player, partner, starting map, money and inventory. Assign the launcher icon and an optional title background. **Save settings** before changing pages.
 3. In **Pokémon**, edit a species or choose **Duplicate…** and give the copy a name. Save and return to the artwork page to assign its graphic. Use **Pokédex** for entries and **Database** for battle rules, moves, trainers and items. Save each record before switching.
 4. In **World → Maps & terrain**, use **+ New** for more maps. Set a wild encounter table before painting tall grass. Paint terrain, collision and detail, and place the spawn and events on the Events tab. Choose **Check map** and **Save maps**. Return to the game page to choose which map to start on.
-5. Choose **Build → Build .cia…** and pick a new filename. Studio compiles the tables and artwork and packages the ARM game with your title, icon, publisher, product code and title ID. Install the CIA in an isolated Azahar profile. Open it in a dual-screen layout.
+5. Choose **Build → Build .cia…** and pick a new filename. Studio compiles the tables and artwork and packages the ARM game with your title, HOME Menu banner, icons, publisher, product code and title ID. Install the CIA in an isolated Azahar profile. Open it in a dual-screen layout.
 6. **Save checkpoint** includes the six tables, identity, assigned images and models, and referenced converted libraries. Use **Asset backups…** to include original Blender and OBJ sources. **Restore checkpoint** creates an editable copy with the same identity. Rebuilding a project preserves its identity. Use **Change installation ID…** before installing a separate fork alongside it.
 
 ### Check standalone memory
@@ -424,7 +438,7 @@ Save the project and open **Build → Memory Usage Monitor…**. It compiles a r
 | --- | --- |
 | Overview | The **20 MiB** resident budget covers the project header, database, battle rules, evolution conditions, map settings, event references and asset and audio indexes. The bar turns amber at 85% and red above the limit. |
 | Maps | The largest caches appear first. A page holds the tile grid, collision, event details, dialog and encounters. The cache includes the current page and up to two distinct destinations in warp order, plus 48 bytes per decoded event on those maps. Art shows stored bytes. Textures and skin weights show active field memory. |
-| Build sizes | Compare compressed audio with PCM and see how much data each build streams. The estimates exclude the executable, icon, packaging and alignment. |
+| Build sizes | Compare compressed audio with PCM and see how much data each build streams. The estimates exclude the executable, HOME Menu artwork and sound, packaging and alignment. |
 
 Both builds discard distant maps. Other doors, fast travel and loading a save fetch destinations on demand. Only the current area's scenery and actors need field graphics. The game reuses shared models, releases unused textures and weights, and reads animation poses in groups of up to eight frames. For a map over the triangle budget, simplify its heaviest models or the largest battle partners.
 
@@ -501,7 +515,7 @@ To preview a shot, build the game and leave the command menu open for six second
 - Limits include 4,096 maps of up to 256 × 256 cells, 256 events and 128 encounter entries per map, 512 species, 1,024 moves, 128 items, 512 trainers, 512 total party and stored creatures, 255 field and title graphics and 20 MiB of resident data. See [standalone memory](#check-standalone-memory) for the active map, partner and triangle budgets.
 - Every new project generates a five-digit ID between E0000 and EFFFF. Check the displayed title ID before installing, since independently generated IDs can collide. Save files on the emulated SD card use the installation and project identifiers. Keep table and event order stable for compatible updates. The standard CIA uses a test signature. Hardware installation is unverified.
 
-For a source build compile misc/ctr/standalone with GNU Make. Put the resulting mte.elf and makerom together in a trusted directory and set MTE_CTR_HOME to its absolute path. The packaged editor already includes these tools. From the Fieldkit folder, the equivalent command-line operations are
+For a source build compile misc/ctr/standalone with GNU Make. Put the resulting mte.elf, makerom and the host executable from the [bannertool v1.2.2 ZIP](https://github.com/Epicpkmn11/bannertool/releases/tag/v1.2.2) together in a trusted directory and set MTE_CTR_HOME to its absolute path. The packaged editor already includes these tools. From the Fieldkit folder, the equivalent command-line operations are
 
     godot --headless --script res://mte/ctr_cli.gd -- new /games/cove "Lantern Cove"
     godot --headless --script res://mte/ctr_cli.gd -- cia /games/cove/project.mteproj /games/cove.cia

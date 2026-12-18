@@ -24,6 +24,7 @@ var pending := ""
 var blender := OS.get_environment("MTE_BLENDER")
 var pending_slot := ""
 var pane := ScrollContainer.new()
+var home := preload("home_editor.gd").new()
 
 func _ready() -> void:
 	var top := HBoxContainer.new()
@@ -35,6 +36,8 @@ func _ready() -> void:
 	identity.add_theme_color_override("font_color",Color("81e5c5"))
 	top.add_child(identity)
 	add_child(pane)
+	home.hide()
+	add_child(home)
 	pane.size_flags_vertical = SIZE_EXPAND_FILL
 	add_child(status)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -185,16 +188,26 @@ func _load_form() -> void:
 	kit.item_selected.connect(func(_i): _brushes())
 	brush.item_selected.connect(func(_i): _brush_preview())
 	apply = _button(right,"Assign selected object",_apply)
-	var hint := _label(right,"Import a named Blender scene, OBJ or .mtetiles library once. Choose a mesh or embedded GLB for 3D terrain, characters and creatures. Assigned images stay flat. Use images for the launcher, title and battle impacts. A transparent square PNG works best for impacts.")
+	var hint := _label(right,"Import a named Blender scene, OBJ or .mtetiles library once. Choose a mesh or embedded GLB for 3D terrain, characters and creatures. Assigned images stay flat. Edit the launcher in Presentation → HOME Menu banner & icon. Use images for the title and battle impacts. A transparent square PNG works best for impacts.")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var models := Context.root.path_join("models")
 	for path in DirAccess.get_files_at(models):
 		if path.ends_with(".mtetiles") and Project.media_path("models/"+path):
 			_register("models/"+path)
 	_preview()
+	if home.visible: home.open(cfg,status,home.size_menu.selected)
 
 func focus_tool(command: String) -> void:
-	var slots := {"icon":"icon","cover":"cover","hero":"hero","rival":"actor:rival","tiles":"tile:g","models":"tile:t"}
+	if command=="icon":
+		pane.hide()
+		home.open(cfg,status)
+		return
+	if home.visible:
+		home.player.stop()
+		home.hide()
+		pane.show()
+		_preview()
+	var slots := {"cover":"cover","hero":"hero","rival":"actor:rival","tiles":"tile:g","models":"tile:t"}
 	var focus: Control = slot
 	if slots.has(command):
 		for i in slot.item_count:
@@ -321,11 +334,13 @@ func _bind(binding: Dictionary) -> void:
 	if _key().begins_with("species:") and entry.get("actions",{}).has(1):
 		binding.animated = true
 	cfg.standalone.assets[_key()] = binding
+	cfg.standalone.get("home_menu",{}).erase(_key())
 	_preview()
 	status.text = "Assigned to "+slot.text+". Save settings to keep this change."
 
 func _reset_slot() -> void:
 	cfg.standalone.assets.erase(_key())
+	cfg.standalone.get("home_menu",{}).erase(_key())
 	_preview()
 	status.text = "Default restored. Save settings to keep this change."
 

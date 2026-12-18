@@ -7,7 +7,7 @@ make -j2 -C misc/ctr/standalone
 export MTE_CTR_HOME="$PWD/misc/ctr/standalone/build"
 ```
 
-The first build stages the libctru revision pinned in `dual_runtime/setup.py`. The build downloads and verifies the pinned citro3d and picasso sources, assembles `field.v.pica` on the host and links the shader and renderer into the 3DS program. See [the citro3d license](citro3d.txt). Set `CROSS` to an absolute tool prefix if arm-none-eabi-gcc is outside PATH. The Makefile reuses dual_runtime's startup code and build directory. Avoid concurrent builds of those two targets. Put a trusted Project_CTR makerom 0.19 executable named `makerom` (Windows uses `makerom.exe`) beside `mte.elf`. The Windows editor archive includes both tools in its own ctr directory.
+The first build stages the libctru revision pinned in `dual_runtime/setup.py`. The build downloads and verifies the pinned citro3d and picasso sources, assembles `field.v.pica` on the host and links the shader and renderer into the 3DS program. See [the citro3d license](citro3d.txt). Set `CROSS` to an absolute tool prefix if arm-none-eabi-gcc is outside PATH. The Makefile reuses dual_runtime's startup code and build directory. Avoid concurrent builds of those two targets. Put a trusted Project_CTR makerom 0.19 executable named `makerom` (Windows uses `makerom.exe`) beside `mte.elf`. Put the matching host executable from [Epicpkmn11/bannertool v1.2.2](https://github.com/Epicpkmn11/bannertool/releases/tag/v1.2.2) there too. Name it `bannertool` on Linux or `bannertool.exe` on Windows. The Windows editor includes all three files in its ctr directory. The same directory is used for builds with a diagnostic mte.elf. See [HOME Menu artwork](../mapwork/README.md#home-menu-banner-and-icons).
 
 ```sh
 godot --headless --path misc/ctr/fieldkit --import
@@ -29,7 +29,7 @@ The resident prefix includes battle tables, map metadata, event kinds and refere
 godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- memory /tmp/cove/project.mteproj
 ```
 
-For an ARM diagnostic, run `make -C misc/ctr/standalone stream-checks`, put makerom next to the resulting `build/stream-checks/mte.elf` and point `MTE_CTR_HOME` there for the test build only. Build either CIA with a project containing at least four linked maps and different scenery and trainers. Install in a separate Azahar profile. The diagnostic visits every map forward and backward, verifies page eviction, texture and weight residency and vertex counts, then displays the peak page bytes for comparison with the monitor.
+For an ARM diagnostic, run `make -C misc/ctr/standalone stream-checks`, put makerom and bannertool next to the resulting `build/stream-checks/mte.elf` and point `MTE_CTR_HOME` there for the test build only. Build either CIA with a project containing at least four linked maps and different scenery and trainers. Install in a separate Azahar profile. The diagnostic visits every map forward and backward, verifies page eviction, texture and weight residency and vertex counts, then displays the peak page bytes for comparison with the monitor.
 
 ### Standalone map capacity
 
@@ -44,7 +44,7 @@ godot --headless --path misc/ctr/fieldkit --script res://tests/world_capacity_te
 make -C misc/ctr/standalone capacity-checks
 ```
 
-Place makerom alongside `build/capacity-checks/mte.elf` and point `MTE_CTR_HOME` at that directory only for diagnostic builds. Build and install the linked world using each CIA option in turn. The diagnostic crosses all 4,095 forward doors, checks page eviction and visited bits, saves at map 4,096, reloads, then uses the atlas and Fly in both directions. Verify the pass message on the upper screen and the last map on the lower screen. Ship the ordinary `build/mte.elf`.
+Place makerom and bannertool alongside `build/capacity-checks/mte.elf` and point `MTE_CTR_HOME` at that directory only for diagnostic builds. Build and install the linked world using each CIA option in turn. The diagnostic crosses all 4,095 forward doors, checks page eviction and visited bits, saves at map 4,096, reloads, then uses the atlas and Fly in both directions. Verify the pass message on the upper screen and the last map on the lower screen. Ship the ordinary `build/mte.elf`.
 
 ### Large standalone CIA
 
@@ -198,13 +198,13 @@ MTE9 adds move effects, item parameters, per-species training, wild items, regio
 
 The first six partners travel together. A checksummed save extension stores each partner’s IVs, EVs and four learned moves, where and how it was caught, the seen species, Repel steps and Exp. Share. Older party saves recover the level-based moves and use 15 IVs and zero EVs. The original single-partner format reconstructs the collection and starts with full PP. Keep a copy before updating. Older runtimes cannot load a newly written save. Keep move, item, species, event and map indices stable.
 
-From the repository root, build the normal runtime first and place makerom alongside it. Then run the following commands. The optional final argument to the editor test is your own Rev 2 image for a read-only profile check.
+From the repository root, build the normal runtime first and place makerom and bannertool alongside it. Then run the following commands. The optional final argument to the editor test is your own Rev 2 image for a read-only profile check.
 
 ```sh
 export MTE_CTR_HOME="$PWD/misc/ctr/standalone/build"
 godot --headless --path misc/ctr/fieldkit --script res://tests/field_battle_test.gd -- /tmp/trail.mtepack /tmp/trail.cia
 make -C misc/ctr/standalone field-checks
-cp "$MTE_CTR_HOME/makerom" "$MTE_CTR_HOME/field-checks/"
+cp "$MTE_CTR_HOME/makerom" "$MTE_CTR_HOME/bannertool" "$MTE_CTR_HOME/field-checks/"
 MTE_CTR_HOME="$MTE_CTR_HOME/field-checks" godot --headless --path misc/ctr/fieldkit --script res://tests/field_battle_test.gd -- /tmp/checks.mtepack /tmp/checks.cia
 ```
 
@@ -254,7 +254,7 @@ From the repository root, use the normal runtime and makerom for the playable sa
 export MTE_CTR_HOME="$PWD/misc/ctr/standalone/build"
 godot --headless --path misc/ctr/fieldkit --script res://tests/multi_battle_test.gd -- /tmp/reef.mtepack /tmp/reef.cia
 make -C misc/ctr/standalone multi-checks
-cp "$MTE_CTR_HOME/makerom" "$MTE_CTR_HOME/multi-checks/"
+cp "$MTE_CTR_HOME/makerom" "$MTE_CTR_HOME/bannertool" "$MTE_CTR_HOME/multi-checks/"
 MTE_CTR_HOME="$MTE_CTR_HOME/multi-checks" godot --headless --path misc/ctr/fieldkit --script res://tests/multi_battle_test.gd -- /tmp/private.mtepack /tmp/private.cia "$LOCAL_IMAGE"
 ```
 
@@ -272,7 +272,7 @@ From the repository root, build the normal ARM application and place makerom bes
 export MTE_CTR_HOME="$PWD/misc/ctr/standalone/build"
 godot --headless --path misc/ctr/fieldkit --script res://tests/ability_rules_test.gd -- /tmp/Ability-Lab.cia /tmp/Ability-Lab.mtepack
 make -C misc/ctr/standalone ability-checks
-cp "$MTE_CTR_HOME/makerom" "$MTE_CTR_HOME/checks/"
+cp "$MTE_CTR_HOME/makerom" "$MTE_CTR_HOME/bannertool" "$MTE_CTR_HOME/checks/"
 MTE_CTR_HOME="$MTE_CTR_HOME/checks" godot --headless --path misc/ctr/fieldkit --script res://tests/ability_rules_test.gd -- /tmp/Ability-Checks.cia
 ```
 

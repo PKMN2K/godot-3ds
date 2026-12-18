@@ -4,6 +4,7 @@ const Battle = preload("battle_data.gd")
 const Context = preload("context.gd")
 const Rules = preload("pokemon_rules.gd")
 const Sequence = preload("res://opening/sequence.gd")
+const HomeArt = preload("home_art.gd")
 const TARGET := "standalone-3ds"
 const TERRAIN := "gpscwbtrfxh"
 const TILE_NAMES := ["Lawn", "Path", "Sand", "Stone", "Water", "Bridge", "Tree", "Rock", "Fence", "Flowers", "Tall grass"]
@@ -56,7 +57,7 @@ static func template(title: String) -> Dictionary:
 const IMPACTS := ["hit:physical","hit:special"]
 
 static func image_only(slot: String) -> bool:
-	return slot in ["icon","cover"] or slot in IMPACTS
+	return slot in HomeArt.SIZES or slot=="cover" or slot in IMPACTS
 
 static func slots(species: Dictionary) -> Dictionary:
 	var result := {"icon":"Launcher icon","cover":"Title background","hero":"Player"}
@@ -68,6 +69,8 @@ static func slots(species: Dictionary) -> Dictionary:
 		result["species:" + key] = "Partner  /  " + species[key].name
 	result[IMPACTS[0]]="Battle impact  /  Physical"
 	result[IMPACTS[1]]="Battle impact  /  Special"
+	result["icon_small"]="HOME Menu  /  Small icon"
+	result["banner"]="HOME Menu  /  Banner"
 	return result
 
 static func media_path(path: String) -> bool:
@@ -85,6 +88,8 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 	var data = cfg.get("standalone")
 	if not data is Dictionary or not data.get("uid") is String or not data.get("assets") is Dictionary:
 		return "Missing standalone game settings."
+	var home_issue := HomeArt.validate(data.get("home_menu",{}))
+	if home_issue: return home_issue
 	var uid: String = data.uid
 	if uid.length() != 5 or not uid.begins_with("E") or uid != uid.to_upper() or not uid.is_valid_hex_number(false):
 		return "Use a five-digit hexadecimal ID between E0000 and EFFFF."
@@ -144,7 +149,7 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 		if ref.has("animated") and (not ref.animated is bool or not slot.begins_with("species:") or not rel.ends_with(".glb")):
 			return "Only partner GLBs support embedded battle animations."
 		if image_only(slot) and not Sequence.valid_path(rel):
-			return "Use a PNG, JPG or WebP for the title, launcher and battle impacts."
+			return "Use a PNG, JPG or WebP for HOME Menu art, the title and battle impacts."
 		if verified.has(rel):
 			continue
 		var file := FileAccess.open(Context.root.path_join(rel), FileAccess.READ)

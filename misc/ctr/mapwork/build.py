@@ -14,6 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parent
 PORY = "34a6f21ee6da5e8237ce6f5d597c23bc3c7f2394019dadd0662f9b6400e45fba"
 GODOT = "3bb6f61990672c9ed6c2ed314e807685a8e4401328afa6e8df3b1240b74d6f62"
+BANNERTOOL = "e4259c08fe8944ebadd5f4b96f9a8603e5427338074cfc46323fbbc3410d51ed"
 MAIN = "ctrmap.setup.MteMaps"
 
 
@@ -228,6 +229,9 @@ EDITOR_FILES = {
     "mte/asset_catalog.gd",
     "mte/asset_backup.gd",
     "mte/asset_zip.gd",
+    "mte/home_art.gd",
+    "mte/home_menu.gd",
+    "mte/home_editor.gd",
     "mte/independent.gd",
     "mte/independent_art.gd",
     "mte/independent_build.gd",
@@ -301,13 +305,19 @@ def check_editor(folder):
                 raise ValueError(f"MTE-OR requires both Nintendo 3DS displays in {name}")
 
 
-def package(pory, godot, output, jar, runtime):
+def include_bannertool(out, tools):
+    out.writestr("MTE-OR/ctr/bannertool.exe", tools.read("windows-x86_64/bannertool.exe"))
+    out.write(ROOT / "bannertool.txt", "MTE-OR/notices/bannertool.txt")
+
+
+def package(pory, godot, tools, output, jar, runtime):
     header = runtime.read_bytes()[:20]
     if header[:6] != b"\x7fELF\x01\x01" or header[18:] != b"\x28\x00":
         raise ValueError("Expected the 32-bit ARM standalone runtime")
     check_editor(ROOT.parent / "fieldkit")
     with ZipFile(output, "x", ZIP_DEFLATED) as out:
         out.write(runtime, "MTE-OR/ctr/mte.elf")
+        include_bannertool(out, tools)
         for name in godot.namelist():
             path = name.removeprefix("Godot-CTR/")
             if editor_dependency(path):
@@ -354,6 +364,7 @@ def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("porymap", type=Path)
     args.add_argument("--godot", type=Path)
+    args.add_argument("--bannertool", type=Path, default=Path("bannertool.zip"), help="Epicpkmn11 v1.2.2 ZIP")
     args.add_argument("--windows-editor", "--windows", dest="windows", type=Path, help="Windows authoring tools only")
     args.add_argument("--jar", type=Path)
     args.add_argument("--runtime", type=Path, default=ROOT.parent / "standalone/build/mte.elf")
@@ -366,8 +377,8 @@ def main():
             a.jar.parent.mkdir(parents=True, exist_ok=True)
             a.jar.write_bytes(jar)
         if a.windows:
-            with checked(a.godot, GODOT) as godot:
-                package(pory, godot, a.windows, jar, a.runtime)
+            with checked(a.godot, GODOT) as godot, checked(a.bannertool, BANNERTOOL) as tools:
+                package(pory, godot, tools, a.windows, jar, a.runtime)
 
 
 if __name__ == "__main__":

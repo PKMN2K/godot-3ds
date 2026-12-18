@@ -2,6 +2,20 @@
 
 MTE-OR offers standalone games and edits to an existing Omega Ruby Rev 2 game. Source projects use Porymap3D 0.5 for native map and event editing. The companion runs in its own desktop window. Studio selects the project and zone, syncs saved edits, creates portable checkpoints and builds a dual-screen game card.
 
+## HOME Menu banner and icons
+
+1. Extract the complete Windows editor to a fresh folder. Run **Open-MTE-OR.cmd** and open or create a standalone project. Choose **Presentation → Game title** to set the title and publisher.
+2. Choose **Presentation → HOME Menu banner & icon**. The editor starts with your existing launcher icon or the built-in flower tile. Both icon previews use the same 48 × 48 and 24 × 24 RGB565 layout as the Omega Ruby Rev 2 application icon.
+3. Choose **48 × 48**, then **Import…** for PNG, JPEG or WebP artwork up to 4096 pixels per side and 16 MiB. **Fill frame** crops and **Fit inside** adds margins. Adjust zoom and X/Y position. The background color fills transparent icon pixels. Click or drag on the enlarged icon to paint. Right-click to sample a color. **Erase** reveals the image below your brush strokes. **Clear** removes the paint layer.
+4. Check the **24 × 24** preview. It follows the larger icon automatically. Select it to paint corrections or import a separate picture. **Reset** discards the current size's import and edits, restoring the automatic image. Undo and redo apply to the current painting session. Switching sizes, importing or resetting starts a fresh undo history.
+5. The banner generator uses your title and large icon on a pixel landscape. Change **Sky** to recolor it. **Import…** uses your own full banner. **Use title art** copies the current in-game title background assignment into the banner slot, where you can crop it separately. **Generate** returns to the automatic layout. Keep important details near the center. The preview shows the 256 × 128 artwork at twice its resolution. The 3DS HOME Menu controls final framing.
+6. Sound defaults to silence. To use a jingle, add it under **Assets → Music & cries**, return to the HOME Menu editor and select it. **Play** previews the first 2.5 seconds or the entire clip if shorter. Longer clips fade out at the cutoff. The editor sends the mono project clip to both channels of a 24 kHz stereo banner sound. It checks the channel count, duration and samples before packaging.
+7. Choose **Save settings** or press **Ctrl+S**. Both **Build → Build .cia…** and **Build → Build large .cia…** embed and verify the artwork. Rebuild the game after each edit. A checkpoint includes these settings and their source assets. Keep your installation ID to preserve access to existing saves.
+
+**Export ZIP…** writes the current draft to a new archive with `banner.bnr`, `icon.smdh`, the three PNGs and `sound.wav`. Exporting a draft leaves the saved settings unchanged. Use this for review or handoff. Building a CIA takes care of packaging automatically.
+
+The bundled [bannertool](https://github.com/Epicpkmn11/bannertool/releases/tag/v1.2.2) creates a static textured banner. The template uses the game's uppercase bitmap alphabet. Import your own lettering as artwork for other scripts, custom logos or exact typography. MTE-OR writes the original Unicode title and publisher into the icon metadata and encodes the two independently editable icon sizes. The in-game title screen and the **New from 3DS** workflow are separate.
+
 ## Find a tool
 
 The same ten menus stay at the top of Studio in both project types. The row below shows the open project, current tool and build format. Hover over a disabled command to see what it needs. Press **Ctrl+O** to open a project and **Ctrl+S** to save the current tool. Use **Project → Save checkpoint** for a portable copy.
@@ -14,7 +28,7 @@ The same ten menus stay at the top of Studio in both project types. The row belo
 | Database | Edit Pokémon, Pokédex entries, abilities, natures, types and matchups. Standalone projects also have moves, trainers and items |
 | Characters | Edit trainer animations, place NPCs or assign standalone player and rival artwork |
 | Assets | Import music and cries, assign artwork or open the map tools for models and scenery |
-| Presentation | Edit the game label or choose standalone title artwork and introduction |
+| Presentation | Edit the game label, HOME Menu banner and icons, title screen and introduction |
 | Game Settings | Change startup settings or reattach the original .3ds |
 | Playtest | Validate project data and find the dual-screen test instructions |
 | Build | Check standalone memory, build a standard or large .cia, build a cartridge .3ds, or find the last build |
@@ -311,7 +325,7 @@ Save the project and open **Build → Memory Usage Monitor…**. It compiles a r
 | --- | --- |
 | Overview | The **20 MiB** resident budget covers the project header, database, battle rules, evolution conditions, map settings, event references and asset and audio indexes. The bar turns amber at 85% and red above the limit. |
 | Maps | The largest caches appear first. A page holds the tile grid, collision, event details, dialog and encounters. The cache includes the current page and up to two distinct destinations in warp order, plus 48 bytes per decoded event on those maps. Art shows stored bytes. Textures and skin weights show active field memory. |
-| Build sizes | Compare compressed audio with PCM and see how much data each build streams. The estimates exclude the executable, icon, packaging and alignment. |
+| Build sizes | Compare compressed audio with PCM and see how much data each build streams. The estimates exclude the executable, HOME Menu artwork and sound, packaging and alignment. |
 
 Both builds discard distant maps. Other doors, fast travel and loading a save fetch destinations on demand. Only the current area's scenery and actors need field graphics. The game reuses shared models, releases unused textures and weights, and reads animation poses in groups of up to eight frames. For a map over the triangle budget, simplify its heaviest models or the largest battle partners.
 
@@ -415,11 +429,11 @@ Designs can span up to 8 × 8 regions. An object must fit inside one region. Who
 
 ## Build from source
 
-From misc/ctr, install Arm GNU Embedded with newlib and C++ headers, a host C++14 compiler, Make, Git, curl, sha256sum and tar for the standalone game. Use Python 3.10+ and a full JDK 17 or 21 with java on PATH. Supply the original Porymap3D-0.5-Windows-x64.zip and Godot-CTR-0.3-Windows-x64.zip packages. The script checks the SHA-256 values pinned in build.py. It patches the bundled Java sources, compiles the companion for Java 17 and retains the original sources, licenses and notices. No game files are required for packaging.
+From misc/ctr, install Arm GNU Embedded with newlib and C++ headers, a host C++14 compiler, Make, Git, curl, sha256sum and tar for the standalone game. Use Python 3.10+ and a full JDK 17 or 21 with java on PATH. Supply the original Porymap3D-0.5-Windows-x64.zip, Godot-CTR-0.3-Windows-x64.zip and [bannertool.zip](https://github.com/Epicpkmn11/bannertool/releases/download/v1.2.2/bannertool.zip) packages. The script checks the SHA-256 values pinned in build.py. It patches the bundled Java sources, compiles the companion for Java 17 and retains the original sources, licenses and notices. No game files are required for packaging.
 
 ```sh
 make -j2 -C standalone
-python3 mapwork/build.py Porymap3D-0.5-Windows-x64.zip --godot Godot-CTR-0.3-Windows-x64.zip --windows-editor MTE-OR-3DS-Editor-Windows-x64.zip
+python3 mapwork/build.py Porymap3D-0.5-Windows-x64.zip --godot Godot-CTR-0.3-Windows-x64.zip --bannertool bannertool.zip --windows-editor MTE-OR-3DS-Editor-Windows-x64.zip
 ```
 
 For a development install, use --jar MapWorkshop/app/Porymap3D.jar with the same Porymap3D ZIP. On Linux supply Java 17+, the original app/lib jars and the matching JOGL and GlueGen natives from the bundled source archive. Set MTE_MAP_HOME to the absolute companion directory if it is outside misc/ctr. On Windows use the packaged launcher configuration. The Java companion and build script are GPL-3.0-only. The Godot editor invokes the companion as a separate program.

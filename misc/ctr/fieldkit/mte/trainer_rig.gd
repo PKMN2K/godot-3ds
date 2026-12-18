@@ -134,7 +134,7 @@ func _sample(anim: Animation, tracks: Dictionary, i: int, t: float) -> Transform
 			Animation.TYPE_POSITION_3D: pos=anim.position_track_interpolate(track,t)
 			Animation.TYPE_ROTATION_3D: rot=anim.rotation_track_interpolate(track,t)
 			Animation.TYPE_SCALE_3D: size=anim.scale_track_interpolate(track,t)
-	return Transform3D(Basis(rot).scaled_local(size),pos)
+	return Transform3D(Basis(rot) * Basis.from_scale(size),pos)
 
 func _export(path: String, title: String, samples: int, anim: Animation = null) -> bool:
 	var output := FileAccess.open(path,FileAccess.WRITE)

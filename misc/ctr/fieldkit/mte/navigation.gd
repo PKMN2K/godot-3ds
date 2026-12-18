@@ -176,6 +176,8 @@ func configure(kind: String, path: String, attached: bool, busy: bool, built: bo
 			name_text = "Build .cia…" if mode=="standalone" else "Build .3ds…"
 		elif mode=="card" and command in ["event_audio","trainer_audio"]:
 			name_text = "Shared event music" if command=="event_audio" else "Shared trainer themes"
+		elif mode=="standalone" and command=="icon":
+			name_text = "HOME Menu banner & icon"
 		elif mode=="card" and command=="title":
 			name_text = "English app label"
 		elif mode=="legacy":

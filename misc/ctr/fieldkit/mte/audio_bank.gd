@@ -209,6 +209,9 @@ func _stage(name: String, kind: String, data: PackedByteArray, ext: String) -> S
 func remove_unused(id: String) -> bool:
 	if cartridge or not tracks.has(id):
 		return fail("Select a standalone library sound first.")
+	var cfg = JSON.parse_string(FileAccess.get_file_as_string(root.path_join("data/adventure.json")))
+	if cfg is Dictionary and cfg.get("standalone",{}).get("home_menu",{}).get("sound","")==id:
+		return fail("This sound is used by the HOME Menu banner. Choose another sound there first.")
 	for link in links.values():
 		if link.track==id:
 			return fail("This sound is still in use. Restore or replace its assignments first.")

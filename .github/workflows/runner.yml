@@ -45,6 +45,12 @@ jobs:
           export MTE_CTR_HOME="$PWD/misc/ctr/standalone/build"
           unzip -q "$RUNNER_TEMP/$archive" makerom -d "$MTE_CTR_HOME"
           chmod +x "$MTE_CTR_HOME/makerom"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/bannertool.zip" \
+            "https://github.com/Epicpkmn11/bannertool/releases/download/v1.2.2/bannertool.zip"
+          echo "e4259c08fe8944ebadd5f4b96f9a8603e5427338074cfc46323fbbc3410d51ed  $RUNNER_TEMP/bannertool.zip" | sha256sum --check
+          unzip -qj "$RUNNER_TEMP/bannertool.zip" linux-x86_64/bannertool -d "$MTE_CTR_HOME"
+          chmod +x "$MTE_CTR_HOME/bannertool"
+          "$GODOT" --headless --path misc/ctr/fieldkit --script res://tests/home_menu_test.gd -- "$RUNNER_TEMP/HOME build"
           editor=("$GODOT" --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd --)
           "${editor[@]}" new "$RUNNER_TEMP/Blank Bay" "Blank Bay"
           "${editor[@]}" cia "$RUNNER_TEMP/Blank Bay/project.mteproj" "$RUNNER_TEMP/Blank Bay.cia"

@@ -7,6 +7,7 @@ const Project = preload("independent.gd")
 const Store = preload("project_store.gd")
 const Motion = preload("motion_data.gd")
 const Large = preload("large_cia.gd")
+const HomeMenu = preload("home_menu.gd")
 var large: Large
 const Rig = preload("trainer_rig.gd")
 const Art = preload("independent_art.gd")
@@ -82,7 +83,6 @@ var audio := preload("audio_bank.gd").new()
 var art := Art.new()
 var buffer := StreamPeerBuffer.new()
 var asset_ids := {}
-var icon: Image
 var world_triangles := 0
 var battle := Battle.defaults({})
 var extended := false
@@ -106,38 +106,6 @@ func _text(s) -> void:
 
 static func rgb565(c: Color) -> int:
 	return ((c.r8>>3)<<11) | ((c.g8>>2)<<5) | (c.b8>>3)
-
-static func _morton(x: int,y: int) -> int:
-	var out := 0
-	for n in 3:
-		out |= ((x>>n)&1)<<(2*n)
-		out |= ((y>>n)&1)<<(2*n+1)
-	return out
-
-func _smdh(title: String, publisher: String) -> PackedByteArray:
-	var bytes := PackedByteArray()
-	bytes.resize(0x36c0)
-	bytes.encode_u32(0,0x48444d53)
-	var name := title.to_utf16_buffer()
-	var author := publisher.to_utf16_buffer()
-	for lang in 16:
-		var off := 8+512*lang
-		for j in name.size():
-			bytes[off+j] = name[j]
-			bytes[off+128+j] = name[j]
-		for j in author.size():
-			bytes[off+384+j] = author[j]
-	bytes.encode_u32(0x2018,0x7fffffff)
-	bytes.encode_u32(0x2028,1)
-	for edge in [24,48]:
-		var img := icon.duplicate() as Image
-		img.resize(edge,edge,Image.INTERPOLATE_LANCZOS)
-		var offset := 0x2040 if edge == 24 else 0x24c0
-		for y in edge:
-			for x in edge:
-				var pixel: int = ((y>>3)*(edge>>3)+(x>>3))*64+_morton(x,y)
-				bytes.encode_u16(offset+2*pixel,rgb565(Color("173940").blend(img.get_pixel(x,y))))
-	return bytes
 
 func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact := -1) -> bool:
 	var tex: Image = entry.tex
@@ -231,13 +199,12 @@ func _partners(data: Dictionary, slots: Array) -> bool:
 func _art(data: Dictionary,species: Dictionary) -> bool:
 	var entries := []
 	var partners := []
-	icon = Tiles._build("x",0).get_image()
 	for code in Project.TERRAIN:
 		var slot := "tile:"+code
 		asset_ids[slot] = entries.size()+1
 		entries.append(slot)
 	for slot in Project.slots(species):
-		if data.assets.has(slot) and not slot.begins_with("tile:") and slot != "icon":
+		if data.assets.has(slot) and not slot.begins_with("tile:") and not HomeMenu.Art.SIZES.has(slot):
 			if large and slot.begins_with("species:"):
 				partners.append(slot)
 			else:
@@ -245,11 +212,6 @@ func _art(data: Dictionary,species: Dictionary) -> bool:
 				entries.append(slot)
 	for i in partners.size():
 		asset_ids[partners[i]] = entries.size()+1+i
-	if data.assets.has("icon"):
-		var image := art.resolve(data.assets.icon)
-		if image.is_empty():
-			return _fail(art.error)
-		icon = image.tex
 	if entries.size() > 255:
 		return _fail("Use at most 255 field and title graphics including the 11 brush slots." if large else "Use at most 255 native graphics including the 11 brush slots or choose Build large .cia for partners.")
 	# Partner payloads immediately follow audio, preserving the 64-bit offsets
@@ -773,9 +735,7 @@ func _compile_world(stream: Large) -> bool:
 	return error.is_empty()
 
 func _package(folder: String, target: String, big: bool, report: Callable) -> bool:
-	var tools_dir := ProjectSettings.globalize_path("res://../ctr").simplify_path()
-	if OS.has_environment("MTE_CTR_HOME"):
-		tools_dir = OS.get_environment("MTE_CTR_HOME")
+	var tools_dir := HomeMenu.tools_dir()
 	var elf := tools_dir.path_join("mte.elf")
 	var maker := tools_dir.path_join("makerom.exe" if OS.has_feature("windows") else "makerom")
 	if not FileAccess.file_exists(elf) or not FileAccess.file_exists(maker):
@@ -783,6 +743,11 @@ func _package(folder: String, target: String, big: bool, report: Callable) -> bo
 	var cfg := Context.read_table("adventure")
 	var data: Dictionary = cfg.standalone
 	var store := Store.new()
+	var home := HomeMenu.new()
+	var library := preload("audio_bank.gd").new()
+	if not library.open(Context.root): return _fail(library.error)
+	if report.is_valid(): report.call("Preparing HOME Menu banner and icons")
+	if not home.stage(folder,cfg,Art.new(),library): return _fail(home.error)
 	var root := folder.path_join("content")
 	var rsf := RSF % [data.uid,Project.product(data.uid),data.uid]
 	if not store._write(folder.path_join("title.rsf"),rsf.to_utf8_buffer()):
@@ -791,13 +756,13 @@ func _package(folder: String, target: String, big: bool, report: Callable) -> bo
 	stream.inline_data = not big
 	if not stream.begin(folder,maker,report): return _fail(stream.error)
 	if not _compile_world(stream): return false
-	if not store._write(root.path_join("world.bin"),buffer.data_array) or not store._write(folder.path_join("icon.smdh"),_smdh(cfg.title,data.publisher)):
+	if not store._write(root.path_join("world.bin"),buffer.data_array):
 		return _fail("Could not stage the native project.")
 	if not big and not large.attach(root.path_join("world.bin")):
 		return _fail(large.error)
 	var result := folder.path_join("game.cia")
 	var log := []
-	var args := ["-f","cia","-target","t","-elf",elf,"-rsf",folder.path_join("title.rsf"),"-DASSETS="+root,"-icon",folder.path_join("icon.smdh"),"-desc","app:4","-o",result]
+	var args := ["-f","cia","-target","t","-elf",elf,"-rsf",folder.path_join("title.rsf"),"-DASSETS="+root,"-icon",folder.path_join("icon.smdh"),"-banner",folder.path_join("banner.bnr"),"-desc","app:4","-o",result]
 	if big and not large.finish(args): return _fail(large.error)
 	var rc := OS.execute(maker,args,log,true)
 	if rc != 0 or not FileAccess.file_exists(result):
@@ -825,6 +790,7 @@ func _package(folder: String, target: String, big: bool, report: Callable) -> bo
 	file.seek(content+0x150)
 	if file.get_buffer(10).get_string_from_ascii() != Project.product(data.uid):
 		return _fail("The packaged product code differs from the project.")
+	if not home.verify(file,content,folder): return _fail(home.error)
 	file.close()
 	digest = FileAccess.get_sha256(result)
 	if digest.is_empty() or FileAccess.file_exists(target) or DirAccess.dir_exists_absolute(target) or DirAccess.rename_absolute(result,target) != OK:

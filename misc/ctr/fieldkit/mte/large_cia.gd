@@ -39,7 +39,9 @@ func begin(dir: String, tool: String, progress: Callable) -> bool:
 	report = progress
 	var drive := DirAccess.open(folder)
 	if not drive: return _fail("Cannot open the build folder.")
-	fat = drive.get_filesystem_type().to_upper() in ["FAT","FAT32","VFAT","MSDOS"]
+	# The Windows editor uses Godot 4.4, which lacks this query.
+	# On those builds the checked writes below still catch volume limits.
+	fat = drive.has_method("get_filesystem_type") and str(drive.call("get_filesystem_type")).to_upper() in ["FAT","FAT32","VFAT","MSDOS"]
 	root = folder.path_join("stream")
 	return DirAccess.make_dir_absolute(root)==OK or _fail("Cannot stage streaming data.")
 
