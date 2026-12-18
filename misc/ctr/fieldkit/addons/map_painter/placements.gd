@@ -96,7 +96,7 @@ func encounters(maps: Dictionary, id: String) -> void:
 	_dialog.ok_button_text = "Apply encounters"
 	_catalog = _table("species")
 	_hint("%s   •   Wild encounters" % maps[id].get("name", id))
-	_hint("Each habitat rolls separately. Cave floor covers walkable land outside tall grass.")
+	_hint("Each habitat and rod has its own weights. Add a row for each rod you want available here.")
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(804, 240) * _scale
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL

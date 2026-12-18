@@ -51,7 +51,8 @@ func route(image: String) -> void:
 	field.events=[{"kind":"trainer","name":"Scout","id":"scout","at":[13.5,9.5],"actor":"trainer"}]
 	field.encounters=[{"id":"dew","levels":[2,2],"weight":5,"formation":"horde","guest":"moss"},
 		{"id":"dew","levels":[5,6],"weight":3,"method":"surf","formation":"double"},
-		{"id":"dew","levels":[3,4],"weight":2,"method":"fish"}]
+		{"id":"dew","levels":[3,4],"weight":2,"method":"fish"},
+		{"id":"dew","levels":[5,5],"weight":1,"method":"super_rod","formation":"double","guest":"moss"}]
 	field.paint={"ground":[],"detail":[]}
 	for z in 18:
 		var ground := ""

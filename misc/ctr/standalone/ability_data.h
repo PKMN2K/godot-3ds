@@ -49,7 +49,8 @@ enum RuleEvent {
 	AE_TERRAIN,
 	AE_MAP,
 	AE_STEP,
-	AE_ENCOUNTER
+	AE_ENCOUNTER,
+	AE_FISHING
 };
 enum { AL_ALWAYS,
 	AL_TURN,
@@ -131,7 +132,7 @@ static bool valid_ability_test(const Instruction *line, int event) {
 }
 static bool valid_ability_action(const Instruction *line, int event) {
 	int op = line->op, a = line->a, b = line->b, c = line->c;
-	if (event == AE_ENCOUNTER) {
+	if (event == AE_ENCOUNTER || event == AE_FISHING) {
 		return op == AA_RATE && a <= 200 && !b && !c;
 	}
 	if (event >= AE_MAP && op != AA_HEAL && op != AA_CURE && op != AA_PP) {
@@ -169,7 +170,7 @@ static bool read_rules(Ability *ability) {
 	ability->rules = cursor;
 	for (int i = 0; i < ability->count; i++) {
 		const AbilityRule *r = take(sizeof(AbilityRule));
-		if (!r || r->event > AE_ENCOUNTER || !r->chance || r->chance > 100 || r->limit > AL_BATTLE ||
+		if (!r || r->event > AE_FISHING || !r->chance || r->chance > 100 || r->limit > AL_BATTLE ||
 				(r->event >= AE_MAP && r->limit) || r->any > 1 || !r->threshold || r->threshold >= 100 ||
 				r->reserved || r->tests > 6 || !r->effects || r->effects > 6 || !take((r->tests + r->effects) * sizeof(Instruction))) {
 			return false;

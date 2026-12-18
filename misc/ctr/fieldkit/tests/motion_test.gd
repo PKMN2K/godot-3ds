@@ -103,10 +103,10 @@ func test_model(dir: String, args: PackedStringArray) -> void:
 		check(store._json(Context.table_path("maps"),maps),"Add trainer")
 		print("Rig workspace ",temp)
 	if not sample:
-		for id in range(5,9):
+		for id in range(5,12):
 			var target := Motion.FOLDER+"/hero-%d.p3a"%id
 			check(Store.allowed(target) and store._write(Context.root.path_join(target),FileAccess.get_file_as_bytes(rest)),"Assign "+Motion.PLAYER[id-1])
-		check(Motion.files(Context.root).size()==5,"Idle plus four riding actions")
+		check(Motion.files(Context.root).size()==8,"Idle, four riding and three fishing actions")
 	var reader := Catalog.new()
 	check(reader.collect(Context.root,PackedStringArray(),Callable()),reader.error)
 	check(reader.files.any(func(item): return item.path.ends_with("hero-1.p3a") and item.entry.begins_with("Animation/")),"Animation in asset backup")
@@ -134,7 +134,7 @@ func run() -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	for path in ["animations/mte/hero-1.p3a","animations/mte/field-172-3.p3a","animations/mte/battle-27-7.p3a","animations/mte/actor-guide-2.p3a"]:
 		check(Store.allowed(path),"Checkpoint accepts "+path)
-	for path in ["animations/mte/../hero-1.p3a","animations/mte/actor-guide-4.p3a","animations/mte/field-1-0.p3a","animations/mte/hero-9.p3a","animations/mte/field-01-1.p3a","animations/mte/file.blend","animations/mte/hero-1-1.p3a"]:
+	for path in ["animations/mte/../hero-1.p3a","animations/mte/actor-guide-4.p3a","animations/mte/field-1-0.p3a","animations/mte/hero-12.p3a","animations/mte/field-01-1.p3a","animations/mte/file.blend","animations/mte/hero-1-1.p3a"]:
 		check(not Store.allowed(path),"Checkpoint rejects "+path)
 	var ui = Studio.instantiate()
 	root.add_child(ui)

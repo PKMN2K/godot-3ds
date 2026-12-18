@@ -49,6 +49,7 @@ In **Assets → Game artwork**, assign a self-contained skinned GLB to the playe
 | Player | Idle loops while still. Walk and Run span two steps per cycle. Hold B on a map that allows running. Run falls back to Walk, then Idle. |
 | Player on a bike | Mach Bike and Acro Bike each play one pedal cycle per two tiles. Acro hop spans one trick. It falls back to Acro Bike. |
 | Player on water | Surf loops at 30 samples per second, including when stopped. |
+| Player fishing | Fishing cast plays once in 12 ticks. Fishing wait loops and Fishing bite spans the response window. The runtime supplies the rod and float. |
 | NPC | Idle loops on the map. Conversation plays while speaking to that event. Characters using the same role share its assignments. |
 | Player and opposing trainer | Battle entrance plays once before commands. The longer action determines the duration. Press A, B or tap the lower screen to skip. |
 
@@ -94,7 +95,7 @@ In standalone, open the lower-screen World Map with **Start** or tap its header.
 | Mach Bike | **Start → Y**. Keep room to coast when you release the controls. Select the same bike again to walk. |
 | Acro Bike | **Start → R**. Release to stop. Hold **B** to hop. Add a direction to hop forward, hop sideways or turn around in place. Hops respect walls, water and occupied cells. |
 | Surf | Face an adjacent open water tile on a map that permits Surf. Choose **A → Surf** or **Start → L**. Tilt the Circle Pad lightly for slow travel. Steer onto passable dry land to dismount. |
-| Fish | Face open water with a fishing table. Press **A**, then **X** if offered a choice at the shore. On the water, **A** casts directly. |
+| Fish | Face open water with a fishing table. Press **A**, then **X** if offered a choice at the shore. While surfing, press **A**. Choose a rod when more than one is available. |
 
 At the shore, press **A** and use **Left / Right** or tap the arrows to choose a partner. Confirm **Surf** with **A**. The menu lists party members who know Surf (move 57). Projects without that move in the party can use any partner on maps that allow Surf. **Start → L** and event commands take the first eligible partner. Switching your battle lead leaves the current rider in place.
 
@@ -110,6 +111,16 @@ Enable **Bicycle** in **Map Properties**. In **World → Maps & terrain**, use t
 | Slope N, S, W or E | The arrows point uphill. Keep the bottom clear. Ride a Mach Bike up the arrows and keep steering until you reach the top. Approaching on foot or on an Acro Bike sends you sliding down. |
 
 Rails and slopes have no random wild encounters. A save on a rail resumes on the Acro Bike. The game completes a slide before accepting menu input.
+
+### Set up fishing in standalone
+
+In **Wild encounters**, add rows for **Old Rod**, **Good Rod** or **Super Rod**. Each rod has its own species, level ranges and relative weights. For example, two Good Rod rows with weights 3 and 1 give the first species three chances in four. The other rods are unaffected. Existing Fishing rows become Old Rod rows. A map offers only rods with entries. A single rod casts automatically. No inventory item is required.
+
+Face open water and choose Fish. Use **Up / Down** and **A**, or tap a rod. Wait for **A bite!**, then press **A** or tap before the bar empties. The wait varies from one to four seconds after the cast. The shortest response window is about a third of a second. Rocks or banks beside the float improve the chance of a bite, as do the hours from 04:00 to 10:59 and 18:00 to 19:59 on the console clock.
+
+In the standalone ability editor, add the **Suction Cups / Sticky Hold** preset to the lead partner’s ability to double the bite rate. **Roll a fishing bite** affects fishing alone. A rate of 100% keeps the usual odds, 0% prevents bites and 200% doubles the odds up to a guaranteed bite.
+
+Hook another encounter from the same spot to extend the chain. You can change rods or run from the battle. Each previous hook gives the next primary encounter two extra shiny checks, up to 40 extra checks. Moving to another tile, missing a bite, reeling too soon, canceling a cast or reloading clears the chain.
 
 ## Add a cry or music
 
@@ -331,7 +342,7 @@ In **Wild encounters** choose a habitat for each row. Weights are relative withi
 | Tall grass | Paint the tall grass detail or use an existing grass rectangle. Older rows default to grass. |
 | Cave floor | Walk on passable land outside tall grass. Add these rows only where you want encounters across the floor. |
 | Surfing | Allow Surf, face open water and press **Start** then **L** to board. |
-| Fishing | Face open water and press **A**. Choose **X** if the shore menu opens. Press **A** again or tap within 1.2 seconds of the bite. Press **B** to cancel. Fishing needs a table and no rod item. |
+| Fishing | Face open water and press **A**. Choose **X** if the shore menu opens. Choose a rod if prompted. Press **A** again or tap as soon as the float dips. Press **B** to cancel. |
 
 Use **Database → Moves** to set priority, accuracy, stat changes including accuracy and evasion, conditions, recoil and drain. Select a move effect for protection, recovery, a nonlethal attack, bad poison, a higher critical rate, multiple hits, a guaranteed hit or a five-turn weather change. Protection gets priority +4 when selected. You can override priority.
 

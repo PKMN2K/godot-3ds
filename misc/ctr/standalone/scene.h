@@ -499,6 +499,7 @@ static void surf_board(void) {
 	disc(0, .162f, .441f, .096f, .108f, ink(0xff853a));
 }
 
+static float rod_lift(void);
 // Built-in field characters have articulated feet and arms. Everything is
 // generated in local space so the same geometry works from any viewpoint.
 static void traveler(int style, float gait, float lift) {
@@ -542,6 +543,14 @@ static void traveler(int style, float gait, float lift) {
 	}
 	for (int i = -1; i <= 1; i += 2) {
 		float x = i * .209f, z = bike ? .285f : -gait * i * .122f;
+		if (hero && mode == FISHING && i == 1) {
+			float grip = .66f + rod_lift() * .35f;
+			puff(x, .725f, 0, .087f, .09f, .09f, coat, 2);
+			ring(x, .74f, 0, .08f, .08f, .24f, .55f, .14f, .067f, .07f, coat, 1, 2);
+			ring(.24f, .55f, .14f, .067f, .07f, .22f, grip, .31f, .059f, .059f, band, 1, 2);
+			puff(.22f, grip, .31f, .075f, .075f, .075f, skin, 2);
+			continue;
+		}
 		if (bike) {
 			puff(x * 1.18f, .797f, .308f, .077f, .079f, .082f, skin, 2);
 			ring(x * 1.18f, .805f, .302f, .072f, .083f, x, .727f + bounce, 0, .091f, .11f, coat, 1, 2);
@@ -617,6 +626,16 @@ static void bike_transform(float x, float y, float z, float yaw, float scale, fl
 static int field_clip(const TrainerMotion *rig, bool hero, bool speaking) {
 	int slot = speaking ? 2 : 1;
 	if (hero) {
+		if (mode == FISHING) {
+			int phase = fishing.bite ? FISH_BITE : fishing_ticks() < CAST_TICKS ? FISH_CAST
+																				: FISH_WAIT;
+			if (rig->slot[phase].samples) {
+				return phase;
+			}
+			if (rig->slot[FISH_WAIT].samples) {
+				return FISH_WAIT;
+			}
+		}
 		if (travel == 3) {
 			slot = acro_bike ? ACRO_RIDE : MACH_RIDE;
 			if (walk.trick && rig->slot[ACRO_HOP].samples) {
@@ -637,7 +656,12 @@ static void draw_person(int id, int style, float x, float y, float z, float faci
 		if (n) {
 			uint64_t elapsed = speaking && slot == 2 ? motion_clock - speaker_start : motion_clock;
 			float sample = (float)(elapsed % ((uint64_t)(n - 1) * SYSCLOCK_ARM11)) / SYSCLOCK_ARM11;
-			if (slot == ACRO_HOP) {
+			if (slot == FISH_CAST || slot == FISH_BITE) {
+				int duration = slot == FISH_CAST ? CAST_TICKS : fishing.window;
+				sample = (n - 1) * fminf(1.f, (float)fishing_ticks() / max2(1, duration - 1));
+			} else if (slot == FISH_WAIT) {
+				sample = max2(0, fishing_ticks() - (fishing.bite ? 0 : CAST_TICKS)) % (n - 1);
+			} else if (slot == ACRO_HOP) {
 				sample = (n - 1) * (1.f - (float)step / stepTicks);
 			} else if (style == 0 && slot != 1 && slot != SURF_RIDE) {
 				sample = .5f * (n - 1) * walk.cycle;
@@ -995,6 +1019,75 @@ static void event_shapes(const Map *m, float player_x, float player_z) {
 		draw_person(v->art, style, v->x, height_at(m, v->x, v->y), v->y, yaw, 0, 0, mode == MESSAGE && j == speaker_event);
 	}
 }
+// Two crossed strips keep a thin rod or line visible as the camera turns.
+static void strand(Point a, Point b, float w, uint32_t color) {
+	quad(pt(a.x - w, a.y, a.z), pt(a.x + w, a.y, a.z), pt(b.x + w, b.y, b.z), pt(b.x - w, b.y, b.z), ink(color));
+	quad(pt(a.x, a.y - w, a.z - w), pt(a.x, a.y + w, a.z + w), pt(b.x, b.y + w, b.z + w), pt(b.x, b.y - w, b.z - w), ink(color));
+}
+static float cast_fraction(void) {
+	return fishing.bite ? 1.f : fminf(1.f, (float)fishing_ticks() / CAST_TICKS);
+}
+static float rod_lift(void) {
+	if (fishing.bite) {
+		return -.13f - .06f * sinf(fishing_ticks() * .74f);
+	}
+	float t = cast_fraction();
+	return .32f * sinf(t * 3.14159265f) + .018f * sinf(fishing_ticks() * .23f);
+}
+static void fishing_gear(const Map *m, float x, float height, float z) {
+	// Work in the player's local coordinates, ending at the center of the
+	// water tile even when the Circle Pad stopped partway across the bank.
+	float dx = face_dx[face], dz = face_dz[face];
+	float gx = game.x + dx * fishing.distance, gz = game.y + dz * fishing.distance;
+	float tx = (gx - x) * dz - (gz - z) * dx, tz = (gx - x) * dx + (gz - z) * dz;
+	float water = height_at(m, gx, gz) - height;
+	float t = cast_fraction(), lift = rod_lift();
+	float flex = fishing.bite ? .20f : .07f;
+	float angle = .57f + lift * 2.f + (1 - t) * .48f;
+	float arc = fminf(1.20f, tz * .77f);
+	float forward = arc * cosf(angle), up = arc * sinf(angle);
+	Point grip = pt(.22f, .66f + lift * .35f, .31f);
+	Point last = grip;
+	int start = cursor3d;
+	strand(pt(.22f, grip.y - .12f, .15f), grip, .04f, 0x41364c);
+	puff(.22f, grip.y - .07f, .34f, .068f, .068f, .06f, 0xffae36, 2);
+	for (int i = 1; i <= 6; ++i) {
+		float f = i / 6.f;
+		Point next = pt(grip.x, grip.y + up * f - flex * f * f, grip.z + forward * f);
+		strand(last, next, .035f - .020f * f, i % 3 ? 0x294353 : 0xff9825);
+		last = next;
+	}
+	Point tip = last;
+	float h = water + .084f + .028f * sinf(fishing_ticks() * .32f);
+	if (fishing.bite) {
+		h -= .11f + .06f * sinf(fishing_ticks() * .78f);
+	}
+	float flight = fmaxf(0, (t - .35f) / .65f);
+	Point bob = pt(tip.x + flight * (tx - tip.x), tip.y + (h - tip.y) * flight * flight, tip.z + flight * (tz - tip.z));
+	for (int i = 1; i <= 6; ++i) {
+		float f = i / 6.f;
+		Point next = pt(tip.x + (bob.x - tip.x) * f, tip.y + (bob.y - tip.y) * f - .24f * f * (1.f - f), tip.z + (bob.z - tip.z) * f);
+		strand(last, next, .012f, 0xfff4ba);
+		last = next;
+	}
+	puff(bob.x, bob.y, bob.z, .117f, .11f, .117f, 0xfff6d8, 2);
+	taper(bob.x, bob.y, bob.z, .116f, .116f, .095f, .062f, 0xfa4539);
+	taper(bob.x, bob.y + .09f, bob.z, .029f, .029f, .109f, .024f, 0xffbc3b);
+	if (t >= 1) {
+		float wave = (fishing_ticks() % 19) / 19.f;
+		float r = .17f + .33f * wave;
+		ring(tx, water + .013f, tz, r, r, tx, water + .013f, tz, r + .035f, r + .035f, 0xc0faff, 1, 1);
+		if (fishing.bite) {
+			for (int i = 0; i < SIDES; i += 2) {
+				float u = fmodf(wave + i * .24f, 1.f);
+				float spread = .12f + .36f * u;
+				puff(tx + spread * circleX[i], water + 1.6f * u * (1 - u), tz + spread * circleZ[i], .042f, .076f, .042f, 0xd3ffff, 3);
+			}
+		}
+	}
+	transform(x, height, z, walk.heading, 1);
+	sendBatch(start, &paper);
+}
 static void world_view(void) {
 	const Map *m = maps + game.map;
 	float x = mode == TITLE ? game.x : walk.x, z = mode == TITLE ? game.y : walk.z;
@@ -1011,13 +1104,17 @@ static void world_view(void) {
 		float pitch = walk.view.pitch * (TAU / 360.f);
 		float offset = walk.view.shift / 18.f;
 		float back = offset * sinf(pitch);
-		pose(walk.focus_x - back * sinf(orbit), height + offset * cosf(pitch), walk.focus_z - back * cosf(orbit),
+		float pan = mode == FISHING ? cast_fraction() * fishing.distance * .38f : 0;
+		pose(walk.focus_x + pan * face_dx[face] - back * sinf(orbit), height + offset * cosf(pitch), walk.focus_z + pan * face_dz[face] - back * cosf(orbit),
 				orbit, pitch, walk.view.distance / 18.f, 3.73205081f);
 	}
 	// Reserve geometry for the lead and interface even on saturated maps.
 	int reserve = motions[player].bones ? max2(12500, meshes[player].n + 6) : 12500;
 	if (travel) {
 		reserve += 2400;
+	}
+	if (mode == FISHING) {
+		reserve += 2300;
 	}
 	vertexLimit = CAPACITY - reserve - 11500;
 	scenery(m);
@@ -1054,6 +1151,9 @@ static void world_view(void) {
 		if (!player) {
 			return;
 		}
+	}
+	if (mode == FISHING) {
+		fishing_gear(m, x, height, z);
 	}
 	float stride = !travel && walk.moving ? sinf(walk.cycle * TAU * .5f) : 0;
 	draw_person(player, 0, x, height, z, walk.heading, stride, fabsf(stride), false);

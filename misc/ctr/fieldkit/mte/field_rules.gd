@@ -1,13 +1,19 @@
 @tool
 extends RefCounted
 ## These wire indices match standalone/field_data.h. Keys survive renames.
-const HABITATS := {"grass":"Tall grass","cave":"Cave floor","surf":"Surfing","fish":"Fishing"}
+const HABITATS := {"grass":"Tall grass","cave":"Cave floor","surf":"Surfing","fish":"Old Rod","good_rod":"Good Rod","super_rod":"Super Rod"}
 const ITEMS := {"heal":"Restore HP","catch":"Capture","hold":"Held or key item","cure":"Cure status","revive":"Revive","repel":"Repel"}
 const BALLS := {"normal":"Standard","great":"Great • 1.5×","ultra":"Ultra • 2×","net":"Net • Water or Bug","dive":"Dive • water","nest":"Nest • low level","repeat":"Repeat • owned","timer":"Timer • long battle","quick":"Quick • first turn","dusk":"Dusk • night or cave","master":"Always catches","heal":"Heal after capture"}
 const HELD := {"none":"None","leftovers":"Recover 1/16 each turn","oran":"Restore 10 HP once","sitrus":"Restore 1/4 HP once","lum":"Cure status once","band":"Boost physical power","glasses":"Boost special power","sash":"Survive at full HP once"}
 const CURES := {"any":"Any major condition","sleep":"Sleep","paralysis":"Paralysis","freeze":"Freeze","burn":"Burn","poison":"Poison"}
 const SKILLS := {"normal":"Standard","swift":"Never miss","crit":"High critical rate","mercy":"Leave at least 1 HP","guard":"Protect this turn","recover":"Restore half HP","barrage":"Hit 2–5 times","toxic":"Badly poison","rain":"Call rain","sun":"Bring sunlight","sand":"Raise sandstorm","hail":"Start hail"}
 const STAGES := ["","atk","def","spa","spd","spe","accuracy","evasion"]
+
+# The low two bits remain the original habitat. Reserve the high word
+# for the rod so battle formation and the guest species stay independent.
+static func habitat_code(method: String) -> int:
+	var index := HABITATS.keys().find(method)
+	return index if index <= 3 else 3 | ((index - 3) << 16)
 
 static func parameter(row: Dictionary) -> int:
 	match row.effect:

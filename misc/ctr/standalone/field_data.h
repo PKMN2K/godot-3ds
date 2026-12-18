@@ -35,7 +35,9 @@
 enum { GRASS,
 	CAVE,
 	SURF,
-	FISH };
+	FISH, // Old Rod, including existing "fish" rows
+	GOOD_ROD,
+	SUPER_ROD };
 enum { MEDICINE,
 	CAPSULE,
 	HOLD,
@@ -75,11 +77,19 @@ enum { REGULAR,
 	SAND,
 	HAIL };
 static int habitat(const Map *map, int index) {
-	return map->methods ? map->methods[index] & 3 : GRASS;
+	int code = map->methods ? map->methods[index] : 0;
+	return (code & 3) + (code >> 16);
+}
+static int encounter_guest(int code) {
+	return ((code & 0xffff) >> 4) - 1;
 }
 static bool valid_habitat(const Map *m, int i, bool multi) {
 	int code = m->methods ? m->methods[i] : 0;
-	return code >= 0 && (multi ? (code / 16 <= num_species && (code & 15) < 12 && (code < 16 || (code & 12))) : code <= FISH);
+	if (code < 0 || (code >> 16) > SUPER_ROD - FISH || (code >= 65536 && (code & 3) != FISH)) {
+		return false;
+	}
+	code &= 0xffff;
+	return multi ? code / 16 <= num_species && (code & 15) < 12 && (code < 16 || (code & 12)) : code <= FISH;
 }
 static bool item_valid(const Item *item) {
 	int param = item->param;

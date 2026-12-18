@@ -36,7 +36,10 @@
 enum { MACH_RIDE = 5,
 	ACRO_RIDE,
 	SURF_RIDE,
-	ACRO_HOP };
+	ACRO_HOP,
+	FISH_CAST,
+	FISH_WAIT,
+	FISH_BITE };
 typedef struct {
 	uint8_t joint[4], weight[4];
 } Influence;
@@ -47,7 +50,7 @@ typedef struct {
 typedef struct {
 	int bones;
 	const Influence *weights;
-	TrainerClip slot[ACRO_HOP + 1];
+	TrainerClip slot[FISH_BITE + 1];
 } TrainerMotion;
 static TrainerMotion motions[256];
 
@@ -60,7 +63,7 @@ static int read_motions(void) {
 			return 0;
 		}
 		rig->bones = bounded(1, TRAINER_BONES);
-		int max_slot = id == player ? ACRO_HOP : 3;
+		int max_slot = id == player ? FISH_BITE : 3;
 		int clips = bounded(1, max_slot);
 		int vertices = art[id].count * 3;
 		rig->weights = take(vertices * sizeof(Influence));

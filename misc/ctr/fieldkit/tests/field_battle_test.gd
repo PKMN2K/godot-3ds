@@ -1,5 +1,7 @@
 extends SceneTree
 ## A small playable route. Pass output checkpoint and CIA paths to build it.
+const FieldRules = preload("res://mte/field_rules.gd")
+const AbilityRules = preload("res://mte/ability_rules.gd")
 const Brush = preload("res://addons/map_painter/brush.gd")
 const Tiles = preload("res://addons/map_painter/tiles.gd")
 const Store = preload("res://mte/project_store.gd")
@@ -55,6 +57,7 @@ func route() -> void:
 	Brush.line(field,"detail",Vector2i(17,4),Vector2i(19,4),">",1)
 	for brush in Brush.TRAVEL:
 		check(Brush.layer(brush)=="detail" and Tiles._build(brush,0).get_width()==16,"Travel brush "+brush)
+	check(FieldRules.habitat_code("fish")==3 and FieldRules.habitat_code("good_rod")==65539 and FieldRules.habitat_code("super_rod")==131075,"Independent rod and formation bits")
 	field.encounters[2].method="missing"
 	check(not Records.validate("maps",field).is_empty(),"Invalid habitat rejected")
 	field.encounters[2].method="fish"
@@ -128,6 +131,25 @@ func run() -> void:
 		check(not build.compile_world(),"Invalid Surf pace rejected")
 		paced.moss.surf_pace=3
 		write("species",paced)
+		if "--fishing" in args:
+			var pond := Context.read_table("maps")
+			pond.start.name="Reedwater Pier"
+			pond.start.world.rate=0
+			pond.start.events=[]
+			pond.start.encounters.append_array([
+				{"id":"moss","levels":[4,5],"weight":1,"method":"good_rod"},
+				{"id":"moss","levels":[6,7],"weight":3,"method":"super_rod"},
+				{"id":"dew","levels":[7,8],"weight":1,"method":"super_rod"}])
+			Brush.rectangle(pond.start,"detail",Vector2i(11,11),Vector2i(11,11),"r")
+			Brush.rectangle(pond.start,"detail",Vector2i(16,14),Vector2i(16,14),"r")
+			Brush.rectangle(pond.start,"ground",Vector2i(10,8),Vector2i(17,9),"b")
+			Brush.rectangle(pond.start,"detail",Vector2i(10,8),Vector2i(11,9),".")
+			write("maps",pond)
+			var config := Context.read_table("adventure")
+			var book: Dictionary = config.standalone.battle
+			book.abilities.Ripple.rules=AbilityRules.parse(AbilityRules.PRESETS["Suction Cups / Sticky Hold"],book.types).rules
+			book.abilities.Ripple.description="Doubles the chance of a bite while fishing."
+			write("adventure",config)
 		if "--travel" in args or "--terrain" in args:
 			var demo := Context.read_table("maps")
 			demo.start.world.rate=0

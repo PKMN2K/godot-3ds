@@ -882,6 +882,7 @@ enum { TITLE,
 	PARTY,
 	ATLAS,
 	SHORE,
+	RODS,
 	FISHING,
 	SCANNER,
 	JOURNAL,
@@ -996,6 +997,7 @@ static void next_trainer(void) {
 	Member m = trainers[trainer_id].party[party_index];
 	challenge(m.id, m.level);
 }
+static void break_cast_chain(void);
 static void start_trainer(int idx, int event) {
 	speaker_event = event;
 	speaker_start = motion_clock;
@@ -1005,6 +1007,7 @@ static void start_trainer(int idx, int event) {
 		return;
 	}
 	reset_search(true);
+	break_cast_chain();
 	trainer_id = idx;
 	party_index = 0;
 	next_trainer();
@@ -1091,6 +1094,7 @@ static void interact(void) {
 	}
 }
 static void locate(void) {
+	break_cast_chain();
 	const Map *m = &maps[game.map];
 	visited |= UINT64_C(1) << game.map;
 	viewPreset = m->camera;
@@ -1188,7 +1192,7 @@ static void atlas_input(uint32_t down, int tx, int ty) {
 	}
 }
 static void shore_input(uint32_t down, int tx, int ty) {
-	bool fish = encounter_weight(maps + game.map, FISH) > 0;
+	bool fish = available_rods() != 0;
 	if ((down & KEY_TOUCH) && ty >= 105 && ty < 148 && tx >= 16 && tx < 304) {
 		down |= fish ? (uint32_t[]){ KEY_A, KEY_X, KEY_B }[(tx - 16) / 96] : tx < 160 ? KEY_A
 																					  : KEY_B;
@@ -1209,6 +1213,7 @@ static void shore_input(uint32_t down, int tx, int ty) {
 }
 
 static void arrive(void) {
+	break_cast_chain();
 	bool repelling = field_log.repel > 0;
 	if (repelling) {
 		field_log.repel--;
@@ -1264,6 +1269,9 @@ static void arrive(void) {
 }
 #include "battle.h"
 static void adjust_hidden(void) {
+	if (trainer_id < 0 && wild_kind == FISH) {
+		fishing_rolls(&enemy);
+	}
 	if (search.hidden) {
 		enemy = search.pending;
 		enemy_held = search.held;
@@ -1431,7 +1439,14 @@ static void input(uint32_t held, int tx, int ty) {
 		scanner_input(down, tx, ty);
 		return;
 	}
+	if (mode == RODS) {
+		rod_input(down, tx, ty);
+		return;
+	}
 	if (mode == FISHING) {
+		if ((down & KEY_TOUCH) && !fishing.bite && ty >= 183 && ty < 227 && tx >= 12 && tx < 308) {
+			down |= KEY_B;
+		}
 		reel(down);
 		return;
 	}
@@ -1790,8 +1805,57 @@ static void atlas(void) {
 		center(bottom, x + 26, 213, buttons[i], 1, i == 5 ? NIGHT : WHITE, 8);
 	}
 }
+static void rod_menu(void) {
+	int mask = available_rods();
+	rect(bottom, 0, 0, 320, 240, NIGHT);
+	label(bottom, 17, 17, "FISHING", 2, WHITE, 12);
+	char line[32];
+	snprintf(line, sizeof line, "Chain  %d", fishing.chain);
+	label(bottom, 217, 21, line, 1, MINT, 16);
+	for (int i = 0; i < 3; ++i) {
+		bool active = mask & (1 << i), chosen = fishing.rod == FISH + i;
+		int y = 49 + i * 44;
+		panel(bottom, 12, y, 296, 40, chosen ? MINT : INK);
+		label(bottom, 28, y + 13, rod_name(FISH + i), 2, chosen ? NIGHT : active ? WHITE
+																				 : CYAN,
+				13);
+		if (!active) {
+			label(bottom, 195, y + 16, "Unavailable", 1, CYAN, 16);
+		} else if (chosen) {
+			label(bottom, 260, y + 14, ">", 2, NIGHT, 1);
+		}
+	}
+	panel(bottom, 12, 190, 103, 42, INK);
+	panel(bottom, 119, 190, 189, 42, GOLD);
+	center(bottom, 63, 207, "B Back", 1, WHITE, 12);
+	center(bottom, 214, 207, "A   Cast line", 1, NIGHT, 19);
+}
+static void fishing_panel(void) {
+	int ticks = fishing_ticks();
+	bool bite = fishing.bite, casting = !bite && ticks < CAST_TICKS;
+	char line[48];
+	rect(bottom, 0, 0, 320, 240, NIGHT);
+	label(bottom, 16, 14, rod_name(fishing.rod), 2, WHITE, 12);
+	snprintf(line, sizeof line, "Chain  %d", fishing.chain);
+	label(bottom, 217, 18, line, 1, MINT, 16);
+	panel(bottom, 12, 45, 296, 122, INK);
+	center(bottom, 160, 76, bite ? "A bite!" : casting ? "Casting..."
+													   : "Waiting...",
+			2, bite ? GOLD : WHITE, 20);
+	if (bite) {
+		rect(bottom, 44, 113, 232, 9, NIGHT);
+		rect(bottom, 44, 113, 232 * max2(0, fishing.window - ticks) / fishing.window, 9, GOLD);
+	} else {
+		for (int i = 0; i < 3; i++) {
+			oval(bottom, 137 + i * 23, 117, 4, 4, (ticks / 9) % 3 == i ? MINT : NIGHT);
+		}
+	}
+	center(bottom, 160, 142, bite ? "A or tap to reel in!" : "Wait for the float to dip.", 1, WHITE, 42);
+	panel(bottom, 12, 183, 296, 44, bite ? GOLD : INK);
+	center(bottom, 160, 199, bite ? "A   Reel in" : "B   Cancel", 2, bite ? NIGHT : CYAN, 20);
+}
 static void shore_menu(void) {
-	bool fish = encounter_weight(maps + game.map, FISH) > 0;
+	bool fish = available_rods() != 0;
 	int w = fish ? 96 : 144;
 	panel(bottom, 8, 36, 304, 120, NIGHT);
 	center(bottom, 160, 48, "At the shore", 2, WHITE, 22);
@@ -1968,11 +2032,10 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 			scanner_page();
 		} else if (mode == SHORE) {
 			shore_menu();
+		} else if (mode == RODS) {
+			rod_menu();
 		} else if (mode == FISHING) {
-			bool bite = clock_ms - cast_time >= (uint32_t)bite_delay;
-			panel(bottom, 12, 58, 296, 100, NIGHT);
-			center(bottom, 160, 85, bite ? "A bite!" : "Waiting...", 2, bite ? GOLD : WHITE, 22);
-			center(bottom, 160, 122, bite ? "A or tap to reel in!" : "B   Reel in the line", 1, MINT, 38);
+			fishing_panel();
 		} else if (mode == MESSAGE) {
 			panel(top, 6, 143, 388, 94, NIGHT);
 			label(top, 19, 151, heading, 2, GOLD, 29);

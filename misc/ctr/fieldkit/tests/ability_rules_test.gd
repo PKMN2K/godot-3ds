@@ -37,7 +37,7 @@ func test_language(book: Dictionary) -> void:
 				r["conditions" if test else "effects"] = [Rules.instruction(op,test,types,event)]
 				var converted := Rules.parse(Rules.source([r]),types)
 				check(converted.has("rules") and converted.rules==[r],"Round trip "+event+" "+op)
-	for bad in ["on enter 1 every all","on hurt 0 every all\ndo heal self 1",
+	for bad in ["on fishing 100 every all\ndo pp 1","on fishing 100 every all\ndo rate 201","on enter 1 every all","on hurt 0 every all\ndo heal self 1",
 			"on map 100 battle all\ndo heal self 1","on leave 30 entry any\nif contact yes\ndo cure self",
 			"on threshold 100 turn all 101\ndo cure self","on hit 30 turn any\ndo lower foe hp 1",
 			"on incoming 100 every all\nif move unknown\ndo reduce 101","on step 100 every all\ndo heal foe 5",
@@ -90,6 +90,8 @@ func run() -> void:
 	panel.controls.add.pressed.emit()
 	choose(panel.controls.event,"encounter")
 	check(panel.rules[0].effects==[["rate",50]] and not panel.controls.has("limit"),"Field-only defaults")
+	choose(panel.controls.event,"fishing")
+	check(panel.rules[0].effects==[["rate",200]] and not panel.controls.has("limit"),"Fishing-only bite rate")
 	choose(panel.controls.event,"threshold")
 	panel.controls.threshold.value = 45
 	choose(panel.controls.limit,"battle")

@@ -267,7 +267,7 @@ func _map(row: Dictionary, maps: Array, species: Array, items: Array, trainers: 
 			_word(value)
 	if field_rules:
 		for entry in wild:
-			var method:=FieldRules.HABITATS.keys().find(entry.get("method","grass"))
+			var method:=FieldRules.habitat_code(entry.get("method","grass"))
 			if multi:
 				method+=4*Profiles.PartySizes.keys().find(entry.get("formation","single"))+16*(species.find(entry.get("guest",""))+1)
 			_word(method)

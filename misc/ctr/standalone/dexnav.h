@@ -133,8 +133,8 @@ static void search_for(int index) {
 		say("DexNav", "Encounter this species first.", SCANNER);
 		return;
 	}
-	if (method == FISH) {
-		say("DexNav", "Fish from shore for this species.", SCANNER);
+	if (method >= FISH) {
+		say(rod_name(method), "Face open water and use this rod to find the species.", SCANNER);
 		return;
 	}
 	if (method == SURF && travel != 4) {
@@ -227,7 +227,7 @@ static void lure_horde(void) {
 	reset_search(true);
 	wild_kind = method;
 	wild_group = 2;
-	wild_guest = (m->methods[chosen] >> 4) - 1;
+	wild_guest = encounter_guest(m->methods[chosen]);
 	trainer_id = -1;
 	party_index = 0;
 	challenge(e->id, e->lo + roll(e->hi - e->lo + 1));

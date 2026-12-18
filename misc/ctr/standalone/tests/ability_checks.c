@@ -147,6 +147,14 @@ static void verify_rules(void) {
 		rng = seed;
 		REQUIRE(ability_event(0, AE_ENCOUNTER, NULL, 0, false, 80) == (wanted == 29 ? 100 : 80));
 	}
+	static const uint8_t suction[] = {
+		AE_FISHING, 100, 0, 0, 33, 0, 1, 0, AA_RATE, 200, 0, 0
+	};
+	a->rules = suction;
+	REQUIRE(ability_event(0, AE_FISHING, NULL, 0, false, 49) == 98);
+	REQUIRE(ability_event(0, AE_FISHING, NULL, 0, false, 69) == 100);
+	REQUIRE(ability_event(0, AE_ENCOUNTER, NULL, 0, false, 49) == 49);
+	REQUIRE(!valid_ability_action(&(Instruction){ AA_PP, 1, 0, 0 }, AE_FISHING));
 	REQUIRE(!valid_ability_action(&(Instruction){ AA_CHIP, 1, 10, 0 }, AE_STEP));
 	REQUIRE(!valid_ability_test(&(Instruction){ AT_MOVE, 255, 0, 0 }, AE_HIT));
 	REQUIRE(!valid_ability_action(&(Instruction){ AA_RAISE, 0, 0, 1 }, AE_ENTER));

@@ -10,9 +10,9 @@ const EVENTS := {
 	"hit":"After dealing damage", "hurt":"After taking move damage", "ko":"Knock out a foe",
 	"threshold":"HP falls to or below", "status":"Gain a status condition", "end":"End of turn",
 	"weather":"Weather changes", "terrain":"Terrain changes", "map":"Enter a map",
-	"step":"Complete a field step", "encounter":"Roll a wild encounter"
+	"step":"Complete a field step", "encounter":"Roll a wild encounter", "fishing":"Roll a fishing bite"
 }
-const FIELD := ["map","step","encounter"]
+const FIELD := ["map","step","encounter","fishing"]
 const MOVES := ["before","outgoing","incoming","hit","hurt","ko"]
 const LIMITS := {"every":"Every time","turn":"Once per turn","entry":"Once per entry","battle":"Once per battle"}
 const TESTS := {
@@ -53,7 +53,8 @@ const PRESETS := {
 	"Rain Caller":"on enter 100 every all\ndo weather rain",
 	"Rain Recovery":"on end 100 every all\nif weather rain\ndo heal self 6",
 	"Grass Power":"on outgoing 100 every all\nif terrain grassy\nif move grass\ndo boost 50",
-	"Quiet Steps":"on encounter 100 every all\ndo rate 50"
+	"Quiet Steps":"on encounter 100 every all\ndo rate 50",
+	"Suction Cups / Sticky Hold":"on fishing 100 every all\ndo rate 200"
 }
 
 static func options(kind: String, types: Dictionary, event: String) -> Dictionary:
@@ -83,7 +84,7 @@ static func allowed(event: String, test: bool) -> Dictionary:
 		else:
 			if event in FIELD:
 				if op not in ["heal","cure","pp","rate"]: continue
-				if (op=="rate") != (event=="encounter"): continue
+				if (op=="rate") != (event in ["encounter","fishing"]): continue
 			elif op in ["rate","pp"]: continue
 			if op in ["boost","reduce"] and event not in ["outgoing","incoming"]: continue
 		fields[op] = (TESTS if test else ACTIONS)[op][0]
@@ -101,6 +102,7 @@ static func instruction(op: String, test: bool, types: Dictionary, event: String
 static func new_rule(event := "enter") -> Dictionary:
 	var effect := ["raise","self","atk",1]
 	if event=="encounter": effect = ["rate",50]
+	elif event=="fishing": effect = ["rate",200]
 	elif event in FIELD: effect = ["heal","self",5]
 	elif event in ["outgoing","incoming"]: effect = ["boost" if event=="outgoing" else "reduce",25]
 	return {"event":event,"chance":100,"limit":"every","match":"all","threshold":33,

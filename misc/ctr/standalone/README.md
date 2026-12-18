@@ -70,6 +70,28 @@ The saved cell determines whether the player is on water. Field save version 1 c
 
 The runtime does not execute retail map scripts, replicate every horde camera condition or reproduce every battle animation. Encounter, battle and capture calculations are independent implementations.
 
+### Fishing
+
+The standalone build uses a separate weighted table per rod. Legacy `fish` rows select the Old Rod. The other keys are `good_rod` and `super_rod`. Bits 16–17 of the encounter word select the rod (0, 1 or 2) when the low two bits are 3. Bits 2–3 still encode formation and bits 4–15 encode the optional guest. Fishing remains a single habitat for battle and capture effects.
+
+| Omega Ruby USA Rev 2 reference | Observation |
+| --- | --- |
+| DllFieldEventFishing.cro 0x1400, 0x15d4, 0x17e0 and 0x1688 | Wait for 30, 45, 60, 75, 90, 105 or 120 field ticks. A bite permits 10, 25, 40, 55 or 60 ticks to react. |
+| DllFieldEventFishing.cro 0x17fc and DllField.cro 0x97e60–0x97eb4 | Rods use columns 5–7. All 68 fishing zones in a/0/1/3 store 50 for each rod. Subtract one, add bonuses and accept rolls strictly below the rate out of 100. |
+| .code 0xe7ca8 and DllFieldEventFishing.cro 0xb0c–0xc54 | Add 20 points from 04:00 through 10:59 and 18:00 through 19:59. Each qualifying neighbor of the float adds 20, excluding the direction back to the angler. |
+| DllField.cro 0x9a858 and 0x7dcb4 | Abilities 21 and 60 double the result for fishing. Cap at 100. Assign the Suction Cups / Sticky Hold preset to reproduce this in standalone. |
+| DllField.cro 0x7df40, 0xe5b30 and DllFieldEventFishing.cro 0xe58, 0x1190 | Each prior hook adds two personality checks, capped at 20 links. Count the current hook after generating the encounter. A failed cast breaks the chain. |
+
+Run the local measurement with Unicorn 2 and the same revision as the travel check. The fourth input is optional. The probe verifies file digests, supplies controlled rolls, hours, ability and terrain inputs, then executes the relevant ARM branches.
+
+~~~sh
+python3 misc/ctr/standalone/tests/fishing_reference.py /path/to/decompressed.code /path/to/DllField.cro /path/to/DllFieldEventFishing.cro /path/to/a/0/1/3
+~~~
+
+Standalone maps offer rods based on their encounter rows. The float uses two open water tiles ahead or one in shallow water. Blocked or dry cardinal neighbors stand in for the original terrain queries. The 12-tick cast, lower-screen prompts, 3D prop placement and player action slots 9–11 are local choices. The timers use a 30 Hz field clock starting the response window at the visible cue. Extra shiny checks use the existing 1-in-4096 generator on the primary encounter. Changing rods and fleeing preserve the chain. Leaving the tile, starting a trainer battle, canceling, missing or reloading resets it. The chain is temporary.
+
+For a playable fishing test pass `--fishing` after the two output paths to `field_battle_test.gd` with the production runtime. At Reedwater Pier, press A then X and pick a rod. The lead ability and the rock at the starting spot guarantee a bite. Hook a Good Rod encounter, catch it or run, then try a Super Rod from the same position. Check the chain counter, early and late inputs and fishing while surfing.
+
 ### Standalone field and battle checks
 
 MTE9 adds move effects, item parameters, per-species training, wild items, regional numbers, Pokédex text and one habitat ID per encounter row. A presence word after evolution data indicates whether a motion block follows. The compiler still emits MTE6, MTE7 or MTE8 for projects that only need those features. Keep the wire indices in `field_rules.gd` and `field_data.h` synchronized.
@@ -86,7 +108,7 @@ cp "$MTE_CTR_HOME/makerom" "$MTE_CTR_HOME/field-checks/"
 MTE_CTR_HOME="$MTE_CTR_HOME/field-checks" godot --headless --path misc/ctr/fieldkit --script res://tests/field_battle_test.gd -- /tmp/checks.mtepack /tmp/checks.cia
 ```
 
-Use a fresh Azahar profile with both displays visible. The diagnostic image runs the ARM checks at boot and writes a test save to its emulated SD card. The production target excludes the checks. In the playable image step left, choose Bag and throw a Flash orb on turn one. Check the registration, level gain and move choice. Save and load. Face the water below the start and choose Surf or Fish, or face right to challenge the Scout. For a movement test without random encounters, pass `--travel` as the third user argument to the playable field test instead of an image. For the dedicated rail and slope course, pass `--terrain` to the playable build. Walk north for a slip, ride north on Mach for a climb or go west on Acro to reach the parallel rails. Fish for a Mosskit to try a faster Surf user. Use the usual encounter rate for the ARM diagnostic. The four habitats and item controls are covered in the [Studio guide](../fieldkit/mte/README.md#standalone-encounters-and-battles).
+Use a fresh Azahar profile with both displays visible. The diagnostic image runs the ARM checks at boot and writes a test save to its emulated SD card. The production target excludes the checks. In the playable image step left, choose Bag and throw a Flash orb on turn one. Check the registration, level gain and move choice. Save and load. Face the water below the start and choose Surf or Fish, or face right to challenge the Scout. For a movement test without random encounters, pass `--travel` as the third user argument to the playable field test instead of an image. For the dedicated rail and slope course, pass `--terrain` to the playable build. Walk north for a slip, ride north on Mach for a climb or go west on Acro to reach the parallel rails. Fish for a Mosskit to try a faster Surf user. Use the usual encounter rate for the ARM diagnostic. The habitat and item controls are covered in the [Studio guide](../fieldkit/mte/README.md#standalone-encounters-and-battles).
 
 The formulas are independent implementations. See the [Generation VI and VII capture reference](https://www.dragonflycave.com/mechanics/gen-vi-vii-capturing/) for shake and critical rolls. This runtime uses floating-point capture modifiers and a subset of the original game’s bonuses. It does not reproduce every rounding boundary or the original RNG.
 

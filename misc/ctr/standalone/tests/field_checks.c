@@ -51,6 +51,118 @@ enum { TONIC,
 	REVIVER };
 static FieldSave saved;
 
+static void fishing_ticket(int ticket) {
+	uint32_t seed = 0;
+	do {
+		rng = ++seed;
+	} while (roll(100) != ticket);
+	rng = seed;
+}
+static void check_fishing(void) {
+	uint64_t now = motion_clock;
+	uint32_t seed = rng;
+	Map *m = maps + game.map;
+	int n = m->ne;
+	const int *old = m->methods;
+	int rows[] = { FISH, FISH | (1 << 16), FISH | (2 << 16) };
+	const int waits[] = { 30, 45, 60, 75, 90, 105, 120 };
+	const int windows[] = { 10, 25, 40, 55, 60 };
+	for (int i = 0; i < 7; ++i) {
+		REQUIRE(bite_wait(i) == waits[i]);
+	}
+	for (int i = 0; i < 5; ++i) {
+		REQUIRE(bite_window(i) == windows[i]);
+	}
+	for (int h = 0; h < 24; ++h) {
+		int base = h < 4 ? 49 : h <= 10 ? 69
+				: h < 18				? 49
+				: h < 20				? 69
+										: 49;
+		REQUIRE(fishing_rate(h, 0) == base && fishing_rate(h, 1) == base + 20);
+		REQUIRE(fishing_rate(h, 2) == min2(100, base + 40) && fishing_rate(h, 3) == 100);
+	}
+	REQUIRE(bonus_rolls(0) == 0 && bonus_rolls(1) == 2 && bonus_rolls(19) == 38 && bonus_rolls(20) == 40 && bonus_rolls(9999) == 40);
+	Partner p = lead;
+	p.training.shiny = 0;
+	uint32_t shiny_seed = 0;
+	do {
+		rng = ++shiny_seed;
+	} while (roll(4096));
+	rng = shiny_seed;
+	fishing.chain = 0;
+	fishing_rolls(&p);
+	REQUIRE(!p.training.shiny && rng == shiny_seed);
+	fishing.chain = 1;
+	fishing_rolls(&p);
+	REQUIRE(p.training.shiny);
+	mode = FIELD;
+	face = 1;
+	REQUIRE(!cast_line() && mode == FIELD);
+	face = 0;
+	REQUIRE(available_rods() == 1 && cast_line() && mode == FISHING);
+	REQUIRE(fishing.rod == FISH && fishing.distance == 2 && fishing_cover() == 0);
+	TrainerMotion pose = { 0 };
+	pose.slot[FISH_WAIT].samples = 2;
+	REQUIRE(field_clip(&pose, true, false) == FISH_WAIT);
+	pose.slot[FISH_CAST].samples = pose.slot[FISH_BITE].samples = 7;
+	REQUIRE(field_clip(&pose, true, false) == FISH_CAST && field_clip(&pose, false, false) == 1);
+	motion_clock += (uint64_t)(CAST_TICKS + fishing.wait - 1) * SYSCLOCK_ARM11;
+	reel(0);
+	REQUIRE(mode == FISHING && !fishing.bite && field_clip(&pose, true, false) == FISH_WAIT);
+	reel(KEY_A);
+	REQUIRE(mode == MESSAGE && !fishing.chain && strstr(note, "Too soon"));
+	// Seed just the bite roll to keep the test independent of the RTC.
+	REQUIRE(cast_line());
+	fishing_ticket(99);
+	motion_clock += (uint64_t)(CAST_TICKS + fishing.wait) * SYSCLOCK_ARM11;
+	reel(0);
+	REQUIRE(mode == MESSAGE && strstr(note, "nibble") && !fishing.chain);
+	REQUIRE(cast_line());
+	fishing_ticket(0);
+	motion_clock += (uint64_t)(CAST_TICKS + fishing.wait) * SYSCLOCK_ARM11;
+	reel(0);
+	REQUIRE(mode == FISHING && fishing.bite && field_clip(&pose, true, false) == FISH_BITE);
+	motion_clock += (uint64_t)fishing.window * SYSCLOCK_ARM11;
+	reel(KEY_A);
+	REQUIRE(mode == MESSAGE && strstr(note, "slipped") && !fishing.chain);
+	m->methods = rows;
+	REQUIRE(available_rods() == 7 && valid_habitat(m, 1, false) && valid_habitat(m, 2, true));
+	REQUIRE(cast_line() && mode == RODS);
+	rod_input(KEY_UP, -1, -1);
+	REQUIRE(fishing.rod == SUPER_ROD);
+	rod_input(KEY_DOWN, -1, -1);
+	REQUIRE(fishing.rod == FISH);
+	rod_input(KEY_TOUCH, 87, 105);
+	REQUIRE(mode == FISHING && fishing.rod == GOOD_ROD);
+	reel(KEY_B);
+	REQUIRE(mode == FIELD);
+	REQUIRE(choose_encounter(m, GOOD_ROD, 2) == 1 && choose_encounter(m, SUPER_ROD, 0) == 2);
+	rows[1] = FISH | (2 << 16);
+	REQUIRE(available_rods() == 5 && cast_line() && fishing.rod == FISH);
+	rod_input(KEY_TOUCH, 52, 105);
+	REQUIRE(mode == RODS && fishing.rod == FISH);
+	rod_input(KEY_DOWN, -1, -1);
+	REQUIRE(fishing.rod == SUPER_ROD);
+	rod_input(KEY_B, -1, -1);
+	REQUIRE(mode == FIELD);
+	rows[1] = SURF | (1 << 16);
+	REQUIRE(!valid_habitat(m, 1, true));
+	rows[1] = FISH | (3 << 16);
+	REQUIRE(!valid_habitat(m, 1, false));
+	rows[1] = FISH | (2 << 16) | (2 << 4) | 4;
+	REQUIRE(valid_habitat(m, 1, true) && encounter_guest(rows[1]) == 1 && !valid_habitat(m, 1, false));
+	m->ne = 0;
+	REQUIRE(!cast_line());
+	m->methods = old;
+	m->ne = n;
+	fishing.chain = 8;
+	grace_steps = 1;
+	arrive();
+	REQUIRE(!fishing.chain);
+	mode = TITLE;
+	motion_clock = now;
+	rng = seed;
+}
 static void check_field(void) {
 	const Map *m = maps + game.map;
 	REQUIRE(m->ne == 3 && m->chance == 100);
@@ -64,17 +176,20 @@ static void check_field(void) {
 	REQUIRE(ground_method(cell(m, game.x, game.y + 1)) == SURF);
 	travel = 0;
 	face = 0;
-	REQUIRE(cast_line() && mode == FISHING);
-	reel(KEY_A);
-	REQUIRE(mode == MESSAGE);
-	REQUIRE(cast_line());
-	clock_ms = cast_time + bite_delay + 1201;
-	reel(0);
-	REQUIRE(mode == MESSAGE);
-	REQUIRE(cast_line());
-	clock_ms = cast_time + bite_delay;
-	reel(KEY_TOUCH);
-	REQUIRE(mode == BATTLE && wild_kind == FISH && enemy.id == 0);
+	uint64_t now = motion_clock;
+	for (int i = 1; i <= 2; ++i) {
+		REQUIRE(cast_line() && mode == FISHING);
+		motion_clock += (uint64_t)(CAST_TICKS + fishing.wait) * SYSCLOCK_ARM11;
+		fishing_ticket(0);
+		reel(0);
+		REQUIRE(fishing.bite && fishing.chain == i - 1);
+		motion_clock += (uint64_t)(fishing.window - 1) * SYSCLOCK_ARM11;
+		reel(i == 1 ? KEY_TOUCH : KEY_A);
+		REQUIRE(mode == BATTLE && wild_kind == FISH && enemy.id == 0 && fishing.chain == i);
+		mode = FIELD;
+	}
+	motion_clock = now;
+	break_cast_chain();
 	mode = BAG;
 	choice = SPRAY;
 	choose_item(KEY_A);
@@ -734,6 +849,7 @@ static void verify_field(void) {
 	train(&p, species + 1);
 	train(&p, species + 1);
 	REQUIRE(p.training.ev[1] == 252);
+	check_fishing();
 	check_field();
 	check_catches();
 	check_saves();

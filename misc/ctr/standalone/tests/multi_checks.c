@@ -72,7 +72,11 @@ static void cast_move(int pos, int serial, int to) {
 static void exercise_scanner(void) {
 	int x = game.x, y = game.y;
 	open_scanner();
-	REQUIRE(mode == SCANNER && search.count == 3);
+	REQUIRE(mode == SCANNER && search.count == 4);
+	const Map *route = maps + game.map;
+	REQUIRE(habitat(route, 3) == SUPER_ROD && encounter_guest(route->methods[3]) == 1);
+	REQUIRE(((route->methods[3] >> 2) & 3) == 1 && encounter_weight(route, FISH) == 2 && encounter_weight(route, SUPER_ROD) == 1);
+	REQUIRE(choose_encounter(route, SUPER_ROD, 0) == 3 && choose_encounter(route, GOOD_ROD, 0) == -1);
 	scanner_input(KEY_A, -1, -1);
 	REQUIRE(mode == FIELD && search.active && search.steps == 40);
 	REQUIRE(ground_method(cell(maps + game.map, search.x, search.y)) == GRASS);
