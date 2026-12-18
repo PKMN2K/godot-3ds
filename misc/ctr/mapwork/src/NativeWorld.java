@@ -5,24 +5,27 @@ import static ctrmap.gamedef.ArchiveType.*;
 import static ctrmap.setup.MapChanges.*;
 import static ctrmap.util.LittleEndian.*;
 
-import ctrmap.*;
-import ctrmap.formats.containers.*;
-import ctrmap.formats.mapmatrix.MapMatrix;
-import ctrmap.formats.tilemap.PaintedHeights;
-import ctrmap.formats.scripts.NpcTemplates;
-import ctrmap.formats.scripts.SignWrapperInjector;
-import ctrmap.formats.scripts.ZoneScriptEdit;
-import ctrmap.formats.text.GFMessageFile;
-import ctrmap.formats.text.LocationNames;
-import ctrmap.formats.zone.*;
-import ctrmap.formats.zone.ZoneEntities.*;
-import ctrmap.gamedef.ArchiveType;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 
-/** Native operations use the same workspace transaction and archive packer as the map window. */
+import ctrmap.*;
+import ctrmap.formats.containers.*;
+import ctrmap.formats.mapmatrix.MapMatrix;
+import ctrmap.formats.scripts.NpcTemplates;
+import ctrmap.formats.scripts.SignWrapperInjector;
+import ctrmap.formats.scripts.ZoneScriptEdit;
+import ctrmap.formats.text.GFMessageFile;
+import ctrmap.formats.text.LocationNames;
+import ctrmap.formats.tilemap.PaintedHeights;
+import ctrmap.formats.zone.*;
+import ctrmap.formats.zone.ZoneEntities.*;
+import ctrmap.gamedef.ArchiveType;
+
+/**
+ * Native operations use the same workspace transaction and archive packer as the map window.
+ */
 final class NativeWorld {
 	private final WorkspaceSession ws;
 	private final Path metadata;
@@ -55,7 +58,8 @@ final class NativeWorld {
 	}
 
 	private static String decode(String s) throws IOException {
-		if (s.equals("-")) return "";
+		if (s.equals("-"))
+			return "";
 		String text = new String(Base64.getDecoder().decode(s), StandardCharsets.UTF_8);
 		check(text.length() <= 240 && text.chars().noneMatch(Character::isISOControl), "Check the name or text.");
 		return text;
@@ -86,8 +90,7 @@ final class NativeWorld {
 	}
 
 	private String[] settings(int id, ZoneHeader h) {
-		return notes.getOrDefault(id, new String[] { "" + id, "", "" + (5 + (h.townMapGroup % 11) * 9),
-			"" + (5 + (h.townMapGroup / 11 % 11) * 9), "" + bit(!h.enableSkybox && (h.mapType == 3 || h.weather == 9)), "0", "1", "", "" });
+		return notes.getOrDefault(id, new String[] { "" + id, "", "" + (5 + (h.townMapGroup % 11) * 9), "" + (5 + (h.townMapGroup / 11 % 11) * 9), "" + bit(!h.enableSkybox && (h.mapType == 3 || h.weather == 9)), "0", "1", "", "" });
 	}
 
 	// A cropped collision thumbnail for each zone. Coordinates stay relative to
@@ -96,32 +99,33 @@ final class NativeWorld {
 
 	private BitSet region(int id) throws IOException {
 		BitSet result = walkable.get(id);
-		if (result != null) return result;
+		if (result != null)
+			return result;
 		result = new BitSet(1600);
 		byte[] raw = ContainerBytes.subfile(read(FIELD_DATA, id), 0);
 		boolean[][] cells = PaintedHeights.walkableTiles(raw);
 		if (cells != null) {
 			for (int y = 0; y < 40; y++)
 				for (int x = 0; x < 40; x++)
-					if (cells[y][x]) result.set(y * 40 + x);
+					if (cells[y][x])
+						result.set(y * 40 + x);
 		}
 		walkable.put(id, result);
 		return result;
 	}
 
 	private boolean owns(byte[] data, MapMatrix.Grid g, int id, int x, int y) {
-		return x >= 0 && y >= 0 && x < g.width * 40 && y < g.height * 40
-				&& g.id(x/40, y/40) != 65535
-				&& (!g.hasZoneLayer || u16(data, g.zoneLayerOffset() + 2 * (y/10 * 4 * g.width + x/10)) == id);
+		return x >= 0 && y >= 0 && x < g.width * 40 && y < g.height * 40 && g.id(x / 40, y / 40) != 65535 && (!g.hasZoneLayer || u16(data, g.zoneLayerOffset() + 2 * (y / 10 * 4 * g.width + x / 10)) == id);
 	}
 
 	private String footprint(int matrix, int id) throws IOException {
 		byte[] data = read(MAP_MATRIX, matrix);
 		MapMatrix.Grid g = MapMatrix.Grid.of(data);
-		int x0 = 40*g.width, y0 = 40*g.height, x1 = 0, y1 = 0;
+		int x0 = 40 * g.width, y0 = 40 * g.height, x1 = 0, y1 = 0;
 		for (int y = 0; y < 40 * g.height; y += 10) {
 			for (int x = 0; x < 40 * g.width; x += 10) {
-				if (!owns(data, g, id, x, y)) continue;
+				if (!owns(data, g, id, x, y))
+					continue;
 				x0 = Math.min(x0, x);
 				y0 = Math.min(y0, y);
 				x1 = Math.max(x1, x + 10);
@@ -129,15 +133,18 @@ final class NativeWorld {
 			}
 		}
 		int w = x1 - x0, h = y1 - y0;
-		if (w <= 0 || h <= 0 || w*h > 1048576) return "";
-		byte[] bits = new byte[(w*h + 7)/8];
+		if (w <= 0 || h <= 0 || w * h > 1048576)
+			return "";
+		byte[] bits = new byte[(w * h + 7) / 8];
 		for (int y = y0; y < y1; y++) {
 			for (int x = x0; x < x1; x += 10) {
-				if (!owns(data, g, id, x, y)) continue;
-				BitSet row = region(g.id(x/40, y/40));
+				if (!owns(data, g, id, x, y))
+					continue;
+				BitSet row = region(g.id(x / 40, y / 40));
 				for (int n = 0; n < 10; n++) {
-					int bit = (y-y0)*w + x-x0+n;
-					if (row.get(y%40*40 + x%40 + n)) bits[bit/8] |= 1 << (bit%8);
+					int bit = (y - y0) * w + x - x0 + n;
+					if (row.get(y % 40 * 40 + x % 40 + n))
+						bits[bit / 8] |= 1 << (bit % 8);
 				}
 			}
 		}
@@ -287,13 +294,13 @@ final class NativeWorld {
 			events[i] = new ZoneEntities(raw);
 			check(Arrays.equals(raw, events[i].assembleData()), "Cannot preserve this map's events.");
 			int j = 8 + 3 * i;
-			NewMapWizard.door(ws, table, events[i], -1, Integer.parseInt(a[j]), Integer.parseInt(a[j+1]),
-				Integer.parseInt(a[j+2]), ids[i], table.id(ZoneResource.MAP, ids[i]), false, false);
+			NewMapWizard.door(ws, table, events[i], -1, Integer.parseInt(a[j]), Integer.parseInt(a[j + 1]),
+					Integer.parseInt(a[j + 2]), ids[i], table.id(ZoneResource.MAP, ids[i]), false, false);
 		}
 		for (int i = 0; i < 2; i++) {
 			Warp door = events[i].warps.get(events[i].warps.size() - 1);
-			door.targetZone = ids[1-i];
-			door.targetWarpId = events[1-i].warps.size() - 1;
+			door.targetZone = ids[1 - i];
+			door.targetWarpId = events[1 - i].warps.size() - 1;
 			files[i].storeFile(1, events[i].assembleData());
 			ZoneBudget.check(ids[i], read(ZONE_DATA, ids[i]));
 		}
@@ -307,7 +314,8 @@ final class NativeWorld {
 		MapMatrix.Grid grid = MapMatrix.Grid.of(data);
 		Map<Integer, Map<Integer, Integer>> prior = new HashMap<>();
 		for (String t : row[7].split(";")) {
-			if (t.isEmpty()) continue;
+			if (t.isEmpty())
+				continue;
 			String[] fields = t.split(",");
 			check(fields.length == 3, "Invalid water tile history.");
 			int index = num(fields[1], 0, 1599);
@@ -319,14 +327,17 @@ final class NativeWorld {
 		int count = 0;
 		for (int i = 0; i < grid.cells(); i++) {
 			int region = grid.id(i);
-			if (region == 65535 || (allow && !prior.containsKey(region))) continue;
+			if (region == 65535 || (allow && !prior.containsKey(region)))
+				continue;
 			byte[] tiles = ContainerBytes.subfile(read(FIELD_DATA, region), 0);
-			if (tiles.length < 6404) continue;
+			if (tiles.length < 6404)
+				continue;
 			boolean changed = false;
 			for (int n = 0; n < 1600; n++) {
 				int x = (i % grid.width) * 4 + n % 40 / 10;
 				int y = (i / grid.width) * 4 + n / 400;
-				if (grid.hasZoneLayer && u16(data, grid.zoneLayerOffset() + 2 * (y * 4 * grid.width + x)) != id) continue;
+				if (grid.hasZoneLayer && u16(data, grid.zoneLayerOffset() + 2 * (y * 4 * grid.width + x)) != id)
+					continue;
 				int off = 4 + 4 * n, value = i32(tiles, off);
 				Integer old = prior.getOrDefault(region, Collections.emptyMap()).get(n);
 				if (value == 0x01000021 && old != null) {
@@ -338,7 +349,8 @@ final class NativeWorld {
 				} else if (!allow && value >>> 16 == 0x3D1A) {
 					history.add(region + "," + n + "," + value);
 					putI32(tiles, off, 0x01000021);
-				} else continue;
+				} else
+					continue;
 				changed = true;
 				count++;
 			}
@@ -359,10 +371,10 @@ final class NativeWorld {
 		String message = decode(a[10]).trim();
 		check(!message.isEmpty(), "Enter a message.");
 		Warp w = zone.entities.warps.get(door);
-		check(Math.abs(x - w.x/18) + Math.abs(y - w.y/18) <= 4, "Choose a tile near this door.");
+		check(Math.abs(x - w.x / 18) + Math.abs(y - w.y / 18) <= 4, "Choose a tile near this door.");
 		byte[] matrix = read(MAP_MATRIX, zone.header.mapmatrixID);
 		MapMatrix.Grid g = MapMatrix.Grid.of(matrix);
-		check(owns(matrix, g, id, x, y) && region(g.id(x/40, y/40)).get(y%40 * 40 + x%40),
+		check(owns(matrix, g, id, x, y) && region(g.id(x / 40, y / 40)).get(y % 40 * 40 + x % 40),
 				"Choose a walkable tile inside this zone.");
 		for (Trigger t : zone.entities.triggers1)
 			check(x < t.x || y < t.y || x >= t.x + t.w || y >= t.y + t.h, "That tile already has a trigger.");
@@ -376,8 +388,8 @@ final class NativeWorld {
 		File bank = file(STORYTEXT, zone.header.textID);
 		GFMessageFile story = new GFMessageFile(Files.readAllBytes(bank.toPath()));
 		ZoneScriptEdit edit = new ZoneScriptEdit(zone, "the doorway message")
-				.withText(story, zone.header.textID, List.of(GFMessageFile.escapeTyped(message)))
-				.injectSignWrapperFrom(SignWrapperInjector.donorFrom(ws));
+									  .withText(story, zone.header.textID, List.of(GFMessageFile.escapeTyped(message)))
+									  .injectSignWrapperFrom(SignWrapperInjector.donorFrom(ws));
 		event.script = edit.apply((profile, work, line) -> NpcTemplates.addSignScript(profile, work, line, 6), (key, text) -> {
 			check(key == zone.header.textID, "Unexpected story table.");
 			byte[] bytes = text.write();
