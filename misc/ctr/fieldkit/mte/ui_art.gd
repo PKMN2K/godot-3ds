@@ -1,5 +1,5 @@
 extends RefCounted
-## A theme stores only replacement PNGs. No original textures, filesystem paths or game code.
+## A theme stores assigned PNGs and ink choices. Keep source-derived themes private.
 const Slots = preload("ui_slots.gd")
 const FILE := "data/ui.mteui"
 const MAX := 64 * 1024 * 1024
@@ -94,6 +94,30 @@ func assign(key: String, png: PackedByteArray, ink := 0) -> bool:
 	edits[key] = {"png":png,"ink":0 if card else ink}
 	return true
 
+static func source_ink(id: int) -> int:
+	return 3 if id in [2,4,6,20,21,22] else 0
+
+# Stage the complete change before touching the user's draft. The six optional
+# highlight variants already fall back to the base slot in the runtime.
+func fill_from_ruby(archive: ZIPReader) -> bool:
+	error=""
+	if card or not archive: return _fail("Read a Ruby template archive in standalone first.")
+	var catalog_art=get_script().new()
+	if not catalog_art.catalog(archive.read_file("index.tsv",true).get_string_from_utf8()):
+		return _fail(catalog_art.error)
+	var draft:={}
+	for key in slots:
+		if key.ends_with("_s") or edits.has(key): continue
+		var info: Dictionary=slots[key]
+		if not catalog_art.slots.has(key) or catalog_art.slots[key].format!=info.format:
+			return _fail("Missing or incompatible Ruby template for "+info.label)
+		var png:=archive.read_file(key+".png",true)
+		error=inspect_png(key,png,info)
+		if error: return false
+		draft[key]={"png":png,"ink":source_ink(info.id)}
+	edits.merge(draft)
+	return true
+
 # Bound individual entries and total expansion before opening a theme.
 static func _limits(path: String) -> bool:
 	var f := FileAccess.open(path,FileAccess.READ)
@@ -160,7 +184,7 @@ func read_theme(path: String, importing := false) -> bool:
 			z.close()
 			return false
 		var ink := 0 if card else int(part[1])
-		if source and not card and int(slots[key].id) in [2,4,6,20,21,22]: ink=3
+		if source and not card: ink=source_ink(slots[key].id)
 		draft[key] = {"png":bytes,"ink":ink}
 	z.close()
 	if draft.is_empty(): return _fail("This theme contains no compatible slots.")
@@ -226,17 +250,21 @@ func compile(buffer: StreamPeerBuffer) -> bool:
 		buffer.put_u32(slots[key].id)
 		buffer.put_u32(im.get_width())
 		buffer.put_u32(im.get_height())
-		buffer.put_u32(text_ink(im,d.ink))
+		buffer.put_u32(text_ink(im,d.ink,slots[key].id))
 		buffer.put_data(im.get_data())
 	return true
 
 # Resolve automatic text once at build or preview time. If the text area is
 # mostly transparent, the game's panel underneath still determines the color.
-static func text_ink(im: Image, requested: int) -> int:
+static func text_ink(im: Image, requested: int, id := -1) -> int:
 	if requested: return requested
 	var weight:=0.0
 	var light:=0.0
-	for y in [0.3,0.5,0.7]:
+	# HP plates have a bright gauge across the middle. Sample the name strip.
+	var rows: Array=[0.3,0.5,0.7]
+	if id==10: rows=[0.10,0.18,0.25]
+	elif id==11: rows=[0.25,0.32,0.40]
+	for y in rows:
 		for x in [0.2,0.35,0.5,0.65,0.8]:
 			var c:=im.get_pixel(int(im.get_width()*x),int(im.get_height()*y))
 			light+=c.srgb_to_linear().get_luminance()*c.a
@@ -256,7 +284,7 @@ static func guide(info: Dictionary) -> Image:
 	if id<8:
 		var color: Color = colors[id/2]
 		var selected := id%2==1
-		var center := Vector2(127.5,79) if id<2 else Vector2(80,32) if id<4 else Vector2(47,32) if id<6 else Vector2(49.5,25)
+		var center := Vector2(127.5,79) if id<2 else Vector2(75,32) if id<4 else Vector2(52,32) if id<6 else Vector2(49.5,25)
 		var radius := Vector2(121,61) if id<2 else Vector2(47,29) if id<6 else Vector2(48,22)
 		for y in dims.y:
 			for x in dims.x:

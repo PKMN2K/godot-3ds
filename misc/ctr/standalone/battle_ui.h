@@ -45,19 +45,61 @@ static int shown_hp(const Partner *p, int side) {
 	}
 	return bound(a + (int)roundf((p->hp - a) * fminf(1, u)), 0, ceiling_hp(p));
 }
+// Ruby plates already contain the level prefix, HP label and gauge borders.
+// The separate HP and EXP textures belong to the Party screen.
+static bool battle_plate(const Partner *p, int hp, int x, int y, bool ally, bool selected) {
+	int id = ally ? UI_ALLY : UI_FOE;
+	if (!ui_put(top, id, x, y)) {
+		return false;
+	}
+	int maximum = ceiling_hp(p), name_x = x + (ally ? 8 : 13), name_y = y + (ally ? 3 : 8);
+	Pixel ink = ui_text(id, WHITE);
+	char value[32];
+	if (selected) {
+		rect(top, x - 3, y + 4, 3, 24, GOLD);
+	}
+	if (p->training.shiny) {
+		label(top, x + 114, name_y, "*", 1, GOLD, 1);
+	}
+	label(top, name_x, name_y, species[p->id].name, 1, ink, 11);
+	snprintf(value, sizeof value, "%d", p->level);
+	label(top, x + (ally ? 88 : 94), name_y, value, 1, ink, 3);
+	Pixel fill = hp * 5 <= maximum ? PEACH : hp * 2 <= maximum ? GOLD
+															   : MINT;
+	rect(top, x + (ally ? 53 : 63), y + (ally ? 13 : 18), hp ? max2(1, 48 * hp / maximum) : 0, 4, fill);
+	if (p->condition) {
+		static const int state[] = { 0, UI_SLEEP, UI_PARALYSIS, UI_FREEZE, UI_BURN, UI_POISON, UI_POISON };
+		int sy = y + (ally ? 19 : 30);
+		if (!ui_put(top, state[p->condition], x + 6, sy)) {
+			panel(top, x + 6, sy, 35, 11, NIGHT);
+			label(top, x + 10, sy + 2, conditions[p->condition], 1, PEACH, 4);
+		}
+	}
+	if (ally) {
+		snprintf(value, sizeof value, "%d / %d", hp, maximum);
+		center(top, x + 87, y + 20, value, 1, ink, 10);
+		if (p->level < 100) {
+			rect(top, x + 18, y + 29, 92 * p->xp / growth(p), 2, RGB(0x68b7ff));
+		}
+	} else if (game.seen[p->id]) {
+		panel(top, x + 79, y + 30, 40, 11, NIGHT);
+		label(top, x + 84, y + 32, "OWNED", 1, MINT, 5);
+	}
+	return true;
+}
 static void battle_stats(const Partner *p, int x, int y, bool ally) {
 	int hp = shown_hp(p, !ally), maximum = ceiling_hp(p);
+	if (battle_plate(p, hp, x + (ally ? 46 : 0), y + (ally ? 19 : 0), ally, false)) {
+		return;
+	}
 	char text_line[52];
-	int plate = ally ? UI_ALLY : UI_FOE;
 	panel(top, x, y, 174, ally ? 51 : 44, NIGHT);
-	ui_draw(top, plate, x, y, 174, ally ? 51 : 44, false);
 	rect(top, x, y, 3, ally ? 51 : 42, type_color(species[p->id].types_id[0]));
-	label(top, x + 9, y + 7, species[p->id].name, 1, ui_text(plate, WHITE), 17);
+	label(top, x + 9, y + 7, species[p->id].name, 1, WHITE, 17);
 	snprintf(text_line, sizeof text_line, "Lv %d", p->level);
-	label(top, x + 125, y + 7, text_line, 1, ui_text(plate, CYAN), 7);
-	label(top, x + 9, y + 21, "HP", 1, ui_text(plate, GOLD), 2);
+	label(top, x + 125, y + 7, text_line, 1, CYAN, 7);
+	label(top, x + 9, y + 21, "HP", 1, GOLD, 2);
 	rect(top, x + 26, y + 21, 137, 6, RGB(0x324e65));
-	ui_draw(top, UI_HP, x + 24, y + 19, 141, 10, false);
 	rect(top, x + 26, y + 21, 137 * hp / maximum, 6, hp * 5 <= maximum ? PEACH : hp * 2 <= maximum ? GOLD
 																								   : MINT);
 	if (p->condition) {
@@ -68,10 +110,9 @@ static void battle_stats(const Partner *p, int x, int y, bool ally) {
 	}
 	if (ally) {
 		snprintf(text_line, sizeof text_line, "%d / %d", hp, maximum);
-		label(top, x + 97, y + 33, text_line, 1, ui_text(plate, WHITE), 12);
+		label(top, x + 97, y + 33, text_line, 1, WHITE, 12);
 		if (p->level < 100) {
 			rect(top, x + 9, y + 45, 154, 2, INK);
-			ui_draw(top, UI_XP, x + 8, y + 43, 156, 6, false);
 			rect(top, x + 9, y + 45, 154 * p->xp / growth(p), 2, RGB(0x68b7ff));
 		}
 	} else if (game.seen[p->id]) {
@@ -84,9 +125,17 @@ static void dex_page(int id, bool caught) {
 	char line[96];
 	panel(bottom, 7, 6, 306, 228, INK);
 	ui_draw(bottom, UI_DEX_BG, 7, 34, 306, 178, false);
-	ui_draw(bottom, UI_DEX_TITLE, 7, 6, 161, 26, false);
-	snprintf(line, sizeof line, caught ? "REGISTERED     %03d" : "FIELD GUIDE     %03d", s->number ? s->number : id + 1);
-	label(bottom, 18, 17, line, 1, MINT, 32);
+	if (ui_draw(bottom, UI_DEX_TITLE, 7, 6, 128, 26, false)) {
+		// The source supplies the complete title. Keep the index separate.
+		snprintf(line, sizeof line, "%03d", s->number ? s->number : id + 1);
+		label(bottom, 141, 17, line, 1, MINT, 5);
+		if (caught) {
+			label(bottom, 182, 17, "REGISTERED", 1, GOLD, 10);
+		}
+	} else {
+		snprintf(line, sizeof line, caught ? "REGISTERED     %03d" : "FIELD GUIDE     %03d", s->number ? s->number : id + 1);
+		label(bottom, 18, 17, line, 1, MINT, 32);
+	}
 	if (!caught) {
 		snprintf(line, sizeof line, "%d seen  %d owned", registered(false), registered(true));
 		label(bottom, 182, 17, line, 1, CYAN, 21);
@@ -94,6 +143,14 @@ static void dex_page(int id, bool caught) {
 	panel(bottom, 17, 36, 80, 79, NIGHT);
 	if (owned || !ui_put(bottom, UI_UNKNOWN, 42, 60)) {
 		creature(bottom, id, 57, 99, 51);
+	}
+	if (ui_pixels[UI_DEX_BG]) {
+		panel(bottom, 103, 37, 202, 61, NIGHT);
+		if (caught || (owned && *s->entry)) {
+			panel(bottom, 12, 119, 296, 88, NIGHT);
+		} else if (owned) {
+			panel(bottom, 12, 145, 296, 41, NIGHT);
+		}
 	}
 	label(bottom, 108, 45, s->name, 2, WHITE, 16);
 	label(bottom, 108, 69, owned ? s->types : "Seen", 1, CYAN, 32);
@@ -230,31 +287,31 @@ static void arena_stats(void) {
 			hp = bound(a->before + (int)roundf((p->hp - a->before) * unit((progress() - .23f) * 1.7f)), 0, maxhp);
 		}
 		bool selected = phase == READY && (menu == AIM ? fight.targets[option] == i : !foe && fight.owner == i);
+		// Five opponents need the compact 77-pixel display.
+		if (n != 5 && battle_plate(p, hp, x + (width - 130) / 2, y + 2, !foe, selected)) {
+			continue;
+		}
 		Pixel accent = selected ? GOLD : type_color(type_at(p, 0));
 		int length = width - 16;
-		int plate = foe ? UI_FOE : UI_ALLY;
 		panel(top, x, y, width - 2, foe ? 35 : 40, NIGHT);
-		ui_draw(top, plate, x, y, width - 2, foe ? 35 : 40, false);
 		rect(top, x + 1, y + 3, 3, foe ? 29 : 34, accent);
 		char line[48];
 		snprintf(line, sizeof line, "%s%.22s", p->training.shiny ? "*" : "", species[p->id].name);
-		label(top, x + 8, y + 5, line, 1, ui_text(plate, selected ? GOLD : WHITE), n == 5 ? 10 : 17);
+		label(top, x + 8, y + 5, line, 1, selected ? GOLD : WHITE, n == 5 ? 10 : 17);
 		rect(top, x + 8, y + 16, length, 4, INK);
-		ui_draw(top, UI_HP, x + 6, y + 14, length + 4, 8, false);
 		rect(top, x + 8, y + 16, length * hp / maxhp, 4, hp * 5 <= maxhp ? PEACH : hp * 2 <= maxhp ? GOLD
 																								   : MINT);
 		snprintf(line, sizeof line, "L%d %.4s", p->level, p->condition ? conditions[p->condition] : "");
-		label(top, x + 8, y + 24, line, 1, ui_text(plate, p->condition ? PEACH : CYAN), 10);
+		label(top, x + 8, y + 24, line, 1, p->condition ? PEACH : CYAN, 10);
 		if (n != 5) {
 			if (foe) {
 				snprintf(line, sizeof line, "Foe %d", j + 1);
 			} else {
 				snprintf(line, sizeof line, "%d/%d", hp, maxhp);
 			}
-			label(top, x + 87, y + 24, line, 1, ui_text(plate, WHITE), 10);
+			label(top, x + 87, y + 24, line, 1, WHITE, 10);
 		}
 		if (!foe && p->level < 100) {
-			ui_draw(top, UI_XP, x + 7, y + 33, length + 2, 6, false);
 			rect(top, x + 8, y + 35, length * p->xp / growth(p), 2, RGB(0x68b7ff));
 		}
 	}
@@ -264,14 +321,14 @@ static void arena_stats(void) {
 static void command_art(void) {
 	static const Text actions[] = { "Fight", "Bag", "Party", "Run" };
 	static const Pixel accents[] = { RGB(0xf97564), GOLD, MINT, RGB(0x8ec9ff) };
-	static const int left[] = { 32, -32, 224, 110 }, mid[] = { 160, 49, 271, 160 }, y[] = { 20, 176, 176, 190 };
+	static const int left[] = { 32, -UI_BLEED, 320 - UI_SIDE, 110 }, mid[] = { 160, 53, 267, 160 }, y[] = { UI_FIGHT_Y, UI_SIDE_Y, UI_SIDE_Y, UI_RUN_Y };
 	for (int i = 0; i < 4; i++) {
 		bool sel = i == option;
 		int id = ui_variant(UI_FIGHT + 2 * i, sel);
 		Pixel ink = ui_text(id, sel ? NIGHT : WHITE);
 		if (ui_put(bottom, id, left[i], y[i])) {
 			if (!i) {
-				ui_draw(bottom, id, 160, 20, 128, 168, true);
+				ui_draw(bottom, id, 160, UI_FIGHT_Y, 128, 168, true);
 			}
 		} else if (!i) {
 			oval(bottom, 160, 99, 123, 60, sel ? WHITE : accents[i]);
@@ -323,10 +380,10 @@ static void battle(void) {
 	ui_put(bottom, UI_BAR, 0, 0);
 	ui_draw(bottom, UI_BAR, 160, 0, 160, 32, true);
 	snprintf(s, sizeof s, "TURN %02d", turns_done + 1);
-	label(bottom, 10, 10, s, 1, CYAN, 11);
-	center(bottom, 160, 10, arena_active && fight.horde ? "WILD HORDE" : arena_active && fight.foes == 2 ? "DOUBLE BATTLE"
-					: trainer_id < 0																	 ? "WILD ENCOUNTER"
-																										 : trainers[trainer_id].name,
+	label(bottom, 10, 4, s, 1, CYAN, 11);
+	center(bottom, 160, 4, arena_active && fight.horde ? "WILD HORDE" : arena_active && fight.foes == 2 ? "DOUBLE BATTLE"
+					: trainer_id < 0																	? "WILD ENCOUNTER"
+																										: trainers[trainer_id].name,
 			1, GOLD, 25);
 	int team = trainer_id < 0 ? (arena_active ? living(1) : 1) : trainers[trainer_id].n;
 	for (int i = 0; i < team; i++) {
@@ -337,7 +394,7 @@ static void battle(void) {
 			state = trainer_id < 0 || fight.bench[i].hp ? WHITE : active ? GOLD
 																		 : INK;
 		}
-		oval(bottom, 305 - 10 * i, 13, 3, 3, state);
+		oval(bottom, 305 - 10 * i, 7, 3, 3, state);
 	}
 	if (phase) {
 		combat_hud();
@@ -345,9 +402,9 @@ static void battle(void) {
 	}
 	if (*feedback) {
 		if (menu == COMMAND) {
-			panel(bottom, 7, 23, 306, 15, NIGHT);
+			panel(bottom, 7, 14, 306, 12, NIGHT);
 		}
-		center(bottom, 160, menu == COMMAND ? 27 : 34, feedback, 1, WHITE, 49);
+		center(bottom, 160, menu == COMMAND ? 17 : 34, feedback, 1, WHITE, 49);
 	}
 	int available_slots[4];
 	const Partner *acting = arena_active ? &unit_at(fight.owner)->p : &lead;
@@ -359,12 +416,14 @@ static void battle(void) {
 			accent = type_color(exhausted ? -1 : technique(acting, i)->type);
 		}
 		Pixel fg = i == option ? NIGHT : WHITE;
-		panel(bottom, x, y, 150, 43, i == option ? accent : INK);
-		rect(bottom, x + 1, y + 3, 3, 37, accent);
 		int id = ui_variant(menu == MOVES || menu == LEARN ? UI_MOVE : menu == BATTLE_BAG ? UI_ITEM
 																						  : UI_PARTNER,
 				i == option);
-		if (ui_draw(bottom, id, x, y, 150, 43, false)) {
+		bool themed = ui_draw(bottom, id, x, y, 150, 43, false);
+		if (!themed) {
+			panel(bottom, x, y, 150, 43, i == option ? accent : INK);
+			rect(bottom, x + 1, y + 3, 3, 37, accent);
+		} else {
 			fg = ui_text(id, fg);
 			if (i == option && !ui_put(bottom, UI_CUR, x - 6, y + 12)) {
 				rect(bottom, x + 1, y + 3, 3, 37, GOLD);
@@ -384,29 +443,37 @@ static void battle(void) {
 			}
 			const Partner *p = menu == LEARN ? roster.team + reward_index : acting;
 			const Move *m = menu == MOVES && exhausted ? &fallback : technique(p, i);
+			// Move templates use a dark PP band below a light name strip.
+			Pixel pp_ink = themed ? WHITE : fg;
 			center(bottom, x + 75, y + 8, m->name, 1, fg, 22);
 			if (m == &fallback) {
 				snprintf(s, sizeof s, "No PP left");
 			} else if ((unsigned)m->type < 18 && ui_put(bottom, UI_TYPE_NORMAL + m->type, x + 12, y + 20)) {
 				snprintf(s, sizeof s, "PP %d/%d", p->pp[i], m->pp);
-				center(bottom, x + 102, y + 26, s, 1, fg, 13);
+				if (themed) {
+					center(bottom, x + 103, y + 27, s, 1, NIGHT, 13);
+				}
+				center(bottom, x + 102, y + 26, s, 1, pp_ink, 13);
 				continue;
 			} else {
 				snprintf(s, sizeof s, "%.10s   PP %d/%d", elements[m->type], p->pp[i], m->pp);
 			}
-			center(bottom, x + 75, y + 26, s, 1, fg, 23);
+			if (themed) {
+				center(bottom, x + 76, y + 27, s, 1, NIGHT, 23);
+			}
+			center(bottom, x + 75, y + 26, s, 1, pp_ink, 23);
 		} else if (menu == BATTLE_BAG) {
 			int id = bag_item(bag_page * 6 + i);
-			center(bottom, x + 75, y + 8, items[id].name, 1, fg, 23);
+			center(bottom, x + 75, y + (themed ? 10 : 8), items[id].name, 1, fg, themed ? 20 : 23);
 			snprintf(s, sizeof s, "%s    x%d", is_medicine(id) ? "Medicine" : "Capture", game.stock[id]);
 			center(bottom, x + 75, y + 26, s, 1, fg, 23);
 		} else if (menu == OFFER) {
 			center(bottom, x + 75, y + 16, i ? "Switch" : "Stay in", 2, fg, 12);
 		} else {
 			Partner *p = roster.team + i;
-			center(bottom, x + 75, y + 8, species[p->id].name, 1, fg, 23);
-			snprintf(s, sizeof s, "Lv%d  %d/%d HP  %s", p->level, p->hp, ceiling_hp(p), conditions[p->condition]);
-			center(bottom, x + 75, y + 26, s, 1, fg, 23);
+			center(bottom, x + (themed ? 85 : 75), y + (themed ? 10 : 8), species[p->id].name, 1, fg, themed ? 18 : 23);
+			snprintf(s, sizeof s, themed ? "L%d %d/%d %.4s" : "Lv%d  %d/%d HP  %s", p->level, p->hp, ceiling_hp(p), conditions[p->condition]);
+			center(bottom, x + (themed ? 85 : 75), y + (themed ? 28 : 26), s, 1, fg, themed ? 19 : 23);
 		}
 	}
 	if (menu == MOVES) {
@@ -427,17 +494,16 @@ static void battle(void) {
 			static const Text habitats[] = { "Tall grass", "Cave", "Surfing", "Fishing" };
 			place = habitats[wild_kind];
 		}
-		snprintf(s, sizeof s, "%s    /    %s", weather_names[battle_weather], place);
-		panel(bottom, 14, 155, 292, 15, NIGHT);
-		center(bottom, 160, 159, s, 1, CYAN, 44);
+		label(bottom, 6, 32, weather_names[battle_weather], 1, CYAN, 11);
+		label(bottom, 314 - 6 * min2(11, strlen(place)), 32, place, 1, CYAN, 11);
 		for (int i = 0; i < team_size(); i++) {
-			int x = 160 + 12 * (2 * i - team_size() + 1);
+			int x = 13, y = 73 + i * 17;
 			int id = !roster.team[i].hp ? UI_DEAD : roster.team[i].condition ? UI_SICK
 																			 : UI_ALIVE;
-			if (!ui_put(bottom, id, x - 7, 134)) {
-				oval(bottom, x, 141, 6, 6, NIGHT);
-				oval(bottom, x, 141, 4, 4, id == UI_ALIVE ? MINT : id == UI_SICK ? GOLD
-																				 : INK);
+			if (!ui_put(bottom, id, x - 7, y - 7)) {
+				oval(bottom, x, y, 6, 6, NIGHT);
+				oval(bottom, x, y, 4, 4, id == UI_ALIVE ? MINT : id == UI_SICK ? GOLD
+																			   : INK);
 			}
 		}
 		return;

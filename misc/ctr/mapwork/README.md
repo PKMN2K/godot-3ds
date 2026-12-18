@@ -7,22 +7,25 @@ MTE-OR offers standalone games and edits to an existing Omega Ruby Rev 2 game. S
 Open or create a project and choose **Presentation → UI Artwork**. The editor changes images in the game. For the launcher, use **HOME Menu banner & icon** separately.
 
 1. Choose a group or search for a name such as **Fight**. The slot shows the exact PNG width and height. The checkerboard shows transparency. Click a part of the layout guide to jump to a mapped slot.
-2. Choose **Export template** and edit that PNG in your drawing program. Keep its canvas size. **All templates** writes a ZIP with a slot index. Standalone provides original size guides without a game image. **Read Ruby templates** optionally reads the corresponding original textures from your own compatible Omega Ruby Rev 2 image for this session.
+2. Choose **Export template** and edit that PNG in your drawing program. Keep its canvas size. **All templates** writes a ZIP with a slot index. Standalone provides original size guides without a game image. **Read Ruby templates** loads matching textures from your own compatible Omega Ruby Rev 2 image for this session. In standalone, the button then becomes **Fill from Ruby**. Confirm to fill only empty base slots. Existing images, lettering choices and optional selected states stay intact. You can still replace individual PNGs before saving.
 3. Drop one PNG onto the open artwork window or choose **Import PNG**. A mismatched size, invalid file, fully transparent image or transparency in an opaque slot leaves the current selection intact. Each PNG can be up to 5 MiB. For a batch, keep the exported names and drop several edited PNGs together. The editor checks every slot before applying the batch.
 4. In standalone, choose text color where available. Choose **Text • already in image** for buttons with baked-in text. HP, names, item counts and other dynamic values remain live. **Try example** applies a nine-image battle theme to the draft.
-5. Choose **Save artwork**, then build a new CIA or .3ds. **Reset slot** and **Reset all** take effect on save. A project checkpoint includes the saved replacements.
+5. Choose **Save artwork**, then build a new CIA or .3ds. **Reset slot** and **Reset all** take effect on save. A project checkpoint includes the saved replacements. Keep projects, exports and builds containing original game art private. The editor does not need the source image to reopen a saved standalone theme.
 
 | Shared texture | Exact PNG size | Standalone use |
 | --- | --- | --- |
 | Fight | 128 × 168 | Left half mirrored at the right edge |
 | Fight lettering | 80 × 50 | Centered on the button |
-| Bag and Party buttons | 128 × 64 each | Keep key details away from the outer 32 pixels |
+| Bag and Party buttons | 128 × 64 each | Keep key details away from the outer 22 pixels |
 | Run | 100 × 50 | Bottom center |
 | Move panel | 190 × 60 | Fitted to the move grid |
-| HP panel | 128 × 32 | Fitted behind live stats |
+| HP panel | 128 × 32 | Native size in single and double battles. Keep the Lv. and HP labels on the PNG |
+| Party gauges | 80 × 10 HP and 100 × 10 EXP | Keep the labels and outlines. Live fills start at x 14 and x 18 |
 | Type label | 50 × 20 | Move details |
 | Party backgrounds | 400 × 240 and 320 × 240 | Upper and touch displays |
 | Bag backgrounds | 400 × 240 and 320 × 210 | Upper display and lower panel below the header |
+
+The battle HP fill is 48 × 4 pixels. It starts at (53, 13) on the player panel and (63, 18) on the opposing panel, measured from the top left. Leave room for live names and level numbers above it. Hordes keep the compact five-opponent layout. Draw the Pokédex title directly on its title PNG. The entry number appears separately.
 
 Standalone has 93 slots. They use 87 distinct Omega Ruby textures and six extra selected states at the same dimensions. Unassigned selected states fall back to the regular replacement. In battle, press up for Fight, down for Run, left or right to move along the lower choices, then A. You can also tap a button. Open Party and press SELECT to view the trainer card. Its eight badge slots are decorative and have no unlock logic.
 

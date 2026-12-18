@@ -54,6 +54,9 @@ function editor_check() {
         return 1
     fi
 }
+# Check button boundaries without running a game or distributing test art.
+cc -std=c11 standalone/tests/ui_controls.c -o "$work/ui_controls"
+"$work/ui_controls"
 editor_check --import
 editor_check --quit-after 3
 mkdir -p "$work/fieldkit/tests"
@@ -61,5 +64,12 @@ for name in ctr_source ctr_maps mte_project paint_tools paint_document opening s
     file="tests/${name}_test.gd"
     cp "fieldkit/$file" "$work/fieldkit/$file"
     editor_check --script "res://$file"
+done
+# Private integration checks need developer-supplied assets and emulator captures.
+# Check that both scripts load against the packaged editor here.
+for name in ui_gameplay ui_capture; do
+    file="tests/${name}_test.gd"
+    cp "fieldkit/$file" "$work/fieldkit/$file"
+    editor_check --check-only --script "res://$file"
 done
 echo "MTE-OR editor and 3DS build interface passed."

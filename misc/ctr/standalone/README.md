@@ -15,6 +15,28 @@ godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- new /
 godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- cia /tmp/cove/project.mteproj /tmp/cove.cia
 ```
 
+### Private UI gameplay checks
+
+Use a private copy of your standalone trainer battle project with your own custom or Omega Ruby artwork. Assign images or models to the hero, trainers and their parties, and starters. Use a new output directory outside the project. Set `MTE_CTR_HOME` to the rebuilt tools above and `MTE_MAP_HOME` to MapWorkshop when reading a game image.
+
+```sh
+godot --headless --path misc/ctr/fieldkit --script res://tests/ui_gameplay_test.gd -- \
+  "$PROJECT/project.mteproj" "$OUTPUT" "$RUBY_IMAGE"
+```
+
+The last argument is optional for a custom theme with the required slots assigned. The test restores a private checkpoint into the output folder, fills missing base slots from the supplied image, checks prior edits and rejects unmodified editor guides. It reopens the saved theme and verifies the digests of both standard.cia and large.cia. Keep this entire directory private.
+
+Boot each output in a separate Azahar profile. Check Party, its gauges and trainer card, the Pokédex title, Bag, dialog, then a trainer battle. Check command taps, move PP, the HP change after a hit and both displays. Save lossless native 400 × 480 captures of the idle single battle with Fight selected, the 320 × 240 screen centered below and no screen gap. For the original Ruby battle PNGs, run the following comparison.
+
+```sh
+godot --headless --path misc/ctr/fieldkit --script res://tests/ui_capture_test.gd -- \
+  "$OUTPUT/test/data/ui.mteui" "$OUTPUT/standard.png" "$OUTPUT/large.png"
+```
+
+The comparison uses opaque pixels in the original command art and HP labels, allowing for framebuffer color precision. It checks both sides of Fight, including the lower edge where the weather line used to cross. It does not assess animation, dynamic text or the complete game layout. Review those in the emulator.
+
+### Compiler inputs
+
 The standard compiler reads the active project's six data tables and referenced art. It constructs an SMDH with the project title, publisher and icon, an application descriptor and a one-file RomFS. The ARM code parses the versioned world in memory. Lengths, strings and mesh buffers are four-byte aligned. Update the magic in both game.c and independent_build.gd when changing that layout. The 20 MiB limit covers the resident prefix. MTE6 prefixes each map with ten words for permissions, environment, pins, encounter rate, transition actions and return destination, followed by group, entry and exit text. Map conditions and each species’ evolution paths follow the map table. It stores texture pixels in RGB565 with zero reserved for transparency. Meshes keep their three coordinates, UVs and face lighting. Rebuild earlier standalone checkpoints with a matched compiler and runtime.
 
 ### Streaming and memory checks

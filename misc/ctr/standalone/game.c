@@ -879,6 +879,13 @@ static void rasterize(Pixel *dst, int id, int x, int y, int scale, int dir) {
 		const Vertex *v = face->vertices;
 		for (int j = 0; j < 3; j++) {
 			float X = v[j].x * f, Y = v[j].y * f, Z = v[j].z * f;
+			// A small three-quarter turn keeps flat tails and fins visible
+			// in menu portraits. Directional field poses still use quarter turns.
+			if (dir == -1) {
+				float t = X;
+				X = .8660254f * X - .5f * Z;
+				Z = .5f * t + .8660254f * Z;
+			}
 			for (int k = 0; k < dir; k++) {
 				float t = X;
 				X = Z;
@@ -973,7 +980,7 @@ static void model(Pixel *dst, int id, int x, int y, int scale, int dir) {
 }
 static void creature(Pixel *dst, int id, int x, int y, int size) {
 	if (species[id].art) {
-		model(dst, species[id].art, x, y, size, 0);
+		model(dst, species[id].art, x, y, size, -1);
 		return;
 	}
 	int u = max2(1, size / 16);
@@ -1894,9 +1901,9 @@ static void meter(Pixel *dst, int x, int y, int w, int hp, int max) {
 	rect(dst, x, y, w * hp / max, 5, hp * 3 < max ? PEACH : MINT);
 }
 static void button(int i, Text name, Pixel bg) {
-	panel(bottom, 5 + i * 79, 194, 73, 38, bg);
+	panel(bottom, 5 + i * 79, 192, 73, 44, bg);
 	if (ui_put(bottom, UI_ICON_PARTY + i, 26 + i * 79, 194)) {
-		center(bottom, 41 + i * 79, 226, name, 1, WHITE, 11);
+		center(bottom, 41 + i * 79, 226, name, 1, bg == INK ? WHITE : NIGHT, 11);
 		return;
 	}
 	center(bottom, 41 + i * 79, 210, name, 1, bg == INK ? WHITE : NIGHT, 11);
@@ -1912,6 +1919,9 @@ static void nav(void) {
 	label(bottom, 12, 12, "START  WORLD MAP", 1, MINT, 20);
 	snprintf(s, sizeof s, "%s   /   %d", player_name, game.coins);
 	label(bottom, 155, 12, m->ne ? "SELECT   DEXNAV" : s, 1, m->ne ? GOLD : WHITE, 26);
+	if (ui_pixels[UI_FIELD]) {
+		rect(bottom, 154, 30, 12, 151, NIGHT);
+	}
 	panel(bottom, 7, 30, 149, 151, INK);
 	int mag = bound(min2(132 / m->w, 115 / m->h), 1, 10);
 	int mw = min2(132, m->w * mag), mh = min2(115, m->h * mag);
@@ -2131,6 +2141,10 @@ static void landing(void) {
 static void show_trainer_card(void) {
 	char line[80];
 	ui_tile(bottom, UI_CARD, 0, 0, 320, 240);
+	if (ui_pixels[UI_CARD]) {
+		panel(bottom, 8, 4, 304, 56, NIGHT);
+		panel(bottom, 8, 210, 304, 24, NIGHT);
+	}
 	center(bottom, 160, 12, "TRAINER CARD", 2, MINT, 20);
 	center(bottom, 160, 35, player_name, 1, WHITE, 38);
 	int wins = 0;
@@ -2160,12 +2174,20 @@ static void inventory(void) {
 			show_trainer_card();
 			return;
 		}
-		if (ui_put(top, UI_PARTY_TOP, 0, 0)) {
-			showHud = true;
-		}
-		ui_put(bottom, UI_PARTY_BG, 0, 0);
 		const Partner *p = roster.team + choice;
 		const Species *mon = species + p->id;
+		if (ui_put(top, UI_PARTY_TOP, 0, 0)) {
+			showHud = true;
+			creature(top, p->id, 200, 141, 118);
+			panel(top, 32, 190, 336, 34, NIGHT);
+			snprintf(s, sizeof s, "%.18s   Lv %d", mon->name, p->level);
+			center(top, 200, 200, s, 2, WHITE, 27);
+		}
+		if (ui_put(bottom, UI_PARTY_BG, 0, 0)) {
+			panel(bottom, 7, 3, 306, 48, NIGHT);
+			panel(bottom, 7, 54, 306, 149, INK);
+			panel(bottom, 7, 205, 306, 32, NIGHT);
+		}
 		snprintf(s, sizeof s, "PARTY  %d / %d     SELECT  Card", choice + 1, team_size());
 		center(bottom, 160, 10, s, 1, CYAN, 40);
 		center(bottom, 160, 33, mon->name, 2, p->training.shiny ? GOLD : MINT, 24);
@@ -2178,14 +2200,19 @@ static void inventory(void) {
 			center(bottom, 160, 85, s, 1, CYAN, 46);
 			snprintf(s, sizeof s, "Lv %d    HP %d/%d    %s", p->level, p->hp, ceiling_hp(p), conditions[p->condition]);
 			center(bottom, 160, 99, s, 1, WHITE, 44);
-			ui_draw(bottom, UI_HP, 59, 111, 202, 12, false);
-			meter(bottom, 66, 115, 188, p->hp, ceiling_hp(p));
+			if (ui_put(bottom, UI_HP, 120, 111)) {
+				int hp = p->hp, maximum = ceiling_hp(p);
+				rect(bottom, 134, 115, hp ? max2(1, 64 * hp / maximum) : 0, 3, hp * 5 <= maximum ? PEACH : hp * 2 <= maximum ? GOLD
+																															 : MINT);
+			} else {
+				meter(bottom, 66, 115, 188, p->hp, ceiling_hp(p));
+			}
 			snprintf(s, sizeof s, "ATK %d    DEF %d    SPEED %d", stat_value(p, 1, 0), stat_value(p, 2, 0), stat_value(p, 5, 0));
 			center(bottom, 160, 135, s, 1, WHITE, 45);
 			snprintf(s, sizeof s, "SP. ATK %d    SP. DEF %d", stat_value(p, 3, 0), stat_value(p, 4, 0));
 			center(bottom, 160, 152, s, 1, WHITE, 45);
 			if (p->level < 100 && ui_put(bottom, UI_XP, 110, 163)) {
-				rect(bottom, 114, 166, 92 * p->xp / growth(p), 3, MINT);
+				rect(bottom, 128, 167, 80 * p->xp / growth(p), 3, MINT);
 			}
 			snprintf(s, sizeof s, "XP %d / %d", p->xp, growth(p));
 			center(bottom, 160, 176, p->level == 100 ? "MAX LEVEL" : s, 1, MINT, 45);
@@ -2200,15 +2227,25 @@ static void inventory(void) {
 	}
 	int n = mode == BOX ? roster.count : num_items;
 	if (mode == BAG) {
+		int id = items[choice].effect == CAPSULE ? UI_BALL : (is_medicine(choice) ? UI_MEDICINE : UI_KEY);
 		if (ui_put(top, UI_BAG_TOP, 0, 0)) {
 			showHud = true;
+			panel(top, 45, 115, 316, 46, NIGHT);
+			ui_put(top, id, 54, 122);
+			label(top, 94, 124, items[choice].name, 2, WHITE, 21);
+			snprintf(s, sizeof s, "In bag   %d", game.stock[choice]);
+			label(top, 94, 145, s, 1, MINT, 38);
 		}
-		ui_put(bottom, UI_BAG_BG, 0, 30);
-		int id = items[choice].effect == CAPSULE ? UI_BALL : (is_medicine(choice) ? UI_MEDICINE : UI_KEY);
+		if (ui_put(bottom, UI_BAG_BG, 0, 30)) {
+			panel(bottom, 8, 197, 304, 39, NIGHT);
+		}
 		ui_put(bottom, id, 16, 6);
 	} else if (mode == BOX) {
 		ui_tile(bottom, UI_WALL, 0, 0, 320, 240);
 		ui_put(bottom, UI_BOX_TITLE, 70, 10);
+		if (ui_pixels[UI_WALL]) {
+			panel(bottom, 8, 215, 304, 21, NIGHT);
+		}
 	}
 	center(bottom, 160, 18, mode == BOX ? "Storage" : mode == BAG ? "Bag"
 																  : "Shop",
@@ -2334,7 +2371,7 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 			panel(top, 6, 143, 388, 94, NIGHT);
 			panel(top, 11, 170, 378, 62, WHITE);
 			ui_dialogue();
-			label(top, 19, 151, heading, 2, GOLD, 29);
+			label(top, ui_pixels[UI_TALK] ? 32 : 19, 151, heading, 2, GOLD, 29);
 			lines(1);
 			if (!ui_put(top, UI_NEXT, 366, 210)) {
 				label(top, 372, 215, "A", 1, INK, 1);

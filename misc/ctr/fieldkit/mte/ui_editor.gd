@@ -97,7 +97,7 @@ func _ready() -> void:
 	_label(bar,title_label,"UI Artwork   /   "+("New from 3DS" if source else "Standalone"),21,ACCENT)
 	title_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	if not source:
-		read_ruby=_button(bar,"Read Ruby templates…",_choose.bind("ruby"))
+		read_ruby=_button(bar,"Read Ruby templates…",_ruby_action)
 		_button(bar,"Try example",_ask.bind("example"))
 	_button(bar,"Import theme…",_choose.bind("theme"))
 	export_theme=_button(bar,"Export theme…",_choose.bind("export"))
@@ -278,7 +278,7 @@ func _texture(id: int) -> Dictionary:
 	if not source and d.is_empty(): return {}
 	var image:=Art.image(_original(name_key) if d.is_empty() else d.png)
 	if not image: return {}
-	return {"texture":ImageTexture.create_from_image(image),"ink":3 if source and id in [2,4,6] else Art.text_ink(image,d.get("ink",0))}
+	return {"texture":ImageTexture.create_from_image(image),"ink":Art.text_ink(image,Art.source_ink(id) if source else d.get("ink",0),id)}
 
 func _select(id: String) -> void:
 	key=id
@@ -309,7 +309,10 @@ func _select(id: String) -> void:
 	thumbnail.texture=ImageTexture.create_from_image(image) if image else null
 	var help: String=d.get("details",label)
 	if not source and idx in [0,1]: help="Fight mirrors at the right edge. Add the lettering separately in the 80 × 50 slot."
-	elif not source and idx in [2,3,4,5]: help="The outer 32 px on the "+("left" if idx<4 else "right")+" extend off screen. Keep labels inside the visible area."
+	elif not source and idx in [2,3,4,5]: help="The outer 22 px on the "+("left" if idx<4 else "right")+" extend off screen. Keep labels inside the visible area."
+	elif not source and idx in [10,11]: help="Keep the Lv. and HP lettering and gauge borders. The game adds the name, level number and live gauges."
+	elif not source and idx==76: help="Include the title in the PNG. The entry number and registration text appear to its right."
+	elif not source and idx in [67,68]: help="Party gauge. Keep the lettering and track in the source position. Only the fill changes."
 	elif not source and key.ends_with("_s"): help+=". Without an edit, the normal image is used."
 	elif not source and not archive: help+=". Export this size guide or read templates from your .3ds."
 	if d.format in Art.OPAQUE: help+="  Opaque PNG required."
@@ -457,14 +460,28 @@ func _changed(message: String) -> void:
 func _reset() -> void:
 	if key and art.edits.erase(key): _changed("Original restored for this slot. Save to apply.")
 
+func _ruby_action() -> void:
+	if archive: _ask("fill")
+	else: _choose("ruby")
+
 func _ask(request: String) -> void:
 	pending=request
 	confirm.dialog_text="Clear all replacements? Save artwork to apply." if request=="reset" else "Try the sample battle buttons? This replaces the four command buttons, selected states and header in this draft."
 	confirm.ok_button_text="Reset all" if request=="reset" else "Try example"
+	if request=="fill":
+		confirm.dialog_text="Fill empty slots with the original Ruby images? Existing edits and selected states will stay intact. Saving will include these images in the project, builds and checkpoints. Keep them private."
+		confirm.ok_button_text="Fill empty slots"
 	confirm.popup_centered()
 
 func _confirmed() -> void:
-	if pending=="example":
+	if pending=="fill":
+		var before:=art.edits.size()
+		if not art.fill_from_ruby(archive):
+			_message(art.error,true)
+			return
+		if before==art.edits.size(): _message("All shared slots already have artwork.")
+		else: _changed("Filled %d empty slots. Your edits were kept. Save artwork to apply." % (art.edits.size()-before))
+	elif pending=="example":
 		for id in EXAMPLE:
 			var slot: String=Art.Slots.SLOTS[id][0]
 			if not art.assign(slot,Art.guide(shared[slot]).save_png_to_buffer(),2 if id in [3,5,7] else 1):
@@ -526,9 +543,9 @@ func _process(_delta: float) -> void:
 				_scan_error("A required Ruby layout is missing from the image.")
 				return
 		_enable(true)
-		read_ruby.disabled=true
+		read_ruby.text="Fill from Ruby…"
 		_filter()
-		_message("Ruby templates available for this session. Only imported replacements are saved.")
+		_message("Templates ready. Choose Fill from Ruby to add the missing originals, or import your own PNGs.")
 
 func _clean() -> void:
 	if archive:

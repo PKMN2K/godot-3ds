@@ -50,7 +50,13 @@ static bool ui_draw(Pixel *dst, int id, int x, int y, int width, int height, boo
 			}
 			Pixel *d = &dst[lcd_index(i, j)];
 			unsigned r = p[0] >> 3, g = p[1] >> 2, b = p[2] >> 3;
-			if (a != 255) {
+			// The top HUD uses one-bit coverage over the 3D scene. Do not
+			// blend a translucent edge against the transparent black key.
+			if (dst == top && !*d) {
+				if (a < 128) {
+					continue;
+				}
+			} else if (a != 255) {
 				r = (a * r + (255 - a) * (*d >> 11) + 127) / 255;
 				g = (a * g + (255 - a) * ((*d >> 5) & 63) + 127) / 255;
 				b = (a * b + (255 - a) * (*d & 31) + 127) / 255;
@@ -96,19 +102,26 @@ static void ui_dialogue(void) {
 	ui_put(top, UI_TEXT_8, 381, 170);
 	ui_put(top, UI_TALK, 6, 143);
 }
+// A 128-pixel side command bleeds 22 pixels beyond the touch screen.
+// Use the same boundaries when composing the buttons and accepting taps.
+enum { UI_BLEED = 22,
+	UI_SIDE = 128 - UI_BLEED,
+	UI_SIDE_Y = 176,
+	UI_FIGHT_Y = 20,
+	UI_RUN_Y = 190 };
 // Control indices remain Fight, Bag, Party, Run in both battle engines.
 static uint32_t ui_command_input(uint32_t keys, int tx, int ty, int *selected) {
 	if (keys & KEY_TOUCH) {
 		keys &= ~KEY_TOUCH;
 		int hit = -1;
 		if (tx >= 0 && tx < 320 && ty >= 0 && ty < 240) {
-			if (ty >= 176 && tx < 96) {
+			if (ty >= UI_SIDE_Y && tx < UI_SIDE) {
 				hit = 1;
-			} else if (ty >= 176 && tx >= 224) {
+			} else if (ty >= UI_SIDE_Y && tx >= 320 - UI_SIDE) {
 				hit = 2;
-			} else if (ty >= 190 && tx >= 110 && tx < 210) {
+			} else if (ty >= UI_RUN_Y && tx >= 110 && tx < 210) {
 				hit = 3;
-			} else if (ty >= 26 && ty < 171 && tx >= 32 && tx < 288) {
+			} else if (ty >= 26 && ty < UI_FIGHT_Y + 168 && tx >= 32 && tx < 288) {
 				hit = 0;
 			}
 		}

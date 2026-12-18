@@ -43,6 +43,10 @@ func run() -> void:
 	check(Art.text_ink(empty,0)==0,"Transparent center retains game contrast")
 	wrong.fill(Color.BLACK)
 	check(Art.text_ink(wrong,0)==1 and Art.text_ink(wrong,3)==3,"Automatic and embedded lettering on black")
+	var plate:=Image.create(128,32,false,Image.FORMAT_RGBA8)
+	plate.fill(Color.WHITE)
+	plate.fill_rect(Rect2i(0,7,128,7),Color.BLACK)
+	check(Art.text_ink(plate,0,11)==1 and Art.text_ink(plate,2,11)==2,"Use the opponent name strip for auto ink")
 	check(not art.assign(FIGHT,wrong.save_png_to_buffer()) and "128 × 168" in art.error and "150 × 43" in art.error,"Report both sizes")
 	check(art.edits[FIGHT].png==half,"Bad image leaves the previous edit intact")
 	var buffer:=StreamPeerBuffer.new()
@@ -125,7 +129,21 @@ func run() -> void:
 			for id in art.slots:
 				var d: Dictionary=native.slots[id.trim_suffix("_s")]
 				check(d.size==art.slots[id].size and d.format==art.slots[id].format and Art.byte_size(local._original(id))==d.size,"Ruby parity "+id)
-			print("Matched all 93 slots to ",native.slots.size()," native textures.")
+			var existing: Dictionary=local.art.edits.duplicate(true)
+			local.pending="fill"
+			local._confirmed()
+			check(local.dirty and local.art.edits.size()==91,"Fill only missing base slots. "+local.status.text)
+			for id in existing: check(local.art.edits[id]==existing[id],"Keep assigned "+id)
+			var full:=Art.new()
+			check(full.fill_from_ruby(local.archive) and full.edits.size()==87,full.error)
+			for id in full.edits:
+				check(full.edits[id].png==local._original(id),"Unmodified PNG "+id)
+				check(not id.ends_with("_s"),"Selected-state fallback "+id)
+			for id in [10,11]:
+				var native_png: PackedByteArray=full.edits[Art.Slots.SLOTS[id][0]].png
+				check(Art.text_ink(Art.image(native_png),0,id)==1,"Readable Ruby HP plate "+str(id))
+			check(full.edits[Art.Slots.SLOTS[4][0]].ink==3,"Embedded Party button label")
+			print("Matched all 93 slots to ",native.slots.size()," native textures. Validated the staged Ruby fill.")
 		var tmp: String=local.cache
 		local.free()
 		check(not FileAccess.file_exists(tmp),"Template cache removed")
