@@ -50,6 +50,14 @@ func _run() -> void:
 	check(payload.decode_s16(offset+12)==256 and payload.decode_u16(offset+16)==15,"Elevation or UV lost")
 	mesh.world_triangles = 100000
 	check(not mesh._sprite(slope,true,false,true),"Accepted oversized mesh library")
+	var particle := Build.new()
+	var stamp := Image.create(1,1,false,Image.FORMAT_RGBA8)
+	stamp.fill(Color("ee448877"))
+	for category in 2:
+		check(particle._sprite({"tex":stamp},false,false,true,category),particle.error)
+		var start := category*20
+		check(particle.buffer.data_array.decode_u32(start+12)==2+category,"Impact category")
+		check(particle.buffer.data_array.decode_u16(start+16)==0xe487,"Impact alpha or RGB lost")
 	var rules := Build.new()
 	rules._moves({"test":{"name":"A","type":"fire","category":"special","power":45,"accuracy":95,
 		"pp":35,"priority":-2,"status":"burn","chance":25,"stage":"spe","change":-1,"recoil":0.25}})
@@ -77,6 +85,11 @@ func _run() -> void:
 	page.slot.select(3)
 	page._selected(art)
 	check(page.cfg.standalone.assets.has("tile:g"),page.status.text)
+	for key in Project.IMPACTS:
+		var index := Project.slots(Context.read_table("species")).keys().find(key)
+		page.slot.select(index)
+		page._selected(art)
+		check(page.cfg.standalone.assets.has(key) and Project.image_only(key),"Missing impact slot")
 	check(page._save(),page.status.text)
 	check(not page.dirty(),"Save did not clear edited flag")
 	check(not store.save_independent(before,before),"Stale settings overwritten")

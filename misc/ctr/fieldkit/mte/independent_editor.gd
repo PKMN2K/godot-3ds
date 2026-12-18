@@ -177,7 +177,7 @@ func _load_form() -> void:
 	kit.item_selected.connect(func(_i): _brushes())
 	brush.item_selected.connect(func(_i): _brush_preview())
 	apply = _button(right,"Assign selected object",_apply)
-	var hint := _label(right,"Import a named Blender scene, OBJ or .mtetiles library once. Choose a mesh or embedded GLB for 3D terrain, characters and creatures. Assigned images stay flat. Use images for the launcher and title.")
+	var hint := _label(right,"Import a named Blender scene, OBJ or .mtetiles library once. Choose a mesh or embedded GLB for 3D terrain, characters and creatures. Assigned images stay flat. Use images for the launcher, title and battle impacts. A transparent square PNG works best for impacts.")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var models := Context.root.path_join("models")
 	for path in DirAccess.get_files_at(models):
@@ -236,7 +236,7 @@ func _register(relative: String) -> void:
 
 func _brushes() -> void:
 	brush.clear()
-	var enabled := _key() not in ["icon","cover"] and kit.item_count > 0
+	var enabled := not Project.image_only(_key()) and kit.item_count > 0
 	kit.disabled = not enabled
 	brush.disabled = not enabled
 	apply.disabled = true
@@ -292,7 +292,7 @@ func _preview() -> void:
 	_brushes()
 
 func _bind(binding: Dictionary) -> void:
-	if _key() in ["icon","cover"] and binding.file.get_extension() not in Project.Sequence.IMAGES:
+	if Project.image_only(_key()) and binding.file.get_extension() not in Project.Sequence.IMAGES:
 		status.text = "Use a PNG, JPG or WebP image here."
 		return
 	if art.resolve(binding).is_empty():
@@ -335,7 +335,7 @@ func _choose(kind: String) -> void:
 		"asset":
 			dialog.title = "Choose artwork for "+slot.text
 			dialog.add_filter("*.png,*.jpg,*.jpeg,*.webp","Images")
-			if _key() not in ["icon","cover"]:
+			if not Project.image_only(_key()):
 				dialog.add_filter("*.glb,*.mtetiles,*.blend,*.obj","Models and tile libraries")
 		"blender":
 			dialog.title = "Select your trusted Blender executable to convert this scene"

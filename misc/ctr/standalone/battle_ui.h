@@ -182,7 +182,7 @@ static void combat_hud(void) {
 	if (arena_active && fight.actor >= 0 && phase != THROW && phase != REGISTER && phase != REWARDS) {
 		id = unit_at(fight.actor)->p.id;
 	}
-	creature(bottom, id, 160, 119, 69);
+	creature(bottom, id, 160, species[id].art ? 105 : 119, 69);
 	center(bottom, 160, 133, feedback, strlen(feedback) <= 24 ? 2 : 1, WHITE, 49);
 	center(bottom, 160, 160, detail_line, 1, GOLD, 49);
 	if (phase == THROW) {
@@ -275,9 +275,14 @@ static void battle(void) {
 			1, GOLD, 25);
 	int team = trainer_id < 0 ? (arena_active ? living(1) : 1) : trainers[trainer_id].n;
 	for (int i = 0; i < team; i++) {
-		oval(bottom, 305 - 10 * i, 13, 3, 3, arena_active ? (trainer_id < 0 || i >= fight.next || fight.bench[i].hp ? WHITE : ((alive(2) && unit_at(2)->index == i) || (alive(3) && unit_at(3)->index == i) ? GOLD : INK)) : i < party_index ? INK
-						: i == party_index																																																	 ? GOLD
-																																																											 : WHITE);
+		Pixel state = i < party_index ? INK : i == party_index ? GOLD
+															   : WHITE;
+		if (arena_active) {
+			bool active = (alive(FOES) && unit_at(FOES)->index == i) || (alive(FOES + 1) && unit_at(FOES + 1)->index == i);
+			state = trainer_id < 0 || fight.bench[i].hp ? WHITE : active ? GOLD
+																		 : INK;
+		}
+		oval(bottom, 305 - 10 * i, 13, 3, 3, state);
 	}
 	if (phase) {
 		combat_hud();

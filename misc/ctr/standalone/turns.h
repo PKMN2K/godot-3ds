@@ -95,12 +95,17 @@ static bool exhausted_at(int i) {
 	}
 	return true;
 }
+#include "trainer_ai.h"
+
 static Choice ai_command(int pos) {
 	Unit *u = unit_at(pos);
-	int pick = -1, target = choose_live(0, true), best = -1;
 	if (u->locked) {
 		return (Choice){ .actor = pos, .kind = STRIKE, .slot = u->locked - 1, .target = u->lock_aim };
 	}
+	if (trainer_id >= 0) {
+		return trainer_command(pos);
+	}
+	int pick = -1, target = choose_live(0, true), best = -1;
 	for (int k = 0; k < slots(&u->p); k++) {
 		if (can_pick(pos, k)) {
 			const Move *m = technique(&u->p, k);
@@ -114,35 +119,11 @@ static Choice ai_command(int pos) {
 				dest = pos;
 			} else if (m->routine == 309 && mate(pos) >= 0) {
 				dest = mate(pos);
-			} else if (trainer_id >= 0 && m->category != 2) {
-				int high = -1;
-				for (int j = 0; j < fight.players; j++) {
-					if (alive(j)) {
-						Partner *p = &fight.u[j].p;
-						int score = effectiveness(m->type, p) * 100 / max2(1, p->hp);
-						if (score > high) {
-							dest = j;
-							high = score;
-						}
-					}
-				}
 			}
 			if (dest < 0) {
 				continue;
 			}
 			int score = roll(32);
-			if (trainer_id >= 0) {
-				Partner *p = &fight.u[dest].p;
-				if (m->category != 2) {
-					score += m->power * effectiveness(m->type, p) / 4 + (m->aim == ALL_FOES ? 24 : 0);
-				} else if ((m->routine == 32 || m->routine == 309 || m->skill == RECOVER) && p->hp * 2 < ceiling_hp(p)) {
-					score += 110;
-				} else if (m->condition && !p->condition) {
-					score += 55;
-				} else {
-					score += u->age < 2 ? 35 : 10;
-				}
-			}
 			if (score > best) {
 				best = score;
 				pick = k;
@@ -172,21 +153,25 @@ static void queue_action(Choice c) {
 	if (c.kind == STRIKE && c.slot >= 0) {
 		const Move *m = technique(&u->p, c.slot);
 		c.priority = m->priority;
-		if (m->routine == 128 && c.target >= 0 && c.target < fight.players && fight.plan[c.target].kind == CHANGE) {
-			c.priority = 9;
-		}
 		u->chosen = m - moves;
 	}
-	int j = fight.total++;
-	while (j > 0) {
-		Choice *before = &fight.order[j - 1];
-		if (!acts_before(&c, before)) {
-			break;
+	fight.order[fight.total++] = c;
+}
+// Both sides must have committed their actions before Pursuit can intercept
+// a switch. Planning a move never reads the other trainer's chosen action.
+static void order_actions(void) {
+	for (int k = 0; k < fight.total; k++) {
+		Choice c = fight.order[k];
+		if (c.kind == STRIKE && c.slot >= 0 && technique(&unit_at(c.actor)->p, c.slot)->routine == 128 && switching_out(c.target)) {
+			c.priority = 9;
 		}
-		fight.order[j] = *before;
-		j--;
+		int j = k;
+		while (j > 0 && acts_before(&c, &fight.order[j - 1])) {
+			fight.order[j] = fight.order[j - 1];
+			j--;
+		}
+		fight.order[j] = c;
 	}
-	fight.order[j] = c;
 }
 static void arena_next(void);
 static void start_turn(void) {
@@ -218,13 +203,17 @@ static void start_turn(void) {
 	for (int i = FOES; i < FOES + fight.foes; i++) {
 		if (alive(i)) {
 			Choice c = ai_command(i);
-			if (!cpu_mega && can_mega(i)) {
+			if (c.kind == STRIKE && !cpu_mega && can_mega(i)) {
 				c.mega = cpu_mega = true;
 			}
 			queue_action(c);
 		}
 	}
 
+	order_actions();
+	for (int i = FOES; i < FOES + fight.foes; i++) {
+		fight.last_damage_type[i] = -1;
+	}
 	menu = COMMAND;
 	option = 0;
 	arena_next();
@@ -358,6 +347,17 @@ static void arena_next(void) {
 					case PASS:
 						continue;
 					case CHANGE:
+						if (team_of(c.actor)) {
+							if (c.target < 0 || c.target >= trainers[trainer_id].n || !fight.bench[c.target].hp || trapped(c.actor)) {
+								continue;
+							}
+							deploy_index(c.actor, c.target);
+							a->done = true;
+							enter_hazards(c.actor);
+							snprintf(feedback, sizeof feedback, "%.16s sent out %.20s!", trainers[trainer_id].name, species[a->p.id].name);
+							beat(NEXT_SEND, 800);
+							return;
+						}
 						if (c.target < 0 || c.target >= team_size() || active_partner(c.target) || !roster.team[c.target].hp) {
 							continue;
 						}
@@ -365,6 +365,16 @@ static void arena_next(void) {
 						beat(SWITCH_IN, 730);
 						return;
 					case MEDICATE:
+						if (team_of(c.actor)) {
+							if (!apply_medicine(c.slot, &a->p)) {
+								continue;
+							}
+							fight.used_bag |= 1u << c.target;
+							snprintf(detail_line, sizeof detail_line, "%.87s", feedback);
+							snprintf(feedback, sizeof feedback, "%.16s used %.20s!", trainers[trainer_id].name, items[c.slot].name);
+							beat(AFTER_MOVE, 730);
+							return;
+						}
 						save_team();
 						if (use_medicine(c.slot, c.target)) {
 							update_team();

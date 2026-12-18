@@ -192,6 +192,15 @@ static func validate(table: String, row: Dictionary, available_types := []) -> S
 			if not row.get("party") is Array or not _integer(row.party.size(), 1, 6):
 				return "Trainer parties need one to six members."
 			if not row.get("double",false) is bool or (row.get("double",false) and row.party.size()<2): return "Double battles need at least two trainer partners."
+			if row.has("ai") and (not _integer(row.ai,0,257) or not Profiles.TrainerAI.has(str(int(row.ai)))):
+				return "Choose a supported trainer AI."
+			var bag = row.get("bag",[])
+			if not bag is Array or bag.size()>4: return "Trainer bags hold up to four items."
+			if not bag.is_empty():
+				var catalog := Context.read_table("items")
+				for id in bag:
+					if not id is String or (id!="" and catalog.get(id,{}).get("effect") not in ["heal","cure"]):
+						return "Choose HP or status medicine for the trainer bag."
 			for member in row.party:
 				if not member is Dictionary or not _integer(member.get("level")):
 					return "Each party member needs a level between 1 and 100."

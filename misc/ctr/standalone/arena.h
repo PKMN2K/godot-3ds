@@ -86,6 +86,8 @@ typedef struct {
 	int trick, gravity, magic, wonder, water, mud, lock, echo, last, bonus, heal_wish[LANES], round, switch_after;
 	Partner bench[6];
 	int bench_held[6], bench_gender[6], initial_held[6];
+	unsigned sent, used_bag;
+	int last_damage_type[LANES];
 	ActivationLimits memory[6];
 	bool horde, ion, requested, post, retreat, has_damage, echoed;
 } Arena;
@@ -245,6 +247,7 @@ static void update_team(void) {
 }
 static void field_unit(int i, Partner p, int index, int held) {
 	Unit *u = unit_at(i);
+	fight.last_damage_type[i] = -1;
 	*u = (Unit){ .p = p, .original = p, .index = index, .base = p.id, .held = held, .before = p.hp, .source = -1, .last = -1, .last_type = -1, .last_hit = -1, .chosen = -1, .weight = species[p.id].weight, .seed = -1, .attracted = -1, .carrier = -1 };
 	if (!team_of(i)) {
 		participants |= 1 << index;
@@ -257,29 +260,26 @@ static void field_unit(int i, Partner p, int index, int held) {
 			u->p.id = fight.mega_form;
 			u->p.slot = 0;
 		}
-	} else if (trainer_id >= 0) {
-		u->gender = wild_gender(p.id, 0);
 	}
 }
 static int opponent_reserve(void) {
 	if (trainer_id < 0) {
 		return -1;
 	}
-	if (fight.next < trainers[trainer_id].n) {
-		return fight.next;
-	}
-	for (int j = 0; j < fight.next; j++) {
+	int returning = -1;
+	for (int j = 0; j < trainers[trainer_id].n; j++) {
 		if (fight.bench[j].hp) {
-			return j;
+			if (!(fight.sent & (1u << j))) {
+				return j;
+			}
+			if (returning < 0) {
+				returning = j;
+			}
 		}
 	}
-	return -1;
+	return returning;
 }
-static void deploy_foe(int i) {
-	int index = opponent_reserve();
-	if (index < 0) {
-		return;
-	}
+static void deploy_index(int i, int index) {
 	Unit *u = unit_at(i);
 	int delayed = u->delayed, amount = u->damage_later, wish = u->wish, heal = u->heal;
 	if (alive(i)) {
@@ -301,20 +301,18 @@ static void deploy_foe(int i) {
 		fight.bench_held[u->index] = u->held;
 		fight.bench_gender[u->index] = u->gender;
 	}
-	Member *m = trainers[trainer_id].party + index;
-	if (index == fight.next) {
+	if (!(fight.sent & (1u << index))) {
+		fight.sent |= 1u << index;
 		fight.next++;
-		field_unit(i, new_member(m->id, m->level), index, m->held);
-	} else {
-		field_unit(i, fight.bench[index], index, fight.bench_held[index]);
-		u->gender = fight.bench_gender[index];
-		fight.bench[index].hp = 0;
-		if (fight.mega_enemy == index) {
-			u->p.base_hp = species[u->base].hp;
-			u->p.id = species[u->base].mega - 1;
-			u->p.slot = 0;
-			u->weight = species[u->p.id].weight;
-		}
+	}
+	field_unit(i, fight.bench[index], index, fight.bench_held[index]);
+	u->gender = fight.bench_gender[index];
+	fight.bench[index].hp = 0;
+	if (fight.mega_enemy == index) {
+		u->p.base_hp = species[u->base].hp;
+		u->p.id = species[u->base].mega - 1;
+		u->p.slot = 0;
+		u->weight = species[u->p.id].weight;
 	}
 	u->delayed = delayed;
 	u->damage_later = amount;
@@ -329,7 +327,13 @@ static void deploy_foe(int i) {
 		}
 		fight.heal_wish[i] = 0;
 	}
-	sight(m->id);
+	sight(u->base);
+}
+static void deploy_foe(int i) {
+	int index = opponent_reserve();
+	if (index >= 0) {
+		deploy_index(i, index);
+	}
 }
 static bool can_mega(int i) {
 	if (!alive(i) || fight.side[team_of(i)].mega) {
@@ -389,7 +393,20 @@ static void start_arena(int idx, int level, const WildPlan *plan) {
 	fight.players = 1;
 	fight.foes = fight.horde ? 5 : pairs ? 2
 										 : 1;
-	enemy = new_member(idx, level);
+	// Build each trainer member once. Reserve evaluation must never reroll
+	// natures, stats, gender or abilities when a switch is chosen.
+	if (trainer_id >= 0) {
+		const Trainer *t = trainers + trainer_id;
+		for (int i = 0; i < t->n; i++) {
+			const Member *m = t->party + i;
+			fight.bench[i] = new_member(m->id, m->level);
+			fight.bench_gender[i] = wild_gender(m->id, 0);
+			fight.bench_held[i] = m->held;
+		}
+		enemy = fight.bench[0];
+	} else {
+		enemy = new_member(idx, level);
+	}
 	mode = BATTLE;
 	menu = COMMAND;
 	option = move_index = escapes = 0;

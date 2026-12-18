@@ -75,6 +75,14 @@ func route(image: String) -> void:
 	var trainers := Context.read_table("trainers")
 	trainers.scout.double=true
 	trainers.scout.party.append_array([{"id":"dew","level":4,"held":"cord"},{"id":"moss","level":4}])
+	trainers.scout.ai=2
+	check(not Records.validate("trainers",trainers.scout).is_empty(),"Unsupported AI rejected")
+	trainers.scout.ai=7
+	for invalid in [["prism"],["missing"],["tonic","","","","tonic"],"tonic"]:
+		trainers.scout.bag=invalid
+		check(not Records.validate("trainers",trainers.scout).is_empty(),"Invalid trainer items rejected")
+	trainers.scout.bag=["tonic","","tonic"]
+	check(Records.validate("trainers",trainers.scout).is_empty(),"Sparse bag and duplicate items")
 	write("trainers",trainers)
 	var moves := Context.read_table("moves")
 	moves.wave={"name":"Echo wave","type":"normal","category":"special","power":180,"pp":12,"accuracy":100,"aim":"opponents"}
@@ -110,6 +118,15 @@ func route(image: String) -> void:
 	database.table.select(1)
 	database._load_table("scout")
 	check(not database.import_moves.visible and database.fields.inputs.has("Held item"),"Trainer form")
+	var style: OptionButton = database.fields.inputs["Trainer AI"]
+	var bag: OptionButton = database.fields.inputs["Bag slot 3"]
+	check(style.get_selected_metadata()=="7" and bag.get_selected_metadata()=="tonic","Read trainer tactics")
+	style.item_selected.emit(0)
+	bag.item_selected.emit(0)
+	check(not database.fields.row.has("ai") and database.fields.row.bag==["tonic"],"Clear optional trainer tactics")
+	style.item_selected.emit(1)
+	bag.item_selected.emit(1)
+	check(database.fields.row.ai==0 and database.fields.row.bag==["tonic","","tonic"],"Set random AI and sparse bag")
 	database.free()
 	var species := Context.read_table("species")
 	species.dew.learn=[[1,"wave"],[3,"splash"],[4,"ward"],[5,"aid"]]

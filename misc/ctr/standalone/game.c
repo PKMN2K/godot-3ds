@@ -115,7 +115,7 @@ typedef struct {
 } Member;
 typedef struct {
 	Text name, before, after;
-	int reward, n, pairs;
+	int reward, n, pairs, ai, bag[4];
 	Member party[6];
 } Trainer;
 enum { TALK,
@@ -162,6 +162,7 @@ typedef struct {
 } Progress;
 static Map maps[MAX_MAPS];
 static Art art[256];
+static int impact_art[2];
 static Trainer trainers[MAX_TRAINERS];
 static Move moves[MAX_MOVES];
 enum { MAX_TYPES = 64,
@@ -300,6 +301,40 @@ static int terrain_here(void) {
 #include "field_data.h"
 #include "trainer_data.h"
 static bool advanced;
+enum { AI_BASIC = 1,
+	AI_STRONG = 2,
+	AI_EXPERT = 4,
+	AI_DOUBLE = 128,
+	AI_LENIENT = 256,
+	AI_LAYOUT = 65536 };
+static bool read_tactics(Trainer *t, uint32_t layout) {
+	t->pairs = layout & 1;
+	t->ai = AI_BASIC | AI_STRONG | AI_EXPERT;
+	memset(t->bag, 0, sizeof t->bag);
+	if (layout > 1) {
+		if (!(layout & AI_LAYOUT) || (layout & ~(AI_LAYOUT | 1 | ((AI_BASIC | AI_STRONG | AI_EXPERT | AI_LENIENT) << 1)))) {
+			return false;
+		}
+		t->ai = (layout & ~AI_LAYOUT) >> 1;
+		if (!(t->ai & AI_BASIC) && (t->ai & (AI_STRONG | AI_EXPERT))) {
+			return false;
+		}
+		if ((t->ai & AI_LENIENT) && (t->ai & (AI_STRONG | AI_EXPERT))) {
+			return false;
+		}
+		for (int j = 0; j < 4; j++) {
+			int id = bounded(0, num_items);
+			if (failures || (id && items[id - 1].effect != MEDICINE && items[id - 1].effect != CURE)) {
+				return false;
+			}
+			t->bag[j] = id;
+		}
+	}
+	if (t->pairs) {
+		t->ai |= AI_DOUBLE;
+	}
+	return !failures && (!t->pairs || t->n >= 2);
+}
 static int load_world(void) {
 	uint32_t format = open_world() ? word() : 0;
 	bool surf_paces = format == SURF_MAGIC;
@@ -322,12 +357,20 @@ static int load_world(void) {
 	player_name = text();
 	intro = text();
 	art_count = bounded(11, 255);
+	memset(impact_art, 0, sizeof impact_art);
 	for (int i = 1; i <= art_count && !failures; i++) {
 		Art *a = art + i;
 		a->w = bounded(1, 512);
 		a->h = bounded(1, 512);
 		a->count = bounded(0, 8192);
-		a->custom = bounded(0, 1);
+		a->custom = bounded(0, 3);
+		if (a->custom >= 2) {
+			int category = a->custom - 2;
+			if (a->count || i <= 11 || impact_art[category]) {
+				return 0;
+			}
+			impact_art[category] = i;
+		}
 		a->pixels = take((a->w * a->h * 2 + 3) & ~3);
 		a->faces = take(a->count * sizeof(Face));
 	}
@@ -519,8 +562,7 @@ static int load_world(void) {
 		t->after = text();
 		t->reward = bounded(0, 999999);
 		t->n = bounded(1, 6);
-		t->pairs = advanced ? bounded(0, 1) : 0;
-		if (t->pairs && t->n < 2) {
+		if (!read_tactics(t, advanced ? word() : 0)) {
 			return 0;
 		}
 		for (int j = 0; j < t->n; j++) {

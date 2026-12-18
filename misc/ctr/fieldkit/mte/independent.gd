@@ -53,6 +53,11 @@ static func template(title: String) -> Dictionary:
 			"party":[{"id":"moss","level":3}]}}
 	}
 
+const IMPACTS := ["hit:physical","hit:special"]
+
+static func image_only(slot: String) -> bool:
+	return slot in ["icon","cover"] or slot in IMPACTS
+
 static func slots(species: Dictionary) -> Dictionary:
 	var result := {"icon":"Launcher icon","cover":"Title background","hero":"Player"}
 	for i in TERRAIN.length():
@@ -61,6 +66,8 @@ static func slots(species: Dictionary) -> Dictionary:
 		result["actor:" + actor] = "NPC  /  " + actor.capitalize()
 	for key in species:
 		result["species:" + key] = "Partner  /  " + species[key].name
+	result[IMPACTS[0]]="Battle impact  /  Physical"
+	result[IMPACTS[1]]="Battle impact  /  Special"
 	return result
 
 static func media_path(path: String) -> bool:
@@ -132,8 +139,8 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 		if not choices.has(slot) or not ref is Dictionary or not ref.get("file") is String or not media_path(ref.file) or not is_integer(ref.get("brush",0), 127):
 			return "Invalid artwork for " + str(slot)
 		var rel: String = ref.file
-		if slot in ["icon","cover"] and not Sequence.valid_path(rel):
-			return "Use a PNG, JPG or WebP for the title screen and launcher."
+		if image_only(slot) and not Sequence.valid_path(rel):
+			return "Use a PNG, JPG or WebP for the title, launcher and battle impacts."
 		if verified.has(rel):
 			continue
 		var file := FileAccess.open(Context.root.path_join(rel), FileAccess.READ)

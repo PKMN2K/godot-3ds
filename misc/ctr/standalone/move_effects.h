@@ -737,6 +737,14 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 	}
 }
 
+static bool switching_out(int target) {
+	for (int k = 0; k < fight.total; k++) {
+		if (fight.order[k].actor == target && fight.order[k].kind == CHANGE) {
+			return true;
+		}
+	}
+	return false;
+}
 static int modified_power(int pos, int target, int rule, Move *m, int hit) {
 	Unit *a = unit_at(pos), *b = unit_at(target);
 	Partner *p = &a->p, *d = &b->p;
@@ -807,7 +815,7 @@ static int modified_power(int pos, int target, int rule, Move *m, int hit) {
 											 : 150;
 			break;
 		case 128:
-			if (target < fight.players && fight.plan[target].kind == CHANGE) {
+			if (switching_out(target)) {
 				base *= 2;
 			}
 			break;
@@ -1379,6 +1387,9 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 		b->source = pos;
 		b->physical = m.category == 0;
 		b->last_type = m.type;
+		if (team_of(pos) != team_of(target)) {
+			fight.last_damage_type[target] = m.type;
+		}
 		b->last_hit = a->chosen;
 		if (b->rage) {
 			stages[1][1] = min2(6, stages[1][1] + 1);

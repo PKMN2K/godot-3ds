@@ -159,6 +159,36 @@ Use a fresh Azahar profile with both displays visible. The diagnostic image runs
 
 The formulas are independent implementations. See the [Generation VI and VII capture reference](https://www.dragonflycave.com/mechanics/gen-vi-vii-capturing/) for shake and critical rolls. This runtime uses floating-point capture modifiers and a subset of the original game’s bonuses. It does not reproduce every rounding boundary or the original RNG.
 
+### Standalone trainer decisions
+
+The trainer form exposes seven profiles. The runtime adds bit 7 for doubles. The optional MTEA trainer word uses bit 0 for format, bits 1–9 for the profile and bit 16 to signal four following one-based item IDs. Zero means an empty slot. Original words 0 and 1 have no item list. A specific profile or nonempty bag selects MTEA even in a singles project. Classic singles use the shared scoring rules and retain their previous replacement sequence. Wild encounters keep their own selection logic.
+
+The following read-only check needs Unicorn 2 and four unmodified local Omega Ruby USA Rev 2 files. Run it from the repository root. The script verifies the inputs by SHA-256. None of those files are required to build a game.
+
+```sh
+python3 misc/ctr/standalone/tests/trainer_reference.py "$CODE" "$ROMFS/DllBattle.cro" "$ROMFS/a/0/0/7" "$ROMFS/a/0/3/6"
+```
+
+| Evidence in this revision | Standalone behavior |
+| --- | --- |
+| Trainer archive, 949 records after the placeholder. Four 16-bit bag slots at offset 8 and a 32-bit rule mask at 16. | Author a profile and up to four HP or status remedies. The probe counts the 12 observed masks including doubles. |
+| DllBattle offsets 0xa8d90, 0xa89b8 and 0xa911c. The native selector initializes 40 cells, dispatches by bit, excludes ally scores below 100 and draws among the highest eligible pairs. | `trainer_score.h` scores legal move and target pairs from 100. Predictions use the standalone damage functions without spending PP or activating battle events. |
+| ExeFS offsets 0x405bb4, 0x406190 and 0x403308. The probe loads the local scripts and answers native queries with controlled HP, target, matchup, damage and random inputs. | Selected penalties and random thresholds for immunity, recovery, status, stage caps, knockout, priority, opening turns, ally support and lenient play. The probe also checks a separate script outside the selectable profiles. |
+| DllBattle offsets 0x6ea8, 0x6f44, 0x7154 and 0xdb267. | Medicine comes before switches. The party gates are 6, 4, 2 and 1. A quarter of maximum HP is rounded down. Each slot can be committed to one active member. |
+| DllBattle offsets 0x5df4, 0xa5fc, 0xa6d0, 0xcbe0 and 0xe130. | Reserve availability, final Perish Song turn, ineffective attacks, Encore and resistance to the previous hit. A reserve is generated once, retains its HP, status, PP and held item, and cannot occupy both lanes. |
+
+The probe checks specific branches and script outputs. The game runs independent C rules and its own random generator. The remaining move and ability exceptions, special trainer scripts, exact damage prediction and non-medicine trainer items are outside this pass. The arena diagnostic covers selection, reservation and execution with the imported move records. Its two-case sweep of each move exercises execution and does not certify every scoring branch.
+
+For a playable check, use the production runtime and makerom. Press A, face right, and speak to Scout. Choose Soft tap. The two opening attacks cannot hit your partner. Scout can switch before Soft tap lands. Choose Ripple to see Scout spend a Tonic. The switch and damage rolls can vary between runs.
+
+```sh
+godot --headless --path misc/ctr/fieldkit --script res://tests/field_battle_test.gd -- /tmp/scout.mtepack /tmp/scout.cia --trainer-ai
+```
+
+For a private art comparison, append paths to two self-contained GLBs, optionally followed by physical and special impact PNGs. The first model replaces the lead and the second replaces both opposing bodies. The test keeps the same names, type matchups and AI. Use separate outputs and keep the resulting checkpoint and game local. Inspect the entrance, impact, HP display and medicine message on both screens in Azahar. Both runs take fresh random draws.
+
+Artwork tags 0 and 1 retain the original RGB565 format. Tags 2 and 3 are image-only RGBA4 impact textures for physical and special hits. Their sprites use the rendered mesh height and average vertex position with the current combatant rotation and translation. Each target gets a separate effect. The banked trainer entrance allows clearance for the imported mesh. This framing adjustment, particle timing, tint and motion are renderer choices. Importing a texture does not reproduce a retail effect sequence.
+
 ### Groups, DexNav and move profiles
 
 MTEA extends the MTE9 layout for standalone projects with group battles, Mega forms, extra move properties, egg moves or specialized equipment. Each encounter word uses bits 0–1 for habitat, 2–3 for formation and the remaining bits for a one-based last-slot species ID. Zero repeats the primary species. Keep the move field order in `move_profiles.gd` synchronized with `game.c`. Unmodified basic projects retain their earlier battle layouts. The save reader accepts the earlier checksums and initializes missing search counters to zero.

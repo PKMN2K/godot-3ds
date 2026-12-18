@@ -34,7 +34,7 @@
 
 // Stagger wild groups so all five targets stay visible behind the player.
 static void arena_scene(int start, float t, uint32_t ground) {
-	float x[LANES], z[LANES], scale[LANES] = { 0 }, lift[LANES] = { 0 }, u = progress();
+	float angle[LANES], x[LANES], y[LANES] = { 0 }, z[LANES], scale[LANES] = { 0 }, u = progress();
 	float hit = 0;
 	if (phase == AFTER_MOVE && move_hits) {
 		float steps = unit(u * 1.25f) * move_hits;
@@ -57,6 +57,7 @@ static void arena_scene(int start, float t, uint32_t ground) {
 			x[k] = 0;
 			z[k] = foe ? -2.2f : 2.f;
 		}
+		angle[k] = (foe ? 0.f : 3.14f) + (foe ? -1 : 1) * x[k] * .28f + .08f * sinf(t * .7f + k);
 		if (a->index < 0 || (!foe && phase == ARRIVE_FOE) || (foe && caught_rewards())) {
 			continue;
 		}
@@ -88,6 +89,7 @@ static void arena_scene(int start, float t, uint32_t ground) {
 			sparks(x[k], .9f, z[k], u, 0xffdb61);
 		}
 		scale[k] = amount * body_scale(a->p.id);
+		y[k] = .04f + .054f * fabsf(sinf(t + k));
 		if (fight.horde) {
 			// Keep a large player form below the distant encounter row.
 			scale[k] = fminf((foe ? .88f : .82f) * amount, scale[k]);
@@ -95,7 +97,7 @@ static void arena_scene(int start, float t, uint32_t ground) {
 		if (k == fight.actor && hit) {
 			float dash = sinf(TAU * .5f * unit(hit * 1.65f));
 			z[k] += dash * (foe ? 1 : -1) * (last_category ? .21f : .93f);
-			lift[k] = .25f * dash;
+			y[k] += .25f * dash;
 		}
 		if ((fight.hit & (1 << k)) && hit > .48f) {
 			x[k] += .12f * sinf((hit - .48f) * TAU * 3);
@@ -105,17 +107,20 @@ static void arena_scene(int start, float t, uint32_t ground) {
 	if (fight.actor >= 0 && hit) {
 		for (int j = 0; j < LANES; j++) {
 			if (fight.hit & (1 << j)) {
-				impact(hit, x[fight.actor], z[fight.actor], x[j], z[j]);
+				int i = fight.actor, id = unit_at(j)->p.id;
+				Point from = contact_point(unit_at(i)->p.id, scale[i], x[i], y[i], z[i], angle[i]);
+				Point to = contact_point(id, scale[j], x[j], y[j], z[j], angle[j]);
+				impact(hit, from, to, model_height(id, scale[j]));
 			}
 		}
 	}
 	sendBatch(start, &paper);
 	for (int k = 0; k < LANES; k++) {
 		if (scale[k] > .01f) {
-			float angle = (team_of(k) ? 0.f : 3.14f) + (team_of(k) ? -1 : 1) * x[k] * .28f;
-			companion(unit_at(k)->p.id, x[k], .04f + .054f * fabsf(sinf(t + k)) + lift[k], z[k], angle + .08f * sinf(t * .7f + k), scale[k]);
+			companion(unit_at(k)->p.id, x[k], y[k], z[k], angle[k], scale[k]);
 		}
 	}
+	draw_impacts();
 }
 
 #endif // ARENA_SCENE_H

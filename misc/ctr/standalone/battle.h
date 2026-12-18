@@ -466,11 +466,7 @@ static bool is_medicine(int id) {
 	int effect = items[id].effect;
 	return effect == MEDICINE || effect == CURE || effect == REVIVE;
 }
-static bool use_medicine(int id, int pos) {
-	if (id < 0 || id >= num_items || game.stock[id] <= 0 || pos < 0 || pos >= team_size()) {
-		return false;
-	}
-	Partner *p = roster.team + pos;
+static bool apply_medicine(int id, Partner *p) {
 	int amount = items[id].param, old = p->hp, max = ceiling_hp(p);
 	switch (items[id].effect) {
 		case MEDICINE:
@@ -495,7 +491,6 @@ static bool use_medicine(int id, int pos) {
 		default:
 			return false;
 	}
-	game.stock[id]--;
 	if (p->hp != old) {
 		snprintf(feedback, sizeof feedback, "%.18s regained %d HP.", species[p->id].name, p->hp - old);
 	} else {
@@ -503,6 +498,16 @@ static bool use_medicine(int id, int pos) {
 	}
 	return true;
 }
+static bool use_medicine(int id, int pos) {
+	if (id < 0 || id >= num_items || game.stock[id] <= 0 || pos < 0 || pos >= team_size() || !apply_medicine(id, roster.team + pos)) {
+		return false;
+	}
+	game.stock[id]--;
+	return true;
+}
+
+#include "trainer_score.h"
+
 static int enemy_choice(void) {
 	int choices[4];
 	int total = available(&enemy, choices);
@@ -512,38 +517,20 @@ static int enemy_choice(void) {
 	if (trainer_id < 0) {
 		return choices[roll(total)];
 	}
-	int best = -1, pick = 0;
+	TrainerOption options[4];
 	for (int i = 0; i < total; i++) {
 		const Move *m = technique(&enemy, choices[i]);
-		int score = 0;
-		if (m->category != 2) {
-			int match = effectiveness(m->type, &lead);
-			int hit = damage(1, m, match, false, 92);
-			if (m->skill == BARRAGE) {
-				hit *= 3;
-			}
-			score = hit * 100 / ceiling_hp(&lead);
-			if (hit >= lead.hp) {
-				score += 80 + (m->priority > 0 ? 30 : 0);
-			}
-		} else if (m->skill == RECOVER) {
-			score = enemy.hp * 2 < ceiling_hp(&enemy) ? 75 : 0;
-		} else if (m->skill == GUARD) {
-			score = guard_chain[1] ? 0 : 12;
-		} else if (m->condition || m->skill == TOXIC) {
-			score = lead.condition ? 0 : 38;
-		} else if (m->stage) {
-			score = abs(stages[m->self ? 1 : 0][m->stage]) < 6 ? 26 : 0;
-		} else {
-			score = weather_left ? 0 : 15;
-		}
-		score = score * min2(100, hit_chance(1, m)) / 100 + roll(14);
-		if (score > best) {
-			best = score;
-			pick = i;
-		}
+		int match = effectiveness(m->type, &lead);
+		int hit = damage(1, m, match, false, 100);
+		options[i] = (TrainerOption){
+			.slot = choices[i],
+			.target = &lead,
+			.factor = match,
+			.hit = m->skill == BARRAGE ? hit * 3 : hit,
+			.capped = stages_capped(m, stages[m->self ? 1 : 0]),
+		};
 	}
-	return choices[pick];
+	return options[trainer_pick(&enemy, options, total, turns_done, team_size() > 1)].slot;
 }
 static void begin_round(int slot, bool used_item) {
 	action[0] = slot;

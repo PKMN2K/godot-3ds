@@ -3,6 +3,9 @@ extends RefCounted
 ## Standalone move properties. Keep the wire order in sync with standalone/game.c.
 const Targets := {"select":"Select combatant","either":"Self or ally","ally":"Ally","foe":"One opponent","nearby":"Everyone except user","opponents":"All opponents","team":"Own team","self":"User","everyone":"Everyone","random":"Random foe","field":"Whole field","enemy_side":"Opponent side","side":"Own side","react":"Reactive"}
 const PartySizes := {"single":"Single","double":"Double","horde":"Horde"}
+# DllBattle selects individual scripts by bit. Double battles also use bit 7.
+const TrainerAI := {"0":"Random moves","1":"Basic","3":"Basic + Strong","5":"Basic + Expert",
+	"7":"Basic + Strong + Expert","256":"Lenient","257":"Basic + Lenient"}
 const Stats := ["","atk","def","spa","spd","spe","accuracy","evasion"]
 const Conditions := ["","paralysis","sleep","freeze","burn","poison"]
 const Limits := {"routine":380,"serial":621,"flinch":100,"critical":6,"hits":102,"ailment":255,"flags":65535}
@@ -46,7 +49,7 @@ static func advanced(maps: Dictionary,species: Dictionary,trainers: Dictionary,m
 		for e in m.get("encounters",[]):
 			if e.get("formation","single")!="single": return true
 	for t in trainers.values():
-		if t.get("double",false) or t.party.any(func(p): return p.get("held","")!=""): return true
+		if t.has("ai") or not t.get("bag",[]).is_empty() or t.get("double",false) or t.party.any(func(p): return p.get("held","")!=""): return true
 	for p in species.values():
 		if p.get("mega","") or p.get("song_form","") or not p.get("egg",[]).is_empty(): return true
 	for m in moves.values():

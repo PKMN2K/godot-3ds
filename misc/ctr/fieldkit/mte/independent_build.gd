@@ -103,7 +103,7 @@ func _smdh(title: String, publisher: String) -> PackedByteArray:
 				bytes.encode_u16(offset+2*pixel,rgb565(Color("173940").blend(img.get_pixel(x,y))))
 	return bytes
 
-func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool) -> bool:
+func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact := -1) -> bool:
 	var tex: Image = entry.tex
 	var mesh := entry.has("faces")
 	if not mesh:
@@ -125,13 +125,17 @@ func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool) -> bool
 	_word(width)
 	_word(height)
 	_word(count)
-	_word(int(custom))
+	# Preserve partial opacity for particle textures. Tags 0 and 1 keep RGB565.
+	_word(2+impact if impact>=0 else int(custom))
 	var pixels := PackedByteArray()
 	pixels.resize((total*2+3)&~3)
 	for y in height:
 		for x in width:
 			var c := tex.get_pixel(x,y)
-			pixels.encode_u16((y*width+x)*2,0 if c.a < 0.45 and not ground else maxi(1,rgb565(c)))
+			if impact>=0:
+				pixels.encode_u16((y*width+x)*2, (c.r8>>4)<<12 | (c.g8>>4)<<8 | (c.b8>>4)<<4 | (c.a8>>4))
+			else:
+				pixels.encode_u16((y*width+x)*2,0 if c.a < 0.45 and not ground else maxi(1,rgb565(c)))
 	buffer.put_data(pixels)
 	if mesh:
 		var size: Vector3 = entry.size
@@ -180,7 +184,7 @@ func _art(data: Dictionary,species: Dictionary) -> bool:
 				return _fail(slot+": "+art.error)
 		else:
 			entry = {"tex":Tiles._build(slot.right(1),0).get_image()}
-		if not _sprite(entry,slot.begins_with("tile:") and slot.right(1) in "gpscwb",slot=="cover",data.assets.has(slot)):
+		if not _sprite(entry,slot.begins_with("tile:") and slot.right(1) in "gpscwb",slot=="cover",data.assets.has(slot),Project.IMPACTS.find(slot)):
 			return false
 	return true
 
@@ -190,7 +194,15 @@ func _party(trainer: Dictionary, ids: Array, alternative: int) -> void:
 	_text(trainer.after)
 	_word(trainer.reward)
 	_word(trainer.party.size())
-	if multi: _word(int(trainer.get("double",false)))
+	if multi:
+		var layout := int(trainer.get("double",false))
+		var bag: Array = trainer.get("bag",[])
+		if trainer.has("ai") or not bag.is_empty():
+			# Old MTEA files store just 0 or 1 here. Keep their layout intact.
+			_word(0x10000 | (int(trainer.get("ai",7)) << 1) | layout)
+			for i in 4: _word(item_keys.find(bag[i])+1 if i<bag.size() else 0)
+		else:
+			_word(layout)
 	for member in trainer.party:
 		_word(alternative if member.id == "counter" else ids.find(member.id))
 		_word(member.level)

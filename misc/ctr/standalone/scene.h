@@ -52,6 +52,7 @@ typedef struct {
 } WorldVertex;
 typedef struct {
 	int start, n;
+	float height, center_x, center_z;
 	C3D_Tex *tex;
 } Mesh;
 
@@ -111,8 +112,8 @@ static unsigned tileOffset(unsigned x, unsigned y, unsigned w) {
 static inline u16 rgba5551(Pixel c) {
 	return c ? ((c & 0xffc0) | ((c & 31) << 1) | 1) : 0;
 }
-static int textureInit(C3D_Tex *tex, int w, int h, int smooth) {
-	if (!C3D_TexInit(tex, w, h, GPU_RGBA5551)) {
+static int textureInit(C3D_Tex *tex, int w, int h, int smooth, GPU_TEXCOLOR format) {
+	if (!C3D_TexInit(tex, w, h, format)) {
 		return 0;
 	}
 	C3D_TexSetFilter(tex, smooth ? GPU_LINEAR : GPU_NEAREST, GPU_LINEAR);
@@ -135,14 +136,14 @@ static C3D_Tex *sheet(int id) {
 	while (h < a->h) {
 		h *= 2;
 	}
-	if (!textureInit(tex, w, h, 1)) {
+	if (!textureInit(tex, w, h, 1, a->custom >= 2 ? GPU_RGBA4 : GPU_RGBA5551)) {
 		return NULL;
 	}
 	u16 *data = tex->data;
 	for (int j = 0; j < h; j++) {
 		for (int i = 0; i < w; i++) {
 			Pixel c = a->pixels[(j * a->h / h) * a->w + (i * a->w / w)];
-			data[tileOffset(i, h - 1 - j, w)] = rgba5551(c);
+			data[tileOffset(i, h - 1 - j, w)] = a->custom >= 2 ? c : rgba5551(c);
 		}
 	}
 	C3D_TexFlush(tex);
@@ -173,7 +174,7 @@ static int graphics_init(void) {
 		return 0;
 	}
 	stream = linearAlloc(CAPACITY * sizeof(WorldVertex));
-	if (!stream || !textureInit(&paper, 8, 8, 0) || !textureInit(&overlay, 512, 256, 0)) {
+	if (!stream || !textureInit(&paper, 8, 8, 0, GPU_RGBA5551) || !textureInit(&overlay, 512, 256, 0, GPU_RGBA5551)) {
 		return 0;
 	}
 	memset(paper.data, 255, 8 * 8 * 2);
@@ -306,16 +307,27 @@ static int prepare_meshes(void) {
 			return 0;
 		}
 		m->start = cursor3d;
+		m->center_x = m->center_z = 0;
+		m->height = a->count ? 0.f : (float)a->h / max2(a->w, a->h);
 		for (int k = 0; k < a->count; k++) {
 			const Face *f = a->faces + k;
 			float bright = f->light / 256.f;
 			uint32_t color = light(0xffffff, bright);
 			for (int i = 0; i < 3; i++) {
 				const Vertex *v = f->vertices + i;
+				m->height = fmaxf(m->height, v->y / 1024.f);
+				m->center_x += v->x;
+				m->center_z += v->z;
 				vertex(pt(v->x / 1024.f, v->y / 1024.f, v->z / 1024.f), (v->u + .5f) / a->w, (v->v + .5f) / a->h, color);
 			}
 		}
 		m->n = cursor3d - m->start;
+		if (m->n) {
+			// Average the rendered vertices so a long, narrow tail does
+			// not pull the point of contact to the middle of empty space.
+			m->center_x /= 1024.f * m->n;
+			m->center_z /= 1024.f * m->n;
+		}
 	}
 	staticEnd = cursor3d;
 	if (staticEnd) {
@@ -1204,14 +1216,17 @@ static void companion(int index, float x, float y, float z, float angle, float s
 static float unit(float t) {
 	return fmaxf(0.f, fminf(1.f, t));
 }
-static void sparks(float x, float y, float z, float t, uint32_t color) {
+static void burst(float x, float y, float z, float t, uint32_t color, float size) {
 	if (t <= 0 || t >= 1) {
 		return;
 	}
 	for (int k = 0; k < 10; k++) {
-		float a = TAU * k / 10, r = .16f + t * .78f, w = .092f * (1 - t);
-		puff(x + cosf(a) * r, y + sinf(a) * r + t * (1 - t), z + .16f * sinf(2 * a), w, 1.5f * w, w, k & 1 ? color : 0xfffbd2, 2);
+		float a = TAU * k / 10, r = size * (.16f + t * .78f), w = sqrtf(size) * .092f * (1 - t);
+		puff(x + cosf(a) * r, y + sinf(a) * r + size * t * (1 - t), z + size * .16f * sinf(2 * a), w, 1.5f * w, w, k & 1 ? color : 0xfffbd2, 2);
 	}
+}
+static void sparks(float x, float y, float z, float t, uint32_t color) {
+	burst(x, y, z, t, color, 1.f);
 }
 static void capsule(float x, float z) {
 	static const uint32_t shells[] = { 0x0cafae, 0x3197f2, 0x37466b, 0x2ce6bd, 0x70cdff, 0x9bca47, 0xff8454, 0xf6f4e7, 0x3f81cf, 0x7451b9, 0xb04398, 0xf997ad };
@@ -1244,24 +1259,81 @@ static void capsule(float x, float z) {
 		sparks(x, .54f, z, unit(progress() * 2.6f), 0xffc650);
 	}
 }
-static void impact(float a, float px, float pz, float fx, float fz) {
+// The importer normalizes the longest axis. A long tail can make the
+// mesh much shorter than its selected battle size. Aim from the actual pose.
+static float model_height(int species_id, float size) {
+	int id = species[species_id].art;
+	return size * (id ? meshes[id].height : 1.f);
+}
+static Point contact_point(int species_id, float size, float x, float y, float z, float angle) {
+	const Mesh *m = meshes + species[species_id].art;
+	float c = size * cosf(angle), s = size * sinf(angle);
+	x += c * m->center_x + s * m->center_z;
+	z += c * m->center_z - s * m->center_x;
+	return pt(x, y + .52f * model_height(species_id, size), z);
+}
+// Submit transparent bursts after opaque actors. Project art is selected
+// by damage category. Every target of a spread move gets its own center.
+static struct {
+	Point center;
+	float radius;
+	uint32_t color;
+} impacts[LANES];
+static int num_impacts;
+
+static void draw_impacts(void) {
+	if (!num_impacts) {
+		return;
+	}
+	int id = impact_art[last_category], start = cursor3d;
+	transform(0, 0, 0, 0, 1);
+	for (int i = 0; i < num_impacts; i++) {
+		Point center = impacts[i].center;
+		float r = impacts[i].radius / max2(art[id].w, art[id].h);
+		float w = r * art[id].w, h = r * art[id].h;
+		Point v[4];
+		for (int j = 0; j < 4; j++) {
+			float x = j == 1 || j == 2 ? w : -w, y = j < 2 ? -h : h;
+			v[j] = pt(center.x + camRight * x - camSin * camElev * y, center.y + camCos * y, center.z - camSin * x - camRight * camElev * y);
+		}
+		textured(v[0], v[1], v[2], v[3], 1, 1, impacts[i].color);
+	}
+	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
+	sendBatch(start, meshes[id].tex);
+	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+}
+
+static void impact(float a, Point from, Point to, float height) {
 	if (a <= 0 || a >= 1) {
 		return;
 	}
 	static const uint32_t palette[] = { 0xfff3bb, 0xff7d49, 0x55bdff, 0xffda36, 0x95ee59, 0xbfedff, 0xff804c, 0xd790ff, 0xf6be76, 0xb9cbff, 0xf68bbb, 0xd3f65a, 0xc5b98a, 0xb38efa, 0x8886ff, 0xa48095, 0xd2e1eb, 0xffaddc };
 	uint32_t c = (unsigned)last_type < 18 ? palette[last_type] : 0xffe0a0;
-	float tx = flash_side ? fx : px, tz = flash_side ? fz : pz;
+	float size = fminf(1.1f, fmaxf(.48f, height));
 	if (last_category == 1 && a < .52f) {
 		for (int i = 0; i < 6; i++) {
-			float u = unit(a / .52f - i * .052f), w = .195f - i * .024f;
-			float x = (flash_side ? px : fx) * (1 - u) + tx * u, z = (flash_side ? pz : fz) * (1 - u) + tz * u;
-			puff(x, .87f + .26f * sinf(u * TAU * .5f), z, w, w, w, i == 0 ? 0xfffbd4 : c, 2);
+			float u = unit(a / .52f - i * .052f), w = (.195f - i * .024f) * sqrtf(size);
+			float x = from.x + u * (to.x - from.x), z = from.z + u * (to.z - from.z);
+			float y = from.y + u * (to.y - from.y) + .26f * sinf(u * TAU * .5f);
+			puff(x, y, z, w, w, w, i == 0 ? 0xfffbd4 : c, 2);
 		}
 	}
-	sparks(tx, .88f, tz + .32f, unit((a - .44f) / .55f), c);
+	float t = unit((a - .44f) / .55f);
+	if (last_category < 2 && impact_art[last_category]) {
+		if (t > 0 && t < 1 && num_impacts < LANES) {
+			float front = .32f * size;
+			impacts[num_impacts].center = pt(to.x + front * camSin * camCos, to.y + front * camElev, to.z + front * camRight * camCos);
+			impacts[num_impacts].radius = (.28f + .7f * t) * size;
+			impacts[num_impacts].color = (ink(c) & 0xffffffu) | ((uint32_t)(255 * (1 - t * t)) << 24);
+			num_impacts++;
+		}
+	} else {
+		burst(to.x, to.y, to.z + .22f * size, t, c, size);
+	}
 }
 #include "arena_scene.h"
 static void duel_scene(void) {
+	num_impacts = 0;
 	float t = (clock_ms % 110000u) * (TAU / 1100.f);
 	float u = progress(), strike = 0;
 	if (phase == ACT && move_hits) {
@@ -1271,6 +1343,7 @@ static void duel_scene(void) {
 	float lunge = (last_category == 1 ? .30f : 1.f) * sinf(TAU * .5f * unit(strike * 1.5f));
 	float a = activeSide ? 0 : lunge, b = activeSide ? lunge : 0;
 	float px = 0, pz = 2.f - .78f * a, fx = 0, fz = -2.2f + .96f * b;
+	float player_yaw = 3.14f + .09f * sinf(t * .7f), foe_yaw = .12f * cosf(t * .8f);
 	// The close-up for a throw follows the acting partner, including any
 	// temporary form. The roster retains its original species until battle ends.
 	const Partner *thrower = arena_active && fight.actor >= 0 && fight.actor < FOES ? &unit_at(fight.actor)->p : &lead;
@@ -1402,7 +1475,12 @@ static void duel_scene(void) {
 		if (phase == BREAK_OUT || phase == ARRIVE_NEXT) {
 			sparks(fx, .77f, fz, unit(u * 1.8f), 0xffcf6a);
 		}
-		impact(strike, px, pz, fx, fz);
+		if (strike > 0) {
+			Point near = contact_point(thrower->id, body_scale(thrower->id), px, .042f + .052f * fabsf(sinf(t)) + .18f * a, pz, player_yaw);
+			Point far = contact_point(enemy.id, body_scale(enemy.id), fx, .043f + .063f * fabsf(cosf(t)) + .2f * b, fz, foe_yaw);
+			int target = flash_side ? enemy.id : thrower->id;
+			impact(strike, flash_side ? near : far, flash_side ? far : near, model_height(target, body_scale(target)));
+		}
 	}
 	sendBatch(start, &paper);
 	if (arrival_samples) {
@@ -1414,11 +1492,12 @@ static void duel_scene(void) {
 		return;
 	}
 	if (ally > .01f) {
-		companion(thrower->id, px, .042f + .052f * fabsf(sinf(t)) + .18f * a, pz, 3.14f + .09f * sinf(t * .7f), body_scale(thrower->id) * ally);
+		companion(thrower->id, px, .042f + .052f * fabsf(sinf(t)) + .18f * a, pz, player_yaw, body_scale(thrower->id) * ally);
 	}
 	if (foe > .01f) {
-		companion(enemy.id, fx, .043f + .063f * fabsf(cosf(t)) + .2f * b, fz, .12f * cosf(t * .8f), body_scale(enemy.id) * foe);
+		companion(enemy.id, fx, .043f + .063f * fabsf(cosf(t)) + .2f * b, fz, foe_yaw, body_scale(enemy.id) * foe);
 	}
+	draw_impacts();
 }
 
 #endif // SCENE_H

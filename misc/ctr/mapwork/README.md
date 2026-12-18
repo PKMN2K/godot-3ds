@@ -151,6 +151,29 @@ In **Pokémon**, give **Common** and **Rare** the same item to guarantee it. An 
 
 **DexNav** keeps the chosen species. It selects a matching row’s minimum level, or the highest minimum with an active level boost. Every fifth encounter has a bonus, with a 4% chance on other searches. The bonus adds ten levels, one potential star up to three and an egg move if available. The chain wraps after encounter 100. Search level improves the odds of extra traits. The generated partner keeps its traits from the preview through capture.
 
+### Set up a standalone trainer
+
+Open **Database → Trainers**, choose a trainer, and set **Trainer AI**. Each choice affects move selection. In a double battle the opponent also checks its partner when choosing a target.
+
+| Setting | What to expect |
+| --- | --- |
+| Automatic | Basic, Strong and Expert scoring. Keeps the original project layout when no advanced battle features are used. |
+| Random moves | All legal attacks start tied. Doubles still discourage friendly fire. |
+| Basic | Discourages wasted turns such as healing at full HP or attacking an immune target. |
+| Strong | Favors stronger hits on the same target, likely knockouts and some priority attacks. Combine with Basic. |
+| Expert | Considers selected move effects, current HP and the opening turn. Combine with Basic, optionally with Strong. |
+| Lenient | Favors opening damage, then sometimes backs off against a weakened target. Available alone or with Basic. |
+
+To enable tactical switching in a simple singles project, select a specific profile or give a trainer a bag item. Add at least one reserve beyond the active lineup. A trainer can switch out of an ineffective matchup or escape a final Perish Song turn. Trapping and move locks still apply. The trainer may stay in even when a switch would help.
+
+Choose HP or status medicine in **Bag slot 1** through **Bag slot 4**. Slots become available with at most 6, 4, 2 and 1 healthy or injured team members left, respectively. Fainted members do not count. The trainer considers HP medicine when the active partner has a quarter of its HP or less. A status cure must match the condition. Each slot supplies one use per battle. The two active members in a double battle share those slots. Held items and your starting inventory are separate.
+
+### Test battle artwork
+
+Open **Assets → Game artwork**. Assign a self-contained textured GLB to a partner and set its **Battle size** under **Database → Pokémon → Stats & abilities**. Check its entrance and position in both singles and doubles. Long tails and raised ears can change the framing.
+
+Choose **Battle impact / Physical** or **Battle impact / Special** to try a transparent image when a hit lands. Start with a square 64 × 64 PNG. The build limits the longest side to 96 pixels and keeps 16 alpha levels. The game tints each impact by move type and places it on each struck target. **Use default** restores the built-in sparks. The two slots affect all moves in their category. They do not import a particle script, animation timeline or camera track.
+
 ### Set up fishing in standalone
 
 In **Wild encounters**, add rows for **Old Rod**, **Good Rod** or **Super Rod**. Each rod has its own species, level ranges and relative weights. For example, two Good Rod rows with weights 3 and 1 give the first species three chances in four. The other rods are unaffected. Existing Fishing rows become Old Rod rows. A map offers only rods with entries. A single rod casts automatically. No inventory item is required.

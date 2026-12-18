@@ -651,6 +651,235 @@ static void sweep(void) {
 	}
 	REQUIRE(catalog == 621 && distinct == 361);
 }
+// Pick a deterministic first ticket without consuming a turn in the fixture.
+static void decision_ticket(int range, int ticket) {
+	for (unsigned i = 0; i < 65536; i++) {
+		rng = i;
+		if (roll(range) == ticket) {
+			rng = i;
+			return;
+		}
+	}
+	REQUIRE(false);
+}
+
+static void tactics_fixture(void) {
+	fixture(1);
+	trainer_id = 0;
+	next_trainer();
+}
+
+static void exercise_tactics(void) {
+	tactics_fixture();
+	Trainer *t = trainers;
+	Trainer saved = *t;
+	Trainer legacy = { .n = 2 };
+	REQUIRE(read_tactics(&legacy, 0) && legacy.ai == 7 && !legacy.pairs);
+	REQUIRE(read_tactics(&legacy, 1) && legacy.ai == 135 && legacy.pairs);
+	REQUIRE(!read_tactics(&legacy, 2) && !read_tactics(&legacy, AI_LAYOUT | (AI_STRONG << 1)));
+	REQUIRE(!read_tactics(&legacy, AI_LAYOUT | (259 << 1)));
+	int original_art = species[0].art;
+	species[0].art = 1;
+	Mesh asset = meshes[1];
+	meshes[1].height = .75f;
+	meshes[1].center_x = .25f;
+	meshes[1].center_z = -.125f;
+	Point point = contact_point(0, 2.f, 0, .05f, 0, TAU * .25f);
+	REQUIRE(fabsf(point.x + .25f) < .001f && fabsf(point.z + .5f) < .001f && fabsf(point.y - .83f) < .001f);
+	species[0].art = original_art;
+	meshes[1] = asset;
+	REQUIRE(t->ai == (AI_DOUBLE | AI_BASIC | AI_STRONG | AI_EXPERT));
+	REQUIRE(t->bag[0] == 1 && !t->bag[1] && t->bag[2] == 1 && !t->bag[3]);
+	Unit *a = unit_at(FOES), *b = unit_at(FOES + 1);
+	int limit = ceiling_hp(&a->p) / 4;
+	a->p.hp = limit + 1;
+	REQUIRE(trainer_medicine(FOES) == -1);
+	int supply = game.stock[0], held = a->held;
+	// All four remaining-party thresholds, including a full bench.
+	t->n = 6;
+	for (int i = 3; i < 6; i++) {
+		fight.bench[i] = fight.bench[2];
+	}
+	a->p.hp = limit;
+	REQUIRE(trainer_medicine(FOES) == 0);
+	t->bag[0] = 0;
+	t->bag[1] = 1;
+	REQUIRE(trainer_medicine(FOES) == -1);
+	fight.bench[5].hp = 0;
+	REQUIRE(trainer_medicine(FOES) == -1);
+	fight.bench[4].hp = 0;
+	REQUIRE(trainer_medicine(FOES) == 1);
+	fight.bench[3].hp = 0;
+	*t = saved;
+	a->p.hp = limit;
+	b->p.hp = 1;
+	a->perish = 1;
+	Choice c = ai_command(FOES);
+	REQUIRE(c.kind == MEDICATE && c.slot == 0 && c.target == 0);
+	queue_action(c);
+	REQUIRE(trainer_medicine(FOES + 1) == -1);
+	arena_next();
+	REQUIRE(phase == AFTER_MOVE && a->p.hp == min2(limit + items[0].param, ceiling_hp(&a->p)) && fight.used_bag == 1);
+	REQUIRE(game.stock[0] == supply && a->held == held && b->p.hp == 1);
+	REQUIRE(trainer_medicine(FOES + 1) == -1);
+	fight.bench[2].hp = 0;
+	REQUIRE(trainer_medicine(FOES + 1) == 2);
+	t->bag[2] = 0;
+	t->bag[3] = 1;
+	REQUIRE(trainer_medicine(FOES + 1) == -1);
+	a->p.hp = 0;
+	REQUIRE(trainer_medicine(FOES + 1) == 3);
+	Item old = items[0];
+	items[0].effect = CURE;
+	items[0].param = POISONED;
+	b->p.condition = BURNED;
+	REQUIRE(trainer_medicine(FOES + 1) == -1);
+	b->p.condition = BAD_POISON;
+	REQUIRE(trainer_medicine(FOES + 1) == 3);
+	REQUIRE(apply_medicine(0, &b->p) && !b->p.condition && game.stock[0] == supply);
+	items[0] = old;
+	*t = saved;
+
+	tactics_fixture();
+	REQUIRE(!fight.used_bag && fight.next == 2 && opponent_reserve() == 2);
+	a->p.type_override[0] = 1;
+	a->perish = 1;
+	a->trap = 1;
+	REQUIRE(ai_command(FOES).kind == STRIKE);
+	a->trap = 0;
+	a->p.condition = PARALYZED;
+	a->p.pp[0] = 2;
+	a->held = 3;
+	int hp = a->p.hp, gender = a->gender;
+	c = ai_command(FOES);
+	REQUIRE(c.kind == CHANGE && c.target == 2);
+	queue_action(c);
+	b->perish = 1;
+	REQUIRE(ai_command(FOES + 1).kind == STRIKE);
+	arena_next();
+	REQUIRE(phase == NEXT_SEND && fight.next == 3 && a->index == 2 && a->done);
+	REQUIRE(fight.bench[0].hp == hp && !fight.bench[2].hp);
+	force_out(FOES);
+	REQUIRE(a->index == 0 && a->gender == gender && a->p.hp == hp && a->held == 3 && a->p.pp[0] == 2);
+	REQUIRE(a->p.condition == PARALYZED && !a->perish && !a->p.type_override[0] && fight.next == 3);
+
+	// Interception works in both directions, including when the player's
+	// move was queued before the opposing trainer decided to switch.
+	for (int i = 0; i < 2; i++) {
+		tactics_fixture();
+		int user = i ? FOES : 0, target = i ? 0 : FOES;
+		int pursuit = serial_index(228);
+		teach(&unit_at(user)->p, 0, pursuit);
+		Choice intercept = { .actor = user, .kind = STRIKE, .slot = 0, .target = target };
+		Choice swap = { .actor = target, .kind = CHANGE, .target = 2 };
+		queue_action(i ? swap : intercept);
+		queue_action(i ? intercept : swap);
+		order_actions();
+		REQUIRE(fight.order[0].actor == user && fight.order[0].priority == 9 && fight.order[1].kind == CHANGE);
+		Move hit = moves[pursuit];
+		modified_power(user, target, 128, &hit, 0);
+		REQUIRE(hit.power == 2 * moves[pursuit].power);
+	}
+
+	// A Normal-only set is walled by Ghost. Ground coverage from the
+	// reserve is super effective against the second (Electric) type.
+	tactics_fixture();
+	fight.players = 1;
+	unit_at(1)->p.hp = 0;
+	Partner *d = &unit_at(0)->p;
+	d->type_override[0] = 14;
+	d->type_override[1] = 4;
+	teach(&a->p, 0, serial_index(33));
+	teach(&a->p, 1, serial_index(98));
+	a->p.training.known[2] = 0;
+	teach(&fight.bench[2], 0, serial_index(89));
+	fight.bench[2].training.known[1] = 0;
+	for (int i = 0; i < 3; i++) {
+		decision_ticket(3, i);
+		REQUIRE(trainer_switch(FOES) == (i < 2 ? 2 : -1));
+	}
+	a->p.pp[1] = 0;
+	REQUIRE(trainer_switch(FOES) == -1);
+	a->encore = 2;
+	a->encore_id = serial_index(33);
+	decision_ticket(3, 0);
+	REQUIRE(trainer_switch(FOES) == 2);
+	a->encore = 0;
+	d->type_override[0] = 4;
+	d->type_override[1] = 0;
+	fight.bench[2].type_override[0] = 9;
+	fight.last_damage_type[FOES] = 3;
+	for (int i = 0; i < 2; i++) {
+		decision_ticket(2, i);
+		REQUIRE(trainer_switch(FOES) == (i ? -1 : 2));
+	}
+	fight.bench[2].type_override[0] = 5;
+	for (int i = 0; i < 3; i++) {
+		decision_ticket(3, i);
+		REQUIRE(trainer_switch(FOES) == (i ? -1 : 2));
+	}
+	a->stage[1] = 4;
+	REQUIRE(trainer_switch(FOES) == -1);
+
+	tactics_fixture();
+	d = &unit_at(0)->p;
+	teach(&a->p, 0, serial_index(33));
+	a->p.training.known[1] = 0;
+	TrainerOption o = { .slot = 0, .target = d, .factor = 4, .hit = d->hp };
+	for (int i = 229; i <= 230; i++) {
+		decision_ticket(256, i);
+		REQUIRE(trainer_score(AI_STRONG, &a->p, &o, o.hit, 0, true, 0) == (i < 230 ? 103 : 100));
+	}
+	decision_ticket(256, 10);
+	REQUIRE(trainer_score(AI_STRONG, &a->p, &o, o.hit + 1, 0, true, 0) == 102);
+	o.hit = 1;
+	REQUIRE(trainer_score(AI_STRONG, &a->p, &o, 2, 0, true, 0) == 99);
+	o.factor = 16;
+	for (int i = 179; i <= 180; i++) {
+		decision_ticket(256, i);
+		REQUIRE(trainer_score(AI_STRONG, &a->p, &o, 1, 0, true, 0) == (i < 180 ? 102 : 100));
+	}
+	o.factor = 0;
+	REQUIRE(trainer_score(AI_BASIC, &a->p, &o, 1, 0, true, 0) == 90);
+	REQUIRE(trainer_score(AI_LENIENT, &a->p, &o, 1, 0, true, 0) == 101);
+	REQUIRE(trainer_score(0, &a->p, &o, 1, 0, true, 0) == 100);
+	teach(&a->p, 0, serial_index(105));
+	REQUIRE(trainer_score(AI_BASIC | AI_EXPERT, &a->p, &o, 0, 0, true, 0) == 87);
+	a->p.hp = 1;
+	for (int i = 127; i <= 128; i++) {
+		decision_ticket(256, i);
+		REQUIRE(trainer_score(AI_EXPERT, &a->p, &o, 0, 0, true, 0) == (i < 128 ? 102 : 100));
+	}
+	a->p.hp = ceiling_hp(&a->p);
+	teach(&a->p, 0, serial_index(33));
+	d->type_override[0] = 14;
+	unit_at(1)->p.hp = 1;
+	int pp = a->p.pp[0];
+	for (int i = 0; i < 12; i++) {
+		c = ai_command(FOES);
+		REQUIRE(c.kind == STRIKE && c.slot == 0 && c.target == 1);
+	}
+	REQUIRE(a->p.pp[0] == pp && !duo[0] && !duo[1]);
+	teach(&a->p, 0, serial_index(505));
+	TrainerOption partner = { .target = &b->p, .slot = 0, .ally = true };
+	REQUIRE(trainer_score(AI_DOUBLE, &a->p, &partner, 0, 0, true, 50) == 100);
+	REQUIRE(trainer_score(AI_DOUBLE, &a->p, &partner, 0, 0, true, 51) == 99);
+	b->p.hp = 1;
+	REQUIRE(trainer_score(AI_DOUBLE, &a->p, &partner, 0, 0, true, 127) == 102);
+	REQUIRE(trainer_score(AI_DOUBLE, &a->p, &partner, 0, 0, true, 128) == 100);
+	c = ai_command(FOES);
+	REQUIRE(c.kind == STRIKE && c.target == FOES + 1);
+	teach(&a->p, 0, serial_index(270));
+	REQUIRE(ai_command(FOES).target == FOES + 1);
+	teach(&a->p, 0, serial_index(33));
+	teach(&a->p, 1, serial_index(98));
+	a->p.pp[0] = 0;
+	REQUIRE(ai_command(FOES).slot == 1);
+	a->p.pp[1] = 0;
+	REQUIRE(ai_command(FOES).slot == LAST_PUSH);
+	*t = saved;
+}
+
 static void verify_multi(void) {
 	REQUIRE(advanced && num_species == 3 && num_moves == 626);
 	REQUIRE(species[1].surf_pace == 1 && species[1].battle_size == 1 && species[2].battle_size == 2);
@@ -663,6 +892,7 @@ static void verify_multi(void) {
 		finish_double();
 		sweep();
 		exercise_generation();
+		exercise_tactics();
 	}
 	arena_active = false;
 	phase = READY;

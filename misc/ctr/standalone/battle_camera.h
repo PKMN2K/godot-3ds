@@ -134,6 +134,13 @@ static void entrance_view(bool player_side, float u, int id) {
 	float bank = (player_side ? 7.03f : -5.8f - .4f * tail) * TAU / 360;
 	float d = distance * fmaxf(.82f, size);
 	Point aim = pt(0, .55f * size, z);
+	if (species[id].art) {
+		// Fit the GLB's standing height during the banked close-up. Keep
+		// clearance for the idle bounce, camera roll and nearer vertices.
+		float height = model_height(id, size);
+		aim.y = .07f + .5f * height;
+		d = fmaxf(d, (.55f * height + .04f) * focal_length(35.23f) + .3f * size);
+	}
 	Point eye = pt(d * sinf(yaw) * cosf(pitch), aim.y + d * sinf(pitch), z + sign * d * cosf(yaw) * cosf(pitch));
 	look_at((BattleView){ eye, aim }, focal_length(35.23f), bank);
 }

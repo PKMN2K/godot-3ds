@@ -103,6 +103,54 @@ func generation_route() -> void:
 	book.abilities.Ripple.description="Prefers Grass types, raises levels and passes on its nature."
 	write("adventure",config)
 
+# Optional local GLBs let the same battle test model framing and contact points.
+func tactics_route(models: Array) -> void:
+	var maps := Context.read_table("maps")
+	maps.start.name="Scout Point"
+	maps.start.world.rate=0
+	write("maps",maps)
+	var trainers := Context.read_table("trainers")
+	trainers.scout.ai=7
+	trainers.scout.bag=["tonic"]
+	trainers.scout.party=[{"id":"moss","level":4},{"id":"brook","level":4}]
+	trainers.scout.before="Watch how I switch and heal!"
+	var moves := Context.read_table("moves")
+	moves.gentle.power=240
+	moves.splash.accuracy=100
+	moves.splash.power=130
+	moves.bash=moves.nudge.duplicate()
+	moves.bash.name="Bash"
+	moves.bash.power=55
+	moves.leaf=moves.splash.duplicate()
+	moves.leaf.name="Leaf shot"
+	moves.leaf.type="grass"
+	moves.leaf.power=30
+	write("moves",moves)
+	var species := Context.read_table("species")
+	species.dew.types=["water","ghost"]
+	species.dew.learn=[[1,"gentle"],[2,"splash"],[3,"ward"]]
+	species.moss.learn=[[1,"nudge"],[2,"bash"]]
+	species.brook=species.moss.duplicate(true)
+	species.brook.name="Brookit"
+	species.brook.types=["normal"]
+	species.brook.learn=[[1,"nudge"],[2,"leaf"]]
+	var cfg := Context.read_table("adventure")
+	if not models.is_empty():
+		if not check(models.size() in [2,4],"Supply two GLBs and optionally two hit images"): return
+		for i in models.size():
+			var entry := preload("res://mte/independent.gd").add_asset(models[i])
+			if not check(entry.has("path"),entry.get("error","Missing test asset")): return
+			if i>=2:
+				var slot: String = preload("res://mte/independent.gd").IMPACTS[i-2]
+				cfg.standalone.assets[slot]={"file":entry.path}
+				continue
+			for id in (["dew"] if i==0 else ["moss","brook"]):
+				species[id].battle_size=i
+				cfg.standalone.assets["species:"+id]={"file":entry.path}
+	write("species",species)
+	write("trainers",trainers)
+	write("adventure",cfg)
+
 func route() -> void:
 	var maps := Context.read_table("maps")
 	var field: Dictionary = maps.start
@@ -212,6 +260,8 @@ func run() -> void:
 		write("species",paced)
 		if "--pacing" in args:
 			paced_route()
+		if "--trainer-ai" in args:
+			tactics_route(args.slice(args.find("--trainer-ai")+1))
 		if "--generation" in args:
 			generation_route()
 		if "--fishing" in args:
@@ -243,7 +293,11 @@ func run() -> void:
 			write("maps",demo)
 		check(build.compile_world(),build.error)
 		bytes=build.buffer.data_array
-		check(bytes.decode_u32(0)==0x4345544d and bytes.decode_u32(4)==(0x4145544d if "--pacing" in args or "--generation" in args else 0x3945544d),"Surf pace preserves battle format")
+		var offset := 4
+		if "--trainer-ai" in args and args.size()>3:
+			check(bytes.decode_u32(offset)==0x4245544d,"GLB size classes")
+			offset+=4
+		check(bytes.decode_u32(0)==0x4345544d and bytes.decode_u32(offset)==(0x4145544d if "--pacing" in args or "--generation" in args or "--trainer-ai" in args else 0x3945544d),"Surf pace preserves battle format")
 		var path := args[0] if args.size()>=2 else dir.path_join("trail.mtepack")
 		if check(store.pack(path),store.error) and check(store.restore(path,dir.path_join("restored")),store.error):
 			check(build.compile_world() and bytes==build.buffer.data_array,"Checkpoint preserves gameplay data")

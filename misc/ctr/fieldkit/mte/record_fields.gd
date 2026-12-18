@@ -156,6 +156,32 @@ func _move_effect(value: String) -> void:
 		row.power=40
 	_draw_fields.call_deferred()
 
+func _trainer_tactics() -> void:
+	var options := {"":"Automatic"}
+	options.merge(Profiles.TrainerAI)
+	var current := str(int(row.ai)) if row.has("ai") else ""
+	var style := _pick(options,current,func(value):
+		if value=="": row.erase("ai")
+		else: row.ai=int(value)
+	)
+	style.tooltip_text="Basic avoids wasted moves. Strong weighs damage and knockouts. Expert considers effects and HP. Doubles add partner targeting."
+	_add("Trainer AI",style)
+	var remedies := {"":"None"}
+	var items := Context.read_table("items")
+	for id in items:
+		if items[id].effect in ["heal","cure"]: remedies[id]=items[id].name
+	var bag: Array = row.get("bag",[])
+	for i in 4:
+		var button := _pick(remedies,bag[i] if i<bag.size() else "",func(id):
+			while bag.size()<=i: bag.append("")
+			bag[i]=id
+			while not bag.is_empty() and bag.back()=="": bag.pop_back()
+			if bag.is_empty(): row.erase("bag")
+			else: row.bag=bag
+		)
+		button.tooltip_text="Available with %d or fewer partners left. Each slot is used once per battle. HP medicine activates at 25%% HP or below." % [6,4,2,1][i]
+		_add("Bag slot %d"%[i+1],button)
+
 func _draw_fields() -> void:
 	for child in grid.get_children():
 		child.free()
@@ -259,6 +285,7 @@ func _draw_fields() -> void:
 					_changed()
 				)
 				_add("Format",pairs)
+				_trainer_tactics()
 			_add("Reward",_number(row,"reward",0,999999))
 			_text("Before battle","before")
 			_text("After battle","after")
