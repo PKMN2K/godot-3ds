@@ -894,6 +894,85 @@ static void exercise_tactics(void) {
 	*t = saved;
 }
 
+static void exercise_battle_motion(void) {
+	fixture(2);
+	uint64_t stamp = motion_clock;
+	int old_art = species[0].art;
+	uint32_t seed = rng;
+	TrainerMotion *rig = motions + 255;
+	species[0].art = 255;
+	for (int k = 0; k < LANES; k++) {
+		unit_at(k)->p.id = 0;
+	}
+	Partner *p = &unit_at(FOES)->p;
+	phase = READY;
+	REQUIRE(!lane_motion(FOES, 0).slot);
+	rig->bones = 1;
+	rig->slot[PET_IDLE].samples = 31;
+	rig->slot[PET_ALT].samples = 11;
+	p->level = 5;
+	p->base_hp = 50;
+	p->training.iv[0] = p->training.ev[0] = 0;
+	REQUIRE(ceiling_hp(p) == 20);
+	p->hp = 5;
+	p->condition = HEALTHY;
+	motion_clock = 100ull * SYSCLOCK_ARM11;
+	REQUIRE(idle_speed(p) == 2 && lane_motion(FOES, 0).sample == 0);
+	motion_clock += 2ull * SYSCLOCK_ARM11;
+	p->hp = 4;
+	REQUIRE(idle_speed(p) == 1 && lane_motion(FOES, 0).sample == 2);
+	motion_clock += 2ull * SYSCLOCK_ARM11;
+	p->hp = 20;
+	p->condition = FROZEN;
+	REQUIRE(idle_speed(p) == 0 && lane_motion(FOES, 0).sample == 3);
+	motion_clock += 6ull * SYSCLOCK_ARM11;
+	REQUIRE(lane_motion(FOES, 0).sample == 3);
+	for (int status = SLEEPING; status <= BAD_POISON; status++) {
+		p->condition = status;
+		REQUIRE(idle_speed(p) == (status == FROZEN ? 0 : 1));
+	}
+	p->condition = HEALTHY;
+	motion_clock = 195ull * SYSCLOCK_ARM11;
+	REQUIRE(lane_motion(FOES, 0).slot == PET_ALT);
+	phase = ARRIVE_FOE;
+	rig->slot[PET_FLOAT].samples = 21;
+	REQUIRE(lane_motion(FOES, .5f).slot == PET_FLOAT && lane_motion(FOES, .5f).sample == 10);
+	REQUIRE(lane_motion(0, .5f).slot != PET_FLOAT);
+	phase = AFTER_MOVE;
+	turns_done = last_category = 0;
+	fight.actor = 0;
+	fight.hit = (1 << FOES) | (1 << (FOES + 1));
+	move_hits = 2;
+	rig->slot[PET_PHYSICAL].samples = rig->slot[PET_PHYSICAL + 2].samples = 41;
+	rig->slot[PET_HIT].samples = 21;
+	REQUIRE(lane_motion(0, .1f).slot == PET_PHYSICAL);
+	REQUIRE(lane_motion(0, .5f).slot == PET_PHYSICAL + 2);
+	REQUIRE(lane_motion(FOES, .1f).slot != PET_HIT && lane_motion(FOES, .25f).slot == PET_HIT);
+	REQUIRE(lane_motion(FOES + 1, .25f).slot == PET_HIT && lane_motion(FOES + 2, .25f).slot != PET_HIT);
+	REQUIRE(lane_motion(FOES, .5f).slot != PET_HIT && lane_motion(FOES, 1).sample == 20);
+	last_category = 1;
+	REQUIRE(lane_motion(0, .1f).slot == PET_PHYSICAL);
+	rig->slot[PET_SPECIAL].samples = 61;
+	REQUIRE(lane_motion(0, .1f).slot == PET_SPECIAL && lane_motion(0, 1).sample == 60);
+	phase = FAINT;
+	fight.actor = FOES;
+	REQUIRE(faint_scale(lane_motion(FOES, .7f), .7f, 1.64f) == 0);
+	rig->slot[PET_FAINT].samples = 51;
+	REQUIRE(lane_motion(FOES, .7f).slot == PET_FAINT && lane_motion(FOES + 1, .7f).slot != PET_FAINT);
+	REQUIRE(faint_scale(lane_motion(FOES, .7f), .7f, 1.64f) == 1);
+	phase = ACT;
+	activeSide = 0;
+	flash_side = 1;
+	REQUIRE(duel_motion(p, 0, .25f).slot == PET_SPECIAL && duel_motion(p, 1, .25f).slot == PET_HIT);
+	move_hits = 0;
+	REQUIRE(!duel_motion(p, 0, .25f).attack && duel_motion(p, 1, .25f).slot != PET_HIT);
+	REQUIRE(rng == seed);
+	motion_clock = stamp;
+	species[0].art = old_art;
+	memset(rig, 0, sizeof *rig);
+	memset(idle_clocks, 0, sizeof idle_clocks);
+}
+
 static void verify_multi(void) {
 	REQUIRE(advanced && num_species == 3 && num_moves == 626);
 	REQUIRE(species[1].surf_pace == 1 && species[1].battle_size == 1 && species[2].battle_size == 2);
@@ -907,6 +986,7 @@ static void verify_multi(void) {
 		sweep();
 		exercise_generation();
 		exercise_tactics();
+		exercise_battle_motion();
 	}
 	arena_active = false;
 	phase = READY;

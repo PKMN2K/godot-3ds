@@ -213,7 +213,7 @@ The private diagnostic writes a test save at boot. It runs targeted checks of sc
 
 ### Standalone ability checks
 
-Without MTEA or MTE9 features, a project with trainer animations uses MTE8. Without them, advanced rules and contact moves use MTE7. Older projects keep the MTE6 layout. All three formats use the same save layout. MTE7 adds one contact word to each move and a rule count to each ability. Each rule uses an eight-byte header followed by four bytes per test and effect. The compiler and loader validate counts, enum values, event restrictions and arguments. See the [visual editor and rule language](../fieldkit/mte/README.md#advanced-abilities-in-standalone-projects).
+Without MTEA or MTE9 features, a project with trainer or partner animations uses MTE8. Without them, advanced rules and contact moves use MTE7. Older projects keep the MTE6 layout. All three formats use the same save layout. MTE7 adds one contact word to each move and a rule count to each ability. Each rule uses an eight-byte header followed by four bytes per test and effect. The compiler and loader validate counts, enum values, event restrictions and arguments. See the [visual editor and rule language](../fieldkit/mte/README.md#advanced-abilities-in-standalone-projects).
 
 From the repository root, build the normal ARM application and place makerom beside it as described above. Use fresh output paths for both tests. The diagnostic target writes a separate runtime under `build/checks`.
 
@@ -274,7 +274,35 @@ Use [Characters → Trainer animations](../fieldkit/mte/README.md#edit-trainer-a
 
 Standalone player slots 12–14 hold the Surf versions of cast, wait and bite. Slot 15 holds Sneak. For player slots 9–14 only, bit 8 of the slot word indicates an optional rod grip track. The matrices are followed by one normalized XYZ float triple per sample. Unflagged clips keep the original layout. Bike attachment offsets are baked into the skin matrices and require no separate track. Rebuild from the project with the matching compiler and ARM runtime.
 
-For an asset test, assign a skinned player with hand joints, a different skinned trainer, two textured species with different silhouettes and both hit textures. Use a separate save. Keep the source art local and capture both screens in Azahar.
+### Standalone partner motion
+
+Assign embedded clips from [Game artwork](../fieldkit/mte/README.md#test-battle-artwork). The compiler writes the same skin block for trainer P3A and partner GLB actions. Only an enabled `species:` binding sets the `animated` flag in the project. Art IDs are role-specific. A partner requires slot 1, accepts the listed battle slots and cannot contain a rod track. Older projects leave this flag unset and keep their existing world layout. Rebuild with the matching runtime.
+
+To repeat the reference measurements, install Unicorn 2 and point the following command at your own decompressed USA Rev 2 ExeFS code, battle module and model GARC. The script reads one compressed bank at a time.
+
+```sh
+python3 tests/creature_reference.py /path/to/code.bin /path/to/DllBattle.cro /path/to/a/0/0/8
+```
+
+| Observed in Omega Ruby | Standalone use |
+| --- | --- |
+| Member zero maps a species to its first model index. Member `8 + 8 * index` contains a PB directory after LZ11 decompression. Its first section has 29 entries for a populated bank. | The builder uses action numbers from the supplied GLB rigs. It leaves the rest record and unsupported auxiliary slots out. |
+| `DllBattle.cro` at `0x2d2b4` dispatches a model action. ExeFS at `0x36fbfc` calls `0x37281c`. At `0x372858` the caller adds two to a zero-based action before the directory lookup at `0x2adb24`. A missing entry returns zero. | Partner slot 1 corresponds to action zero. The probe runs that ARM lookup 28,942 times across 998 populated banks, including a past-end request for each. Ten more records have empty directories. |
+| The idle branch at `0x638d8` selects a speed by status. The healthy branch calls the HP classifier at ExeFS `0x255cc0`. The probe checks 6,216 combinations of HP and status. | Frozen partners pause. Other major conditions and HP at or below one fifth halve idle speed. Each lane keeps its fractional time when speed changes. Attacks, damage and faint actions keep their own timing. |
+
+| GLB slot group | Populated banks per slot | End frames for species 25 | End frames for species 150 |
+| --- | --- | --- | --- |
+| 1, 2 | 998, 516 | 34, 32 | 90, 90 |
+| 4, 5, 6, 7 | 676, 676, 676, 320 | 15, 12, 20, — | 15, 20, 25, — |
+| 9, 10, 11 | 927, 122, 6 | 55, 60, — | 40, —, — |
+| 13, 14, 15 | 977, 174, 47 | 54, 55, — | 60, 60, 50 |
+| 17, 18 | 997, 947 | 20, 48 | 20, 50 |
+
+The role labels come from the supplied rigs. Standalone picks available variants by turn and hit index, plays the second idle after three main cycles and fits other actions to the existing battle beats. These timing choices are adaptations. The probe does not reconstruct the retail move scripts, all camera cues, material animations or particle systems.
+
+The renderer measures each single send-out from the skinned vertices and reuses that range for drawing. Scenery on the camera side of stage center is culled so a wider orbit cannot pass behind a rock or tree. Identical poses in the same frame share vertices across lanes. Each participant has an independent action and transform. The rest mesh remains available if the frame runs out of dynamic vertices.
+
+For an asset test, assign a skinned player with hand joints, a different skinned trainer, two skinned species with different silhouettes and both hit textures. Use a separate save. Keep the source art local and capture both screens in Azahar.
 
 | Replay | Inspect |
 | --- | --- |
@@ -282,6 +310,8 @@ For an asset test, assign a skinned player with hand joints, a different skinned
 | Mach slope and Acro rail hop | Slide on foot, climb at speed, hands on bars throughout the hop and landing |
 | Shore and Surf fishing | Rod grip, seated wait, bite, missed window, successful hook and encounter |
 | Trainer and wild battles | Both entrance actions, reveal, idle camera, impact placement and silhouettes |
+| Partner motion | Landing headroom, both attack categories, a repeated hit, low HP, frozen idle and a full faint before withdrawal |
+| Hordes and doubles | Identical idle poses, one immune target during a spread hit, replacement form, and separate hit reactions |
 | DexNav and capture | Search marker, tracked encounter, registration, party details and reload |
 
 Repeat with the optional slots empty to check older projects. These replays cover presentation. The ARM checks exercise the encounter and battle rules independently.

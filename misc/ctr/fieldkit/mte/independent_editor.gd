@@ -17,6 +17,7 @@ var brush: OptionButton
 var apply: Button
 var preview: TextureRect
 var assigned: Label
+var animate: CheckBox
 var dialog := FileDialog.new()
 var action := ""
 var pending := ""
@@ -167,6 +168,13 @@ func _load_form() -> void:
 	right.add_child(row)
 	_button(row,"Import artwork…",_choose.bind("asset"))
 	_button(row,"Use default",_reset_slot)
+	animate = CheckBox.new()
+	right.add_child(animate)
+	animate.toggled.connect(func(on):
+		var current: Dictionary = cfg.standalone.assets.get(_key(),{})
+		if on: current.animated = true
+		else: current.erase("animated")
+		status.text = "Save settings to keep the battle animation change.")
 	_label(right,"Tile libraries",true)
 	kit = OptionButton.new()
 	brush = OptionButton.new()
@@ -278,12 +286,23 @@ func _show_image(entry: Dictionary) -> void:
 
 func _preview() -> void:
 	preview.texture = null
+	animate.hide()
 	assigned.text = "Built-in artwork"
 	var current: Dictionary = cfg.standalone.assets.get(_key(),{})
 	if not current.is_empty():
 		var entry := art.resolve(current)
 		if not entry.is_empty():
 			_show_image(entry)
+			if _key().begins_with("species:") and entry.has("actions"):
+				var clips: Dictionary = entry.actions
+				var titles := PackedStringArray()
+				for id in Art.Motion.BATTLE:
+					if clips.has(id): titles.append(Art.Motion.BATTLE[id]+"  ·  "+clips[id])
+				animate.show()
+				animate.set_pressed_no_signal(current.get("animated",false))
+				animate.disabled = not clips.has(1) and not animate.button_pressed
+				animate.text = "Use battle animations (%d)" % clips.size() if clips.has(1) else "Requires a rig and 01 Idle action"
+				animate.tooltip_text = "\n".join(titles)
 			assigned.text = entry.get("name",current.file.get_file().left(12)+"."+current.file.get_extension())
 		else:
 			assigned.text = art.error
@@ -295,9 +314,12 @@ func _bind(binding: Dictionary) -> void:
 	if Project.image_only(_key()) and binding.file.get_extension() not in Project.Sequence.IMAGES:
 		status.text = "Use a PNG, JPG or WebP image here."
 		return
-	if art.resolve(binding).is_empty():
+	var entry := art.resolve(binding)
+	if entry.is_empty():
 		status.text = art.error
 		return
+	if _key().begins_with("species:") and entry.get("actions",{}).has(1):
+		binding.animated = true
 	cfg.standalone.assets[_key()] = binding
 	_preview()
 	status.text = "Assigned to "+slot.text+". Save settings to keep this change."

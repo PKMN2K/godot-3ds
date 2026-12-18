@@ -1,5 +1,6 @@
 extends SceneTree
 ## Project storage, menu routing, GLB bind weights, action sampling and build.
+const Artwork = preload("res://mte/independent_editor.gd")
 const Studio = preload("res://mte/studio.tscn")
 const Store = preload("res://mte/project_store.gd")
 const Context = preload("res://mte/context.gd")
@@ -20,7 +21,7 @@ func check(test: bool, reason: String) -> bool:
 		printerr("FAIL ",reason)
 	return test
 
-func triangle(file: String) -> void:
+func triangle(file: String, actions := []) -> void:
 	var model := Node3D.new()
 	var rig := Skeleton3D.new()
 	rig.name="Rig"
@@ -44,11 +45,85 @@ func triangle(file: String) -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	instance.mesh=mesh
+	if not actions.is_empty():
+		var player := AnimationPlayer.new()
+		model.add_child(player)
+		player.owner = model
+		var library := AnimationLibrary.new()
+		for title in actions:
+			var anim := Animation.new()
+			anim.length = 0.1
+			var track := anim.add_track(Animation.TYPE_POSITION_3D)
+			anim.track_set_path(track,NodePath("Rig:RHandEX"))
+			anim.position_track_insert_key(track,0,Vector3.UP)
+			anim.position_track_insert_key(track,0.1,Vector3.UP+Vector3.RIGHT)
+			library.add_animation(title,anim)
+		player.add_animation_library("",library)
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
 	root.add_child(model)
 	check(doc.append_from_scene(model,state)==OK and doc.write_to_filesystem(state,file)==OK,"Generate GLB")
 	model.free()
+
+func test_partners(dir: String) -> void:
+	for example in [["00__01  Idle A",1],["Battle_009   •   Physical",9],["10_Double_Swipe",10],
+			["Special C",15],["Hit",17],["Faint",18],["RESET",0],["Amie_001_Idle",0],["26_Extra",0]]:
+		check(Motion.battle_slot(example[0])==example[1],"Battle action "+example[0])
+	var glb := dir.path_join("partner.glb")
+	triangle(glb,["01_Idle_A","09_Pounce","13_Charge","18_Faint","Other"])
+	var asset := Project.add_asset(glb)
+	if not check(asset.has("path"),str(asset)): return
+	var ref := {"file":asset.path}
+	var panel := Artwork.new()
+	root.add_child(panel)
+	var key := "species:dew"
+	for i in panel.slot.item_count:
+		if panel.slot.get_item_metadata(i)==key: panel.slot.select(i)
+	panel._bind(ref)
+	check(panel.animate.visible and panel.animate.button_pressed and "Pounce" in panel.animate.tooltip_text,"Recognize embedded partner actions")
+	panel.animate.button_pressed = false
+	check(not ref.has("animated") and panel._save(),"Keep a static GLB assignment")
+	var build := Build.new()
+	check(build.compile_world(),build.error)
+	var old := build.buffer.data_array
+	check(old.decode_u32(0)==0x3745544d,"Static partner preserves MTE7 ability rules")
+	panel.animate.button_pressed = true
+	check(panel._save(),panel.status.text)
+	panel.free()
+	var rig := Rig.new()
+	var model := rig.load_model(ref,"",true)
+	if not check(not model.is_empty(),rig.error): return
+	var result := StreamPeerBuffer.new()
+	if not check(rig.write(result,model,1,[]),rig.error): return
+	var bytes := result.data_array
+	var start := 12+rig.influences.size()
+	check(bytes.decode_u32(8)==4,"Only four battle actions")
+	for id in [1,9,13,18]:
+		if not check(bytes.size()>=start+8 and bytes.decode_u32(start)==id,"No trainer socket flags on slot "+str(id)): return
+		var frames := bytes.decode_u32(start+4)
+		var stride := rig.names.size()*48
+		var x := start+8+48+12
+		check(frames==4 and is_equal_approx(bytes.decode_float(x+(frames-1)*stride)-bytes.decode_float(x),0.5),"Animated child translation normalized to mesh size")
+		start += 8+frames*stride
+	check(start==bytes.size(),"No extra grip data on partner")
+	check(build.compile_world() and build.buffer.data_array.decode_u32(0)==0x3845544d,"Partner-only animation block")
+	var animated := build.buffer.data_array
+	var pack := dir.path_join("partners.mtepack")
+	check(store.pack(pack),store.error)
+	if not check(store.restore(pack,dir.path_join("restored-partners")),store.error): return
+	check(build.compile_world() and animated==build.buffer.data_array,"Partner motion survives a checkpoint")
+	var cfg := Context.read_table("adventure")
+	cfg.standalone.assets[key].erase("animated")
+	check(store._json(Context.table_path("adventure"),cfg) and build.compile_world() and old==build.buffer.data_array,"Disabling restores the original world")
+	cfg.standalone.assets.hero={"file":asset.path,"animated":true}
+	check(store._json(Context.table_path("adventure"),cfg) and not build.compile_world(),"Partner-only property")
+	cfg.standalone.assets.clear()
+	check(store._json(Context.table_path("adventure"),cfg),"Reset partner test")
+	for titles in [["09_Pounce"],["01_Idle","Idle"]]:
+		triangle(glb,titles)
+		asset=Project.add_asset(glb)
+		var bad := Rig.new()
+		check(bad.load_model({"file":asset.path},"",true).is_empty() and "Idle" in bad.error,"Reject missing or ambiguous idle")
 
 func test_model(dir: String, args: PackedStringArray) -> void:
 	var sample := not args.is_empty()
@@ -174,6 +249,7 @@ func run() -> void:
 	panel.close_requested.emit()
 	await process_frame
 	ui.free()
+	if args.is_empty(): test_partners(dir)
 	test_model(dir,args)
 	if args.is_empty(): store._clean(dir)
 	print("Trainer motion tests • failures = ",failures)

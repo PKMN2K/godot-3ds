@@ -405,10 +405,14 @@ func _animations(data: Dictionary, files: PackedStringArray) -> bool:
 			return _fail("Assign a skinned GLB or clear the animation for "+slot.label+".")
 		if not groups.has(slot.art): groups[slot.art]=[]
 		groups[slot.art].append(path)
+	for slot in data.assets:
+		if data.assets[slot].get("animated",false):
+			if not asset_ids.has(slot): return _fail("Missing partner model for "+slot)
+			groups[slot] = []
 	_word(groups.size())
 	for slot in groups:
 		var rig := Rig.new()
-		var model := rig.load_model(data.assets[slot])
+		var model := rig.load_model(data.assets[slot],"",slot.begins_with("species:"))
 		if model.is_empty() or not rig.write(buffer,model,asset_ids[slot],groups[slot]):
 			return _fail(slot+" • "+rig.error)
 	return true
@@ -433,16 +437,17 @@ func compile_world() -> bool:
 		return _fail("Native limits are 64 maps, 512 species, 1,024 moves, 128 items and 512 trainers.")
 	battle = Battle.local(cfg,species)
 	var clips := Motion.files(Context.root)
+	var has_motion: bool = not clips.is_empty() or data.assets.values().any(func(ref): return ref.get("animated",false))
 	item_keys=items.keys()
 	multi=Profiles.advanced(maps,species,trainers,moves,items)
 	field_rules = multi or FieldRules.needs_rules(maps,species,items,moves,data)
-	extended = field_rules or not clips.is_empty() or AbilityRules.extended(battle.abilities,moves)
+	extended = field_rules or has_motion or AbilityRules.extended(battle.abilities,moves)
 	# Optional size metadata is independent of battle rules and animation format.
 	var surf_paces := species.values().any(func(s): return s.get("surf_pace",0)!=0)
 	if surf_paces: _word(0x4345544d)
 	var camera_sizes := species.values().any(func(s): return s.get("battle_size",0)!=0)
 	if camera_sizes: _word(0x4245544d)
-	_word(0x4145544d if multi else 0x3945544d if field_rules else 0x3845544d if not clips.is_empty() else (0x3745544d if extended else 0x3645544d))
+	_word(0x4145544d if multi else 0x3945544d if field_rules else 0x3845544d if has_motion else (0x3745544d if extended else 0x3645544d))
 	_word(data.uid.hex_to_int())
 	_word(Context.project_id.sha256_text().left(8).hex_to_int())
 	_text(cfg.title)
@@ -522,8 +527,8 @@ func compile_world() -> bool:
 			return false
 	if not _evolutions(species,moves,items,maps):
 		return false
-	if field_rules: _word(int(not clips.is_empty()))
-	if not clips.is_empty() and not _animations(data,clips):
+	if field_rules: _word(int(has_motion))
+	if has_motion and not _animations(data,clips):
 		return false
 	audio = preload("audio_bank.gd").new()
 	if not audio.open(Context.root) or not audio.compile(buffer,species,maps,trainers):

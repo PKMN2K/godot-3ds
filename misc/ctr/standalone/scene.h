@@ -63,6 +63,13 @@ static WorldVertex *stream;
 static int cursor3d, staticEnd, vertexLimit;
 static C3D_Tex paper, overlay, texture[256];
 static Mesh meshes[256];
+typedef struct {
+	const TrainerClip *clip;
+	float sample;
+	int start;
+} SkinRange;
+static SkinRange frame_skins[LANES];
+static int skin_count;
 static bool showHud;
 static Pixel hud[400 * 240];
 static float camX, camY, camZ, camRight, camSin, camCos, camElev, camDist;
@@ -264,6 +271,7 @@ static void begin_scene(void) {
 	const float *l = lights[m->lighting], *s = sky_light[weather[game.map]];
 	uniform(locTint, l[0] * s[0], l[1] * s[1], l[2] * s[2], 1);
 	transform(0, 0, 0, 0, 1);
+	skin_count = 0;
 	cursor3d = staticEnd;
 	vertexLimit = CAPACITY - 6;
 	showHud = true;
@@ -707,7 +715,7 @@ static void draw_person(int id, int style, float x, float y, float z, float faci
 			} else if (style == 0 && slot != 1 && slot != SURF_RIDE) {
 				sample = .5f * (n - 1) * walk.cycle;
 			}
-			if (draw_trainer(id, slot, sample, x, y, z, facing, TRAINER_SCALE)) {
+			if (draw_skinned(id, slot, sample, x, y, z, facing, TRAINER_SCALE)) {
 				return;
 			}
 		}
@@ -1206,10 +1214,17 @@ static void world_view(void) {
 	draw_person(player, 0, x, height, z, walk.heading, stride, fabsf(stride), false);
 }
 
+static float unit(float t) {
+	return fmaxf(0.f, fminf(1.f, t));
+}
+#include "battle_motion.h"
 // Creatures without assigned art have a small procedural model of their own.
-static void companion(int index, float x, float y, float z, float angle, float size) {
+static void companion(int index, BattlePose pose, float x, float y, float z, float angle, float size) {
 	int id = species[index].art;
 	if (id) {
+		if (pose.slot && draw_skinned(id, pose.slot, pose.sample, x, y, z, angle, size)) {
+			return;
+		}
 		place_mesh(id, x, y, z, angle, size);
 		return;
 	}
@@ -1248,9 +1263,6 @@ static void companion(int index, float x, float y, float z, float angle, float s
 }
 // Ballistic throw, a short bounce and one rock per visible shake. Effects
 // live in world space so a moving camera uses the same depth as the actors.
-static float unit(float t) {
-	return fmaxf(0.f, fminf(1.f, t));
-}
 static void burst(float x, float y, float z, float t, uint32_t color, float size) {
 	if (t <= 0 || t >= 1) {
 		return;
@@ -1377,11 +1389,25 @@ static void duel_scene(void) {
 	}
 	float lunge = (last_category == 1 ? .30f : 1.f) * sinf(TAU * .5f * unit(strike * 1.5f));
 	float a = activeSide ? 0 : lunge, b = activeSide ? lunge : 0;
-	float px = 0, pz = 2.f - .78f * a, fx = 0, fz = -2.2f + .96f * b;
 	float player_yaw = 3.14f + .09f * sinf(t * .7f), foe_yaw = .12f * cosf(t * .8f);
 	// The close-up for a throw follows the acting partner, including any
 	// temporary form. The roster retains its original species until battle ends.
 	const Partner *thrower = arena_active && fight.actor >= 0 && fight.actor < FOES ? &unit_at(fight.actor)->p : &lead;
+	bool show_group = arena_active && !arrival_samples && phase != THROW && phase != REGISTER && phase != BREAK_OUT;
+	BattlePose near_pose = { 0 }, far_pose = { 0 };
+	if (!show_group && !arrival_samples) {
+		near_pose = duel_motion(thrower, 0, u);
+		far_pose = duel_motion(&enemy, 1, u);
+		if (near_pose.slot) {
+			player_yaw = 3.14f;
+		}
+		if (far_pose.slot) {
+			foe_yaw = 0;
+		}
+	}
+	float px = 0, pz = 2.f - .78f * a, fx = 0, fz = -2.2f + .96f * b;
+	float py = .042f + (near_pose.slot ? 0 : .052f * fabsf(sinf(t))) + (near_pose.attack ? 0 : .18f * a);
+	float fy = .043f + (far_pose.slot ? 0 : .063f * fabsf(cosf(t))) + (far_pose.attack ? 0 : .2f * b);
 	float ally = 1.f, foe = 1.f, zoom = 0;
 	if (phase == ARRIVE_FOE && !arrival_samples) {
 		ally = 0;
@@ -1395,10 +1421,10 @@ static void duel_scene(void) {
 	}
 	if (phase == FAINT) {
 		if (!thrower->hp) {
-			ally = 1 - unit(u * 1.65f);
+			ally = faint_scale(near_pose, u, 1.65f);
 		}
 		if (!enemy.hp) {
-			foe = 1 - unit(u * 1.65f);
+			foe = faint_scale(far_pose, u, 1.65f);
 		}
 	} else if (phase != ACT && phase != RESIDUAL) {
 		if (!thrower->hp) {
@@ -1432,7 +1458,6 @@ static void duel_scene(void) {
 			px -= bump;
 		}
 	}
-	bool show_group = arena_active && !arrival_samples && phase != THROW && phase != REGISTER && phase != BREAK_OUT;
 	battle_view(show_group, u, zoom);
 	int scene = maps[game.map].backdrop;
 	bool water = trainer_id < 0 && (wild_kind == SURF || wild_kind == FISH);
@@ -1451,11 +1476,13 @@ static void duel_scene(void) {
 	int start = cursor3d;
 	taper(0, -.50f, 0, 6.1f, 6.1f, .42f, 5.93f, 0x967758);
 	taper(0, -.08f, 0, 5.93f, 5.93f, .08f, 5.82f, water ? 0x439ec5 : floors[scene]);
+	// A tall model can push the orbit far enough back for a foreground
+	// rock to clear the near cutoff. Keep scenery behind stage center too.
+	float backdrop_depth = fmaxf(3.f, view_depth(0, 0, 0));
 	for (int k = 0; k < 13; k++) {
 		float ang = k * TAU / 26;
 		float x = cosf(ang) * 5.18f, z = -sinf(ang) * 5.18f;
-		// A reverse shot can put the scenery between the lens and the actors.
-		if (view_depth(x, 0, z) < 3.f) {
+		if (view_depth(x, 0, z) < backdrop_depth) {
 			continue;
 		}
 		if (scene == 3) {
@@ -1511,8 +1538,8 @@ static void duel_scene(void) {
 			sparks(fx, .77f, fz, unit(u * 1.8f), 0xffcf6a);
 		}
 		if (strike > 0) {
-			Point near = contact_point(thrower->id, body_scale(thrower->id), px, .042f + .052f * fabsf(sinf(t)) + .18f * a, pz, player_yaw);
-			Point far = contact_point(enemy.id, body_scale(enemy.id), fx, .043f + .063f * fabsf(cosf(t)) + .2f * b, fz, foe_yaw);
+			Point near = contact_point(thrower->id, body_scale(thrower->id), px, py, pz, player_yaw);
+			Point far = contact_point(enemy.id, body_scale(enemy.id), fx, fy, fz, foe_yaw);
 			int target = flash_side ? enemy.id : thrower->id;
 			impact(strike, flash_side ? near : far, flash_side ? far : near, model_height(target, body_scale(target)));
 		}
@@ -1521,16 +1548,16 @@ static void duel_scene(void) {
 	if (arrival_samples) {
 		float sample = (float)(motion_clock - arrival_start) / SYSCLOCK_ARM11;
 		if (trainer_id >= 0) {
-			draw_trainer(opponent_actor, 3, sample, 1.23f, .02f, -.95f, -.72f, 2.02f);
+			draw_skinned(opponent_actor, 3, sample, 1.23f, .02f, -.95f, -.72f, 2.02f);
 		}
-		draw_trainer(player, 4, sample, -.98f, .02f, 1.03f, 2.25f, 1.75f);
+		draw_skinned(player, 4, sample, -.98f, .02f, 1.03f, 2.25f, 1.75f);
 		return;
 	}
 	if (ally > .01f) {
-		companion(thrower->id, px, .042f + .052f * fabsf(sinf(t)) + .18f * a, pz, player_yaw, body_scale(thrower->id) * ally);
+		companion(thrower->id, near_pose, px, py, pz, player_yaw, body_scale(thrower->id) * ally);
 	}
 	if (foe > .01f) {
-		companion(enemy.id, fx, .043f + .063f * fabsf(cosf(t)) + .2f * b, fz, foe_yaw, body_scale(enemy.id) * foe);
+		companion(enemy.id, far_pose, fx, fy, fz, foe_yaw, body_scale(enemy.id) * foe);
 	}
 	draw_impacts();
 }

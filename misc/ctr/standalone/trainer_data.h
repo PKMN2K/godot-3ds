@@ -32,6 +32,22 @@
 #define TRAINER_DATA_H
 
 #define TRAINER_BONES 96
+// First PB section of a/0/0/8. A partner and its trainer have separate
+// namespaces, even when their source GLB happens to be the same file.
+enum { PET_IDLE = 1,
+	PET_ALT = 2,
+	PET_LAND = 4,
+	PET_FLOAT = 7,
+	PET_PHYSICAL = 9,
+	PET_SPECIAL = 13,
+	PET_HIT = 17,
+	PET_FAINT = 18 };
+
+static bool partner_slot(int slot) {
+	return slot == PET_IDLE || slot == PET_ALT || (slot >= PET_LAND && slot <= PET_FLOAT) ||
+			(slot >= PET_PHYSICAL && slot < PET_PHYSICAL + 3) ||
+			(slot >= PET_SPECIAL && slot < PET_SPECIAL + 3) || slot == PET_HIT || slot == PET_FAINT;
+}
 // Append player slots without renumbering the battle entrance or NPC clips.
 enum { MACH_RIDE = 5,
 	ACRO_RIDE,
@@ -56,12 +72,12 @@ typedef struct {
 typedef struct {
 	int bones;
 	const Influence *weights;
-	TrainerClip slot[SNEAK + 1];
+	TrainerClip slot[PET_FAINT + 1];
 } TrainerMotion;
 static TrainerMotion motions[256];
 
 static int read_motions(void) {
-	int count = bounded(1, 7);
+	int count = bounded(1, art_count);
 	for (int i = 0; i < count; i++) {
 		int id = bounded(1, art_count);
 		TrainerMotion *rig = motions + id;
@@ -69,7 +85,18 @@ static int read_motions(void) {
 			return 0;
 		}
 		rig->bones = bounded(1, TRAINER_BONES);
-		int max_slot = id == player ? SNEAK : 3;
+		bool partner = false;
+		for (int k = 0; k < num_species; k++) {
+			if (species[k].art == id) {
+				partner = true;
+				break;
+			}
+		}
+		if (partner && id == player) {
+			return 0;
+		}
+		int max_slot = partner ? PET_FAINT : id == player ? SNEAK
+														  : 3;
 		int clips = bounded(1, max_slot);
 		int vertices = art[id].count * 3;
 		rig->weights = take(vertices * sizeof(Influence));
@@ -92,7 +119,7 @@ static int read_motions(void) {
 		for (int j = 0; j < clips; j++) {
 			int tag = bounded(1, ROD_TRACK + max_slot);
 			int slot = tag & ~ROD_TRACK;
-			if (slot < 1 || slot > max_slot || ((tag & ROD_TRACK) && (slot < FISH_CAST || slot > SURF_BITE))) {
+			if ((partner && !partner_slot(tag)) || slot < 1 || slot > max_slot || ((tag & ROD_TRACK) && (slot < FISH_CAST || slot > SURF_BITE))) {
 				return 0;
 			}
 			TrainerClip *clip = rig->slot + slot;
@@ -112,6 +139,9 @@ static int read_motions(void) {
 					return 0;
 				}
 			}
+		}
+		if (partner && !rig->slot[PET_IDLE].samples) {
+			return 0;
 		}
 	}
 	return !failures;

@@ -1,5 +1,5 @@
 extends RefCounted
-## Bake local P3A joint transforms into model-space skinning matrices for ARM.
+## Bake local P3A or embedded GLB joint transforms into model-space skinning matrices for ARM.
 ## Only requested rigs are processed. Ordinary artwork stays on the static path.
 const Motion = preload("motion_data.gd")
 const Art = preload("independent_art.gd")
@@ -15,12 +15,15 @@ var rest: Array[Transform3D] = []
 var skeleton_world := Transform3D.IDENTITY
 var inverse := {}
 var influences := PackedByteArray()
+var battle := false
+var actions := {}
 
 func _fail(message: String) -> bool:
 	error = message
 	return false
 
-func load_model(ref: Dictionary, folder := "") -> Dictionary:
+func load_model(ref: Dictionary, folder := "", embedded := false) -> Dictionary:
+	battle = embedded
 	var path: String = ref.get("file","")
 	if not Art.Project.media_path(path) or not path.ends_with(".glb"):
 		_fail("Assign a rigged GLB in Assets → Game artwork first.")
@@ -52,7 +55,7 @@ func _bind(part: Dictionary, rig: Skeleton3D) -> bool:
 	var size: int = arrays[Mesh.ARRAY_VERTEX].size()
 	var count: int = idx.size() if idx!=null else size
 	if bones==null or weights==null or bones.size()!=size*4 or weights.size()!=size*4 or count+influences.size()/8>24576:
-		return _fail("Use up to four weights per vertex and 8,192 triangles per trainer.")
+		return _fail("Use up to four weights per vertex and 8,192 triangles per model.")
 	for i in count:
 		var vertex: int = idx[i] if idx!=null else i
 		if vertex<0 or vertex>=size: return _fail("Invalid skin vertex.")
@@ -92,34 +95,58 @@ func capture(node: Node3D, parts: Array, folder: String) -> bool:
 		rest.append(rig.get_bone_rest(i))
 	for part in parts:
 		if not _bind(part,rig): return false
-	if not folder.is_empty(): return _studio(node,folder)
+	if battle:
+		for player in node.find_children("*","AnimationPlayer",true,false):
+			for title in player.get_animation_list():
+				var slot := Motion.battle_slot(title)
+				if not slot: continue
+				if actions.has(slot): return _fail("Duplicate "+Motion.BATTLE[slot]+" action. Check "+title+".")
+				var anim: Animation = player.get_animation(title)
+				if not is_finite(anim.length) or anim.length<=0 or anim.length>10.0001:
+					return _fail("Use a battle action up to 10 seconds long for "+title+".")
+				var tracks := _tracks(anim)
+				if tracks.is_empty(): return _fail("No matching skeletal tracks in "+title+".")
+				actions[slot] = {"animation":anim,"tracks":tracks,"title":title}
+		if not actions.has(1): return _fail("Include 01 Idle in the GLB or disable battle animations.")
+	elif not folder.is_empty(): return _studio(node,folder)
 	return true
 
-func _export(path: String, title: String, samples: int, anim: Animation = null) -> bool:
-	var output := FileAccess.open(path,FileAccess.WRITE)
-	if not output: return _fail("Could not write model data for Animation Studio.")
-	output.store_line("P3A\t1\t%d\t30\t%s" % [samples,title.validate_filename()])
+func _tracks(anim: Animation) -> Dictionary:
 	var tracks := {}
 	if anim:
 		for i in anim.get_track_count():
 			var key := anim.track_get_path(i)
 			if key.get_subname_count()!=1 or not anim.track_is_enabled(i) or not anim.track_get_key_count(i): continue
+			if anim.track_get_type(i) not in [Animation.TYPE_POSITION_3D,Animation.TYPE_ROTATION_3D,Animation.TYPE_SCALE_3D]: continue
 			var id := names.find(key.get_subname(0))
 			if id<0: continue
 			if not tracks.has(id): tracks[id]=[]
 			tracks[id].append(i)
+	return tracks
+
+func _sample(anim: Animation, tracks: Dictionary, i: int, t: float) -> Transform3D:
+	if not tracks.has(i): return rest[i]
+	var pos := rest[i].origin
+	var rot := rest[i].basis.get_rotation_quaternion()
+	var size := rest[i].basis.get_scale()
+	for track in tracks[i]:
+		match anim.track_get_type(track):
+			Animation.TYPE_POSITION_3D: pos=anim.position_track_interpolate(track,t)
+			Animation.TYPE_ROTATION_3D: rot=anim.rotation_track_interpolate(track,t)
+			Animation.TYPE_SCALE_3D: size=anim.scale_track_interpolate(track,t)
+	return Transform3D(Basis(rot).scaled_local(size),pos)
+
+func _export(path: String, title: String, samples: int, anim: Animation = null) -> bool:
+	var output := FileAccess.open(path,FileAccess.WRITE)
+	if not output: return _fail("Could not write model data for Animation Studio.")
+	output.store_line("P3A\t1\t%d\t30\t%s" % [samples,title.validate_filename()])
+	var tracks := _tracks(anim)
 	for i in names.size():
 		for f in samples:
-			var pos := rest[i].origin
-			var rot := rest[i].basis.get_rotation_quaternion()
-			var size := rest[i].basis.get_scale()
-			if anim:
-				var t := anim.length*f/(samples-1)
-				for track in tracks.get(i,[]):
-					match anim.track_get_type(track):
-						Animation.TYPE_POSITION_3D: pos=anim.position_track_interpolate(track,t)
-						Animation.TYPE_ROTATION_3D: rot=anim.rotation_track_interpolate(track,t)
-						Animation.TYPE_SCALE_3D: size=anim.scale_track_interpolate(track,t)
+			var pose := _sample(anim,tracks,i,anim.length*f/(samples-1) if anim else 0.0)
+			var pos := pose.origin
+			var rot := pose.basis.get_rotation_quaternion()
+			var size := pose.basis.get_scale()
 			var rot_xyz := Basis(rot).get_euler(EULER_ORDER_ZYX)
 			output.store_line("%s\t%d\t%.9f\t%.9f\t%.9f\t%.9f\t%.9f\t%.9f\t%.9f\t%.9f\t%.9f" % [
 				names[i],f,size.x,size.y,size.z,rot_xyz.x,rot_xyz.y,rot_xyz.z,pos.x,pos.y,pos.z])
@@ -151,7 +178,11 @@ func write(buffer: StreamPeerBuffer, model: Dictionary, id: int, files: Array) -
 	if influences.size()!=model.faces.size()/16*24: return _fail("Skin and mesh vertex order differ.")
 	buffer.put_u32(id)
 	buffer.put_u32(names.size())
-	buffer.put_u32(files.size())
+	var assignments := files
+	if battle:
+		assignments = actions.keys()
+		assignments.sort()
+	buffer.put_u32(assignments.size())
 	buffer.put_data(influences)
 	var global: Array[Transform3D] = []
 	global.resize(names.size())
@@ -164,22 +195,38 @@ func write(buffer: StreamPeerBuffer, model: Dictionary, id: int, files: Array) -
 		right = names.find("RHandEX")
 	var rod := names.find("FishingGrip")
 	if rod<0: rod = names.find("LHandEX")
-	for path in files:
-		var slot := Motion.parse_path(path)
-		var clip := Motion.read_clip(Context.root.path_join(path),names)
-		if clip.is_empty(): return _fail("Invalid samples or mismatched joints in "+path+". Reassign the action to this model.")
-		var bike: bool = slot.id in [5,6,8] and left>=0 and right>=0
-		var fishing: bool = slot.id>=9 and slot.id<=14 and rod>=0
-		var samples := clip.size()/names.size()
+	for assignment in assignments:
+		var id_slot: int
+		var path: String
+		var samples: int
+		var clip: Array
+		var anim: Animation
+		var tracks: Dictionary
+		if battle:
+			id_slot = assignment
+			var action: Dictionary = actions[id_slot]
+			anim = action.animation
+			tracks = action.tracks
+			path = action.title
+			samples = maxi(2,roundi(anim.length*30)+1)
+		else:
+			path = assignment
+			id_slot = Motion.parse_path(path).id
+			clip = Motion.read_clip(Context.root.path_join(path),names)
+			if clip.is_empty(): return _fail("Invalid samples or mismatched joints in "+path+". Reassign the action to this model.")
+			samples = clip.size()/names.size()
+		var bike := not battle and id_slot in [5,6,8] and left>=0 and right>=0
+		var fishing := not battle and id_slot>=9 and id_slot<=14 and rod>=0
 		var extra := samples*12 if fishing else 0
-		if buffer.get_size()+clip.size()*48+8+extra>WORLD_LIMIT: return _fail("Shorten the clips to fit the 12 MiB world limit.")
-		buffer.put_u32(slot.id | (ROD_TRACK if fishing else 0))
+		if buffer.get_size()+samples*names.size()*48+8+extra>WORLD_LIMIT: return _fail("Shorten the clips to fit the 12 MiB world limit.")
+		buffer.put_u32(id_slot | (ROD_TRACK if fishing else 0))
 		buffer.put_u32(samples)
 		var grips := PackedVector3Array()
 		for frame in samples:
+			var t := anim.length*frame/(samples-1) if battle else 0.0
 			for j in names.size():
 				var base := skeleton_world if parents[j]<0 else global[parents[j]]
-				global[j] = base*clip[frame*names.size()+j]
+				global[j] = base*(_sample(anim,tracks,j,t) if battle else clip[frame*names.size()+j])
 			var shift := Vector3.ZERO
 			if bike:
 				var hands := (global[left].origin+global[right].origin)*0.5

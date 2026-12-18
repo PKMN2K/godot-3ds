@@ -7,6 +7,25 @@ const NPC := ["Idle","Conversation","Battle entrance"]
 const MAX_FRAMES := 301
 const MAX_BONES := 96
 
+# Numbered PB battle slots. Do not treat Amie, field or reference actions as
+# combat clips just because they contain a number or the word "idle".
+const BATTLE := {1:"Idle A",2:"Idle B",4:"Land A",5:"Land B",6:"Land C",7:"Entrance",
+	9:"Physical A",10:"Physical B",11:"Physical C",13:"Special A",14:"Special B",15:"Special C",
+	17:"Damage",18:"Faint"}
+
+static func battle_slot(title: String) -> int:
+	var label := title.strip_edges().to_lower().replace("_"," ").replace("-"," ").replace("/"," ")
+	var parts := label.split(" ",false)
+	if parts.is_empty(): return 0
+	if parts[0] in ["battle","00"] and parts.size()>1: parts.remove_at(0)
+	if parts[0].is_valid_int():
+		var number := int(parts[0])
+		return number if BATTLE.has(number) else 0
+	var action := " ".join(parts)
+	for id in BATTLE:
+		if BATTLE[id].to_lower()==action: return id
+	return {"idle":1,"land":4,"physical":9,"special":13,"hit":17}.get(action,0)
+
 static func parse_path(path: String) -> Dictionary:
 	var name := path.get_file()
 	if path!=FOLDER+"/"+name or not name.ends_with(".p3a"):

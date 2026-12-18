@@ -1103,7 +1103,62 @@ static void check_terrain(void) {
 	face = 0;
 	locate();
 }
+static void check_partner_animation(void) {
+	// One triangle, one joint, one idle clip. Every vertex is weighted
+	// entirely to joint zero. Sample two translates it by two units.
+	int id = ++art_count, old_art = species[0].art;
+	const uint8_t *old_cursor = cursor, *old_end = end_data;
+	uint32_t block[36] = { 1, id, 1, 1, 0, 255, 0, 255, 0, 255, PET_IDLE, 2 };
+	art[id].count = 1;
+	species[0].art = id;
+	for (int i = 0; i < 2; i++) {
+		for (int j = 0; j < 3; j++) {
+			block[12 + 12 * i + 5 * j] = 0x3f800000;
+		}
+	}
+	block[27] = 0x40000000;
+	TrainerMotion *rig = &motions[id];
+	const int tags[] = { 3, ROD_TRACK | PET_PHYSICAL, PET_HIT, PET_IDLE, PET_IDLE };
+	for (int i = 0; i < 5; i++) {
+		memset(rig, 0, sizeof *rig);
+		block[10] = tags[i];
+		failures = 0;
+		cursor = (const uint8_t *)block;
+		end_data = cursor + sizeof block - (i == 3 ? 4 : 0);
+		REQUIRE(read_motions() == (i == 4));
+	}
+	REQUIRE(cursor == end_data);
+	cursor = old_cursor;
+	end_data = old_end;
+	failures = 0;
+	int old_mode = mode, mark = cursor3d, limit = vertexLimit, count = skin_count;
+	WorldVertex *original = stream, corners[9] = { 0 };
+	mode = BATTLE;
+	cursor3d = 3;
+	skin_count = 0;
+	vertexLimit = 9;
+	meshes[id].n = 3;
+	stream = corners;
+	corners[0].p.x = 1;
+	if (rig->slot[PET_IDLE].matrices && rig->weights) {
+		REQUIRE(skin_vertices(id, PET_IDLE, .5f) == 3 && corners[3].p.x == 2);
+		REQUIRE(skin_vertices(id, PET_IDLE, .5f) == 3 && cursor3d == 6);
+		REQUIRE(skin_vertices(id, PET_IDLE, 1) == 6 && corners[6].p.x == 3 && corners[0].p.x == 1);
+		REQUIRE(skin_vertices(id, PET_IDLE, 0) < 0 && cursor3d == 9);
+	}
+	stream = original;
+	mode = old_mode;
+	cursor3d = mark;
+	skin_count = count;
+	vertexLimit = limit;
+	meshes[id].n = art[id].count = 0;
+	memset(rig, 0, sizeof *rig);
+	species[0].art = old_art;
+	art_count--;
+}
+
 static void verify_field(void) {
+	check_partner_animation();
 	check_motion();
 	check_travel();
 	check_tricks();

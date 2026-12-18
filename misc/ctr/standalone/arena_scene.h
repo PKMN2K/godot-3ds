@@ -35,6 +35,7 @@
 // Stagger wild groups so all five targets stay visible behind the player.
 static void arena_scene(int start, float t, uint32_t ground) {
 	float angle[LANES], x[LANES], y[LANES] = { 0 }, z[LANES], scale[LANES] = { 0 }, u = progress();
+	BattlePose poses[LANES] = { 0 };
 	float hit = 0;
 	if (phase == AFTER_MOVE && move_hits) {
 		float steps = unit(u * 1.25f) * move_hits;
@@ -57,7 +58,7 @@ static void arena_scene(int start, float t, uint32_t ground) {
 			x[k] = 0;
 			z[k] = foe ? -2.2f : 2.f;
 		}
-		angle[k] = (foe ? 0.f : 3.14f) + (foe ? -1 : 1) * x[k] * .28f + .08f * sinf(t * .7f + k);
+		angle[k] = (foe ? 0.f : 3.14f) + (foe ? -1 : 1) * x[k] * .28f;
 		if (!lane_on_stage(k) || (!foe && phase == ARRIVE_FOE) || (foe && caught_rewards())) {
 			continue;
 		}
@@ -66,11 +67,15 @@ static void arena_scene(int start, float t, uint32_t ground) {
 		disc(x[k], .006f, z[k], r, r * .86f, ink(0xc5e580));
 		disc(x[k], .009f, z[k], r * .93f, r * .79f, ink(ground));
 		float amount = 1.f;
-		if ((phase == ARRIVE_FOE && foe) || (phase == ARRIVE_PLAYER && !foe) || ((phase == NEXT_SEND || phase == SWITCH_IN) && fight.actor == k) || (phase == BREAK_OUT && foe)) {
+		poses[k] = lane_motion(k, u);
+		if (!poses[k].slot) {
+			angle[k] += .08f * sinf(t * .7f + k);
+		}
+		if (entering_lane(k)) {
 			amount = unit(3 * u);
 		}
 		if (phase == FAINT && fight.actor == k) {
-			amount = 1 - unit(1.64f * u);
+			amount = faint_scale(poses[k], u, 1.64f);
 		}
 		if (a->vanished) {
 			amount = 0;
@@ -86,7 +91,7 @@ static void arena_scene(int start, float t, uint32_t ground) {
 			sparks(x[k], .9f, z[k], u, 0xffdb61);
 		}
 		scale[k] = amount * body_scale(a->p.id);
-		y[k] = .04f + .054f * fabsf(sinf(t + k));
+		y[k] = .04f + (poses[k].slot ? 0 : .054f * fabsf(sinf(t + k)));
 		if (fight.horde) {
 			// Keep a large player form below the distant encounter row.
 			scale[k] = fminf((foe ? .88f : .82f) * amount, scale[k]);
@@ -94,7 +99,9 @@ static void arena_scene(int start, float t, uint32_t ground) {
 		if (k == fight.actor && hit) {
 			float dash = sinf(TAU * .5f * unit(hit * 1.65f));
 			z[k] += dash * (foe ? 1 : -1) * (last_category ? .21f : .93f);
-			y[k] += .25f * dash;
+			if (!poses[k].attack) {
+				y[k] += .25f * dash;
+			}
 		}
 		if ((fight.hit & (1 << k)) && hit > .48f) {
 			x[k] += .12f * sinf((hit - .48f) * TAU * 3);
@@ -114,7 +121,7 @@ static void arena_scene(int start, float t, uint32_t ground) {
 	sendBatch(start, &paper);
 	for (int k = 0; k < LANES; k++) {
 		if (scale[k] > .01f) {
-			companion(unit_at(k)->p.id, x[k], y[k], z[k], angle[k], scale[k]);
+			companion(unit_at(k)->p.id, poses[k], x[k], y[k], z[k], angle[k], scale[k]);
 		}
 	}
 	draw_impacts();

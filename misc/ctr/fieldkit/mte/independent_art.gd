@@ -1,5 +1,6 @@
 extends RefCounted
 ## The editor and the native packer read only project-local data.
+const Motion = preload("motion_data.gd")
 const Context = preload("context.gd")
 const Project = preload("independent.gd")
 const Sequence = preload("res://opening/sequence.gd")
@@ -118,9 +119,15 @@ func _glb(relative: String, rig = null, preview := "") -> Dictionary:
 	if rig!=null and not rig.capture(node,surfaces,preview):
 		node.free()
 		return _fail(rig.error)
+	var actions := {}
+	if node is Skeleton3D or not node.find_children("*","Skeleton3D",true,false).is_empty():
+		for player in node.find_children("*","AnimationPlayer",true,false):
+			for title in player.get_animation_list():
+				var slot := Motion.battle_slot(title)
+				if slot: actions[slot] = title
 	node.free()
 	if surfaces.is_empty() or surfaces.size() > 16:
-		return _fail("Use 1 to 16 static triangle surfaces per GLB.")
+		return _fail("Use 1 to 16 triangle surfaces per GLB.")
 	var side := 1 if surfaces.size() == 1 else (2 if surfaces.size() <= 4 else 4)
 	var tex := Image.create(side*128,side*128,false,Image.FORMAT_RGBA8)
 	var low := Vector3(INF,INF,INF)
@@ -171,7 +178,7 @@ func _glb(relative: String, rig = null, preview := "") -> Dictionary:
 		for j in [0,5,10]:
 			for k in 3:
 				points[i+j+k] -= low[k]
-	return {"name":"GLB","low":low,"size":high-low,"faces":points,"tex":tex}
+	return {"name":"GLB","actions":actions,"low":low,"size":high-low,"faces":points,"tex":tex}
 
 func _collect(node: Node, parent: Transform3D, list: Array) -> void:
 	if node is Node3D:

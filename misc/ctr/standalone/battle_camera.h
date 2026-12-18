@@ -131,16 +131,49 @@ static void look_at(BattleView view, float lens, float bank, int near_id, int fa
 	}
 	banked_pose(a.x, a.y, a.z, yaw, pitch, distance, lens, bank);
 }
+// Measure the landing pose before the stage batch starts. skin_vertices
+// caches the result, so the camera sees exactly the geometry that is drawn.
+// Scaling grows from the floor. Use full size here to avoid undoing the
+// send-out effect with a compensating camera zoom.
+typedef struct {
+	float low, high, radius;
+} LandingBounds;
+static LandingBounds landing_bounds(bool group, bool player_side, int id, float u) {
+	int art_id = species[id].art;
+	BattlePose action = group ? lane_motion(player_side ? 0 : FOES, u) : duel_motion(player_side ? &lead : &enemy, !player_side, u);
+	if (!action.slot) {
+		return (LandingBounds){ 0 };
+	}
+	int start = skin_vertices(art_id, action.slot, action.sample);
+	if (start < 0) {
+		return (LandingBounds){ 0 };
+	}
+	LandingBounds shape = { 0 };
+	for (int i = 0; i < meshes[art_id].n; i++) {
+		Point v = stream[start + i].p;
+		shape.low = fminf(shape.low, v.y);
+		shape.high = fmaxf(shape.high, v.y);
+		shape.radius = fmaxf(shape.radius, v.x * v.x + v.z * v.z);
+	}
+	float scale = body_scale(id);
+	return (LandingBounds){ shape.low * scale, shape.high * scale, sqrtf(shape.radius) * scale };
+}
 // The wild reveal sweeps around the opponent with a fixed lens. The first
 // part moves in rapidly, then the camera follows a shallow arc.
-static void wild_view(float u, int id) {
+static void wild_view(float u, int id, LandingBounds shape) {
 	float size = body_scale(id), t = unit(u * 5), tail = unit((u - .20f) / .80f);
 	float yaw = 30.f + 3.59f * (1 - t) + 7.65f * tail * (2 - tail);
 	float distance = 1.87f + .40f * (1 - t) * (1 - t);
 	yaw *= TAU / 360;
 	float pitch = (3.51f + .42f * t) * TAU / 360, lens = focal_length(39.89f);
 	Point aim = pt(0, .54f * size, -2.2f);
-	distance = fit_model(id, aim.z, aim, yaw, pitch, lens, distance * fmaxf(1.f, size));
+	distance *= fmaxf(1.f, size);
+	if (shape.high > shape.low) {
+		aim.y = .045f + .5f * (shape.high + shape.low);
+		distance = fmaxf(distance, mesh_distance(0, shape.low - aim.y, 0, yaw, pitch, lens, shape.radius, shape.high - shape.low));
+	} else {
+		distance = fit_model(id, aim.z, aim, yaw, pitch, lens, distance);
+	}
 	pose(0, aim.y, aim.z, yaw, pitch, distance, lens);
 }
 // Two six-second idle shots sampled from the wild battle command loop.
@@ -173,7 +206,7 @@ static bool idle_view(int near_id, int id, uint32_t elapsed) {
 }
 // Trainer send-outs cut from the approach to a low, banked close-up.
 // Adapt the measured framing to the selected model class and beat length.
-static void entrance_view(bool player_side, float u, int id) {
+static void entrance_view(bool player_side, float u, int id, LandingBounds shape) {
 	float size = body_scale(id);
 	float sign = player_side ? -1.f : 1.f;
 	float z = player_side ? 2.f : -2.2f;
@@ -186,7 +219,12 @@ static void entrance_view(bool player_side, float u, int id) {
 	float bank = (player_side ? 7.03f : -5.8f - .4f * tail) * TAU / 360;
 	float d = distance * fmaxf(.82f, size);
 	Point aim = pt(0, .55f * size, z);
-	if (species[id].art) {
+	if (shape.high > shape.low) {
+		float height = shape.high - shape.low;
+		aim.y = .045f + .5f * (shape.high + shape.low);
+		float lens = focal_length(35.23f);
+		d = fmaxf(d, mesh_distance(0, shape.low - aim.y, 0, yaw, pitch, lens, shape.radius, height) + shape.radius * fabsf(sinf(bank)) * lens);
+	} else if (species[id].art) {
 		// Fit the GLB's standing height during the banked close-up. Keep
 		// clearance for the idle bounce, camera roll and nearer vertices.
 		float height = model_height(id, size);
@@ -206,10 +244,11 @@ static void battle_view(bool group, float u, float zoom) {
 	if (entering_single()) {
 		bool player_side = phase == ARRIVE_PLAYER;
 		int id = group ? unit_at(player_side ? 0 : FOES)->p.id : (player_side ? lead.id : enemy.id);
+		LandingBounds shape = landing_bounds(group, player_side, id, u);
 		if (!player_side && trainer_id < 0) {
-			wild_view(u, id);
+			wild_view(u, id, shape);
 		} else {
-			entrance_view(player_side, u, id);
+			entrance_view(player_side, u, id, shape);
 		}
 		return;
 	}

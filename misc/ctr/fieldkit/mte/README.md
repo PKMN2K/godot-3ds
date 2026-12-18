@@ -180,6 +180,20 @@ Choose HP or status medicine in **Bag slot 1** through **Bag slot 4**. Slots bec
 
 Open **Assets → Game artwork**. Assign a self-contained textured GLB to a partner and set its **Battle size** under **Database → Pokémon → Stats & abilities**. Check its entrance and position in both singles and doubles. Long tails and raised ears can change the framing.
 
+For animated partners, export a GLB with a single armature, embedded textures and separate skeletal actions. Use up to 96 bones, four weights per vertex, 16 surfaces, 8,192 triangles and 10 seconds per action. Keep the GLB under 16 MiB. Bake constraints into joint tracks. Check that the first and last keys export at the intended times. The builder samples both endpoints at 30 Hz.
+
+Select **Partner** and import the GLB. **Use battle animations** turns on for a new assignment with a rig and a recognized idle. Hover over the count to check the detected names. For a previously assigned model, enable the box manually. Save settings, rebuild the image and test both screens in Azahar. The editor thumbnail and menu portraits stay static. Clear the box to keep just the mesh.
+
+| Action | Numbered GLB names | Plain names |
+| --- | --- | --- |
+| Required idle and optional alternate | `01_Idle_A`, `02_Idle_B` | Idle, Idle A, Idle B |
+| Entrance | `04_Land_A`, `05_Land_B`, `06_Land_C`, `07_Entrance` | Land, Land A, Land B, Land C, Entrance |
+| Physical attack | `09_Pounce`, `10_Double_Swipe`, `11_Physical_C` | Physical, Physical A, Physical B, Physical C |
+| Special attack | `13_Charge`, `14_Tail_Surge`, `15_Special_C` | Special, Special A, Special B, Special C |
+| Hit and knockout | `17_Damage`, `18_Faint` | Hit, Damage, Faint |
+
+The number takes priority. The builder also accepts prefixes such as `Battle_009` and `00__09`. Keep one action per slot. Unrecognized names are ignored. A missing physical or special set uses the other set when available. Other gaps use idle and the regular stage effects. Motion data shares the 12 MiB world budget with the rest of the game. Each sample costs 48 bytes per joint. Trim unused clips or bones if the build runs out of space.
+
 Choose **Battle impact / Physical** or **Battle impact / Special** to try a transparent image when a hit lands. Start with a square 64 × 64 PNG. The build limits the longest side to 96 pixels and keeps 16 alpha levels. The game tints each impact by move type and places it on each struck target. **Use default** restores the built-in sparks. The two slots affect all moves in their category. They do not import a particle script, animation timeline or camera track.
 
 ### Set up fishing in standalone
@@ -400,7 +414,7 @@ A legacy standalone record that relies on actual trading, Beauty, affection, con
 
 ### Art and terrain
 
-Select the destination in **Assign to**, then choose **Import artwork…**. Launcher and title images accept PNG, JPEG and WebP. Use a square launcher icon and a 400 × 240 background. Player, NPC, species and terrain slots also accept embedded GLB 2.0 files and converted objects. Keep input files under 16 MiB and images at most 4096 pixels per side. GLB imports start in the static pose. Use 1–16 triangle surfaces, base colors and embedded textures, UVs in the unit square, and up to 8,192 triangles.
+Select the destination in **Assign to**, then choose **Import artwork…**. Launcher and title images accept PNG, JPEG and WebP. Use a square launcher icon and a 400 × 240 background. Player, NPC, species and terrain slots also accept embedded GLB 2.0 files and converted objects. Keep input files under 16 MiB and images at most 4096 pixels per side. The artwork preview shows the rest pose. Partner GLBs can also play embedded [battle actions](#test-battle-artwork). Use 1–16 triangle surfaces, base colors and embedded textures, UVs in the unit square, and up to 8,192 triangles.
 
 To use a scene, choose a named .blend or .obj with its materials, then select your trusted Blender executable when prompted. You can also open a .mtetiles file directly. **Tile libraries** lists the converted objects. Select the object and choose **Assign selected object**. Repeat for each brush or character using the same library. The painter uses a shared project palette of six ground and five detail slots. A slot retains its collision and encounter behavior when its appearance changes. Studio makes a 2D thumbnail for painting. The standalone game keeps the terrain mesh, fits the XZ footprint to a cell and renders the relief, props and characters with a perspective camera and depth testing. For solid 3D characters, assign models. A plain image on a character slot remains a flat cutout facing the camera. The lower map, menus and portraits use 2D graphics. Objects occupy one grid cell. Add extra collision tiles for larger footprints.
 
@@ -453,7 +467,7 @@ To preview a shot, build the game and leave the command menu open for six second
 - Use the D-pad and A or tap a battle command. Fight opens up to four moves. B goes back. Bag shows six usable items per page with L and R for paging. Choose a target for medicine. Wild battles allow capture and escape. A voluntary switch costs a turn. A replacement after fainting or between opposing trainer partners is free. A, B or a tap advances timed messages.
 - The first six partners travel with you. Extra catches go to storage. Select a healthy partner at a terminal to exchange it with your lead. Healing events restore the traveling party and PP. In Party, R shows known moves, PP, effort and capture details. X toggles Exp. Share and Y opens the field guide. Left and Right browse seen species. Catch a species to reveal its entry. A pages through long entries.
 - Battles use priority, Speed, accuracy, physical and special stats, the type chart, same-type bonuses, critical hits, status, PP and experience yield. Held effects include passive healing, single-use HP or status recovery, a full-HP survival effect and physical or special power bonuses.
-- General-purpose game scripts and creature animation imports remain outside this version. The in-game font is designed for English.
+- General-purpose game scripts and direct imports of retail animation containers remain outside this version. The in-game font is designed for English.
 - Limits include 64 maps of up to 256 × 256 cells, 256 events and 128 encounter entries per map, 512 species, 1,024 moves, 128 items, 512 trainers, 512 total party and stored creatures, 255 native graphics, 100,000 total triangles across assigned models and 12 MiB of compiled data.
 - Every new project generates a five-digit ID between E0000 and EFFFF. Check the displayed title ID before installing, since independently generated IDs can collide. Save files on the emulated SD card use the installation and project identifiers. Keep table and event order stable for compatible updates. The CIA uses a test signature. Hardware installation is unverified.
 

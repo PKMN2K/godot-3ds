@@ -33,13 +33,26 @@
 
 // Skin into the dynamic end of the frame buffer. Actors sharing a mesh can
 // play different actions without writing into the immutable rest vertices.
-static bool draw_trainer(int id, int slot, float sample, float x, float y, float z, float angle, float size) {
+static int skin_vertices(int id, int slot, float sample) {
 	static float palette[TRAINER_BONES * 12];
 	const Mesh *mesh = meshes + id;
 	const TrainerMotion *rig = motions + id;
 	const TrainerClip *clip = rig->slot + slot;
-	if (!clip->samples || cursor3d + mesh->n > vertexLimit) {
-		return false;
+	if (!clip->samples || !(sample >= 0)) {
+		return -1;
+	}
+	// Reuse a model-space vertex range for identical poses in this frame.
+	// Scene transforms still belong to individual lanes.
+	if (mode == BATTLE) {
+		for (int i = 0; i < skin_count; i++) {
+			const SkinRange *cached = &frame_skins[i];
+			if (cached->clip == clip && cached->sample == sample) {
+				return cached->start;
+			}
+		}
+	}
+	if (cursor3d + mesh->n > vertexLimit) {
+		return -1;
 	}
 	int first = min2((int)sample, clip->samples - 1), second = min2(first + 1, clip->samples - 1);
 	float t = sample - first;
@@ -64,12 +77,24 @@ static bool draw_trainer(int id, int slot, float sample, float x, float y, float
 		}
 		vertex(q, src->u, src->v, src->rgba);
 	}
+	if (mode == BATTLE && skin_count < LANES) {
+		frame_skins[skin_count++] = (SkinRange){ clip, sample, start };
+	}
+	return start;
+}
+
+static bool draw_skinned(int id, int slot, float sample, float x, float y, float z, float angle, float size) {
+	const Mesh *mesh = meshes + id;
+	int start = skin_vertices(id, slot, sample);
+	if (start < 0) {
+		return false;
+	}
 	if (id == player && mode != BATTLE && travel == 3) {
 		bike_transform(x, y, z, angle, size, .245f);
 	} else {
 		transform(x, y, z, angle, size);
 	}
-	sendBatch(start, mesh->tex);
+	draw(start, mesh->n, mesh->tex);
 	return true;
 }
 #endif // TRAINER_SKIN_H
