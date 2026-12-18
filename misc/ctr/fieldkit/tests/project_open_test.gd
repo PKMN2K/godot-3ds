@@ -39,7 +39,7 @@ func _select(studio: Control, file: String) -> void:
 	await process_frame
 
 func _run() -> void:
-	base = ProjectSettings.globalize_path("user://open-project-"+Crypto.new().generate_random_bytes(8).hex_encode())
+	base = ProjectSettings.globalize_path("user://open-project-"+Crypto.new().generate_random_bytes(8).hex_encode()).simplify_path()
 	DirAccess.make_dir_recursive_absolute(base)
 	var project := base.path_join("Harbor")
 	var selected := project.path_join(Store.MANIFEST)
