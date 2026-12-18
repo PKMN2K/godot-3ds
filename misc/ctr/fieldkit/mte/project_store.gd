@@ -3,6 +3,7 @@ extends RefCounted
 ## ROM image, build artifacts or player saves are part of the format.
 const Independent = preload("independent.gd")
 const Sequence = preload("res://opening/sequence.gd")
+const UiArt = preload("ui_art.gd")
 const Motion = preload("motion_data.gd")
 const Maps = preload("map_tools.gd")
 const Card = preload("ctr_image.gd")
@@ -126,6 +127,10 @@ func activate(path: String) -> bool:
 	return true
 
 func validate_active() -> bool:
+	if FileAccess.file_exists(Context.root.path_join(UiArt.FILE)):
+		if not is_card() and not is_independent(): return _fail("UI artwork requires a 3DS project.")
+		var theme_art := UiArt.new()
+		if not theme_art.open_project(Context.root,is_card()): return _fail(theme_art.error)
 	error = Motion.validate(Context.root,is_card())
 	if not error.is_empty(): return false
 	if is_card():
@@ -297,7 +302,7 @@ static func _kit_valid(name: String, data: PackedByteArray) -> bool:
 	return name == "layouts/blender-" + digest.hex_encode() + ".mtetiles"
 
 static func allowed(path: String) -> bool:
-	if not Motion.parse_path(path).is_empty() or Audio.valid_file(path) or path in [MANIFEST, Card.TABLE, Maps.WORLD, Maps.DELTA] or _layout(path) or Sequence.valid_path(path, true) or Independent.media_path(path):
+	if not Motion.parse_path(path).is_empty() or Audio.valid_file(path) or path in [MANIFEST, Card.TABLE, Maps.WORLD, Maps.DELTA, UiArt.FILE] or _layout(path) or Sequence.valid_path(path, true) or Independent.media_path(path):
 		return true
 	for table in TABLES:
 		if path == "data/%s.json" % table:
@@ -338,6 +343,7 @@ func pack(path: String) -> bool:
 		return _fail("Choose a new .mtepack filename.")
 	var files: Array[String] = [MANIFEST]
 	files.append_array(Motion.files(Context.root))
+	if FileAccess.file_exists(Context.root.path_join(UiArt.FILE)): files.append(UiArt.FILE)
 	if FileAccess.file_exists(Context.root.path_join(Audio.FILE)):
 		var bank := Audio.new()
 		if not bank.open(Context.root):
@@ -474,7 +480,7 @@ func restore(path: String, dest: String) -> bool:
 			zip.close()
 			return _fail("Too many cartridge checkpoint entries.")
 		for name in names:
-			if name not in MOTION_DIRS and name not in [MANIFEST, Card.TABLE, Maps.WORLD, Maps.DELTA, "data/", "layouts/", "audio/"] and not _layout(name) and not Audio.valid_file(name) and not Motion.parse_path(name).get("card",false):
+			if name not in MOTION_DIRS and name not in [MANIFEST, Card.TABLE, Maps.WORLD, Maps.DELTA, UiArt.FILE, "data/", "layouts/", "audio/"] and not _layout(name) and not Audio.valid_file(name) and not Motion.parse_path(name).get("card",false):
 				zip.close()
 				return _fail("Unexpected cartridge checkpoint entry " + name)
 	else:

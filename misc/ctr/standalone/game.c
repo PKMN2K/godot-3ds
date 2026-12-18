@@ -370,7 +370,26 @@ static bool read_tactics(Trainer *t, uint32_t layout) {
 	}
 	return !failures && (!t->pairs || t->n >= 2);
 }
+#include "ui_slots.h"
 #include "world_pages.h"
+static const uint8_t *ui_pixels[UI_COUNT];
+static uint8_t ui_ink[UI_COUNT];
+static bool read_ui(void) {
+	int n = bounded(1, UI_COUNT);
+	for (int i = 0; i < n; i++) {
+		int id = bounded(0, UI_COUNT - 1);
+		int w = bounded(1, 1024), h = bounded(1, 1024);
+		ui_ink[id] = bounded(0, 3);
+		if (failures || ui_pixels[id] || ui_size[id][0] != w || ui_size[id][1] != h) {
+			return false;
+		}
+		ui_pixels[id] = take(w * h * 4);
+		if (!ui_pixels[id]) {
+			return false;
+		}
+	}
+	return true;
+}
 static int load_world(void) {
 	uint32_t format = open_world() ? word() : 0;
 	paged_world = format == ZONE_MAGIC;
@@ -394,6 +413,14 @@ static int load_world(void) {
 					(inline_file && stream_size != inline_length)) {
 				return 0;
 			}
+		}
+		format = word();
+	}
+	memset(ui_pixels, 0, sizeof ui_pixels);
+	memset(ui_ink, 0, sizeof ui_ink);
+	if (format == 0x3149554d) {
+		if (!read_ui()) {
+			return 0;
 		}
 		format = word();
 	}
@@ -756,6 +783,7 @@ static void panel(Pixel *dst, int x, int y, int w, int h, Pixel c) {
 	rect(dst, x, y + 3, w, h - 6, c);
 	rect(dst, x + 1, y + 1, w - 2, h - 2, c);
 }
+#include "ui_art.h"
 static void oval(Pixel *dst, int x, int y, int w, int h, Pixel c) {
 	for (int i = -h; i <= h; i++) {
 		int span = (int)(w * sqrtf(1.f - (float)(i * i) / (h * h)));
@@ -987,7 +1015,7 @@ static uint32_t clock_ms;
 static uint32_t prior, rng = 1453;
 static char note[2048], heading[128], feedback[100];
 static int page, guide_page, guide_pages;
-static bool party_details;
+static bool party_details, trainer_card;
 static int viewPreset, heldOrbit, destination;
 static float orbit;
 static bool intro_arrival;
@@ -1638,6 +1666,14 @@ static void input(uint32_t held, int tx, int ty) {
 		atlas_input(down, tx, ty);
 		return;
 	}
+	if (mode == PARTY && (trainer_card || (down & KEY_SELECT))) {
+		if (down & KEY_SELECT) {
+			trainer_card = !trainer_card;
+		} else if (down & (KEY_B | KEY_TOUCH)) {
+			trainer_card = false;
+		}
+		return;
+	}
 	if ((down & KEY_TOUCH) && tx >= 0 && ty >= 0) {
 		if (mode == FIELD && ty >= 190) {
 			down |= (uint32_t[]){ KEY_L, KEY_R, KEY_X, KEY_Y }[min2(tx / 80, 3)];
@@ -1859,6 +1895,10 @@ static void meter(Pixel *dst, int x, int y, int w, int hp, int max) {
 }
 static void button(int i, Text name, Pixel bg) {
 	panel(bottom, 5 + i * 79, 194, 73, 38, bg);
+	if (ui_put(bottom, UI_ICON_PARTY + i, 26 + i * 79, 194)) {
+		center(bottom, 41 + i * 79, 226, name, 1, WHITE, 11);
+		return;
+	}
 	center(bottom, 41 + i * 79, 210, name, 1, bg == INK ? WHITE : NIGHT, 11);
 }
 #include "dexnav_ui.h"
@@ -1866,6 +1906,9 @@ static void nav(void) {
 	const Map *m = maps + game.map;
 	char s[64];
 	rect(bottom, 0, 0, 320, 240, NIGHT);
+	ui_put(bottom, UI_FIELD, 0, 0);
+	ui_put(bottom, UI_HEADER, 0, 0);
+	ui_draw(bottom, UI_HEADER, 160, 0, 160, 30, true);
 	label(bottom, 12, 12, "START  WORLD MAP", 1, MINT, 20);
 	snprintf(s, sizeof s, "%s   /   %d", player_name, game.coins);
 	label(bottom, 155, 12, m->ne ? "SELECT   DEXNAV" : s, 1, m->ne ? GOLD : WHITE, 26);
@@ -2071,12 +2114,36 @@ static void landing(void) {
 	center(bottom, 160, 24, "YOUR FIRST PARTNER", 1, MINT, 36);
 	creature(bottom, lead.id, 160, 115, 82);
 	center(bottom, 160, 132, species[lead.id].name, 2, WHITE, 24);
-	panel(bottom, 14, 171, 140, 46, MINT);
-	panel(bottom, 166, 171, 140, 46, INK);
+	if (!ui_put(bottom, UI_START, 0, 179)) {
+		panel(bottom, 14, 171, 140, 46, MINT);
+	}
+	if (!ui_put(bottom, UI_LOAD, 160, 179)) {
+		panel(bottom, 166, 171, 140, 46, INK);
+	}
 	center(bottom, 84, 187, "A  Start", 2, INK, 10);
 	center(bottom, 236, 187, "Y  Load", 2, WHITE, 10);
 }
 #include "battle_ui.h"
+static void show_trainer_card(void) {
+	char line[80];
+	ui_tile(bottom, UI_CARD, 0, 0, 320, 240);
+	center(bottom, 160, 12, "TRAINER CARD", 2, MINT, 20);
+	center(bottom, 160, 35, player_name, 1, WHITE, 38);
+	int wins = 0;
+	for (int i = 0; i < num_trainers; ++i) {
+		wins += !!game.won[i];
+	}
+	snprintf(line, sizeof line, "Trainers defeated %d     Funds %d", wins, game.coins);
+	center(bottom, 160, 49, line, 1, GOLD, 44);
+	for (int i = 0; i < 8; i++) {
+		int id = UI_BADGE1 + i, x = 49 + 74 * (i % 4), y = 98 + 73 * (i / 4);
+		panel(bottom, x - 33, y - 33, 66, 66, INK);
+		if (!ui_put(bottom, id, x - ui_size[id][0] / 2, y - ui_size[id][1] / 2)) {
+			oval(bottom, x, y, 13, 13, NIGHT);
+		}
+	}
+	center(bottom, 160, 219, "B   Back to party", 1, WHITE, 36);
+}
 static void inventory(void) {
 	if (mode == JOURNAL || mode == TREAT) {
 		field_pages();
@@ -2085,9 +2152,17 @@ static void inventory(void) {
 	char s[96];
 	rect(bottom, 0, 0, 320, 240, NIGHT);
 	if (mode == PARTY) {
+		if (trainer_card) {
+			show_trainer_card();
+			return;
+		}
+		if (ui_put(top, UI_PARTY_TOP, 0, 0)) {
+			showHud = true;
+		}
+		ui_put(bottom, UI_PARTY_BG, 0, 0);
 		const Partner *p = roster.team + choice;
 		const Species *mon = species + p->id;
-		snprintf(s, sizeof s, "PARTY    %d / %d", choice + 1, team_size());
+		snprintf(s, sizeof s, "PARTY  %d / %d     SELECT  Card", choice + 1, team_size());
 		center(bottom, 160, 10, s, 1, CYAN, 40);
 		center(bottom, 160, 33, mon->name, 2, p->training.shiny ? GOLD : MINT, 24);
 		if (party_details) {
@@ -2099,11 +2174,15 @@ static void inventory(void) {
 			center(bottom, 160, 85, s, 1, CYAN, 46);
 			snprintf(s, sizeof s, "Lv %d    HP %d/%d    %s", p->level, p->hp, ceiling_hp(p), conditions[p->condition]);
 			center(bottom, 160, 99, s, 1, WHITE, 44);
+			ui_draw(bottom, UI_HP, 59, 111, 202, 12, false);
 			meter(bottom, 66, 115, 188, p->hp, ceiling_hp(p));
 			snprintf(s, sizeof s, "ATK %d    DEF %d    SPEED %d", stat_value(p, 1, 0), stat_value(p, 2, 0), stat_value(p, 5, 0));
 			center(bottom, 160, 135, s, 1, WHITE, 45);
 			snprintf(s, sizeof s, "SP. ATK %d    SP. DEF %d", stat_value(p, 3, 0), stat_value(p, 4, 0));
 			center(bottom, 160, 152, s, 1, WHITE, 45);
+			if (p->level < 100 && ui_put(bottom, UI_XP, 110, 163)) {
+				rect(bottom, 114, 166, 92 * p->xp / growth(p), 3, MINT);
+			}
 			snprintf(s, sizeof s, "XP %d / %d", p->xp, growth(p));
 			center(bottom, 160, 176, p->level == 100 ? "MAX LEVEL" : s, 1, MINT, 45);
 			const History *h = &journey.partners[choice];
@@ -2116,6 +2195,17 @@ static void inventory(void) {
 		return;
 	}
 	int n = mode == BOX ? roster.count : num_items;
+	if (mode == BAG) {
+		if (ui_put(top, UI_BAG_TOP, 0, 0)) {
+			showHud = true;
+		}
+		ui_put(bottom, UI_BAG_BG, 0, 30);
+		int id = items[choice].effect == CAPSULE ? UI_BALL : (is_medicine(choice) ? UI_MEDICINE : UI_KEY);
+		ui_put(bottom, id, 16, 6);
+	} else if (mode == BOX) {
+		ui_tile(bottom, UI_WALL, 0, 0, 320, 240);
+		ui_put(bottom, UI_BOX_TITLE, 70, 10);
+	}
 	center(bottom, 160, 18, mode == BOX ? "Storage" : mode == BAG ? "Bag"
 																  : "Shop",
 			2, GOLD, 20);
@@ -2127,8 +2217,15 @@ static void inventory(void) {
 		} else {
 			snprintf(s, sizeof s, "%s   %s %d", items[i].name, mode == MARKET ? "Cost" : "x", mode == MARKET ? items[i].price : game.stock[i]);
 		}
-		panel(bottom, 12, y, 296, 22, i == choice ? MINT : INK);
-		label(bottom, 24, y + 7, s, 1, i == choice ? NIGHT : WHITE, 45);
+		int row = ui_variant(UI_ROW, choice == i);
+		if (mode != BAG || !ui_draw(bottom, row, 12, y, 296, 22, false)) {
+			panel(bottom, 12, y, 296, 22, i == choice ? MINT : INK);
+		}
+		if (mode == BOX && choice == i) {
+			ui_put(bottom, UI_HAND, 1, y - 4);
+		}
+		Pixel fg = i == choice ? NIGHT : WHITE;
+		label(bottom, 24, y + 7, s, 1, mode == BAG ? ui_text(row, fg) : fg, 45);
 	}
 	if (mode == BAG) {
 		int held = journey.partners[0].held;
@@ -2231,10 +2328,13 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 			fishing_panel();
 		} else if (mode == MESSAGE) {
 			panel(top, 6, 143, 388, 94, NIGHT);
-			label(top, 19, 151, heading, 2, GOLD, 29);
 			panel(top, 11, 170, 378, 62, WHITE);
+			ui_dialogue();
+			label(top, 19, 151, heading, 2, GOLD, 29);
 			lines(1);
-			label(top, 372, 215, "A", 1, INK, 1);
+			if (!ui_put(top, UI_NEXT, 366, 210)) {
+				label(top, 372, 215, "A", 1, INK, 1);
+			}
 		} else if (mode == ATLAS) {
 			atlas();
 		} else if (mode != FIELD) {

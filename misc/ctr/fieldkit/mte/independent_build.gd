@@ -594,6 +594,9 @@ func _compile_world(stream: Large) -> bool:
 	multi=Profiles.advanced(maps,species,trainers,moves,items)
 	field_rules = multi or FieldRules.needs_rules(maps,species,items,moves,data)
 	extended = field_rules or has_motion or AbilityRules.extended(battle.abilities,moves)
+	var ui := preload("ui_art.gd").new()
+	if not ui.open_project(Context.root,false) or not ui.compile(buffer): return _fail(ui.error)
+	if not ui.edits.is_empty(): _account("UI artwork")
 	# Optional size metadata is independent of battle rules and animation format.
 	var surf_paces := species.values().any(func(s): return s.get("surf_pace",0)!=0)
 	if surf_paces: _word(0x4345544d)

@@ -396,6 +396,9 @@ func _navigate(command: String) -> void:
 		"validate": _validate()
 		"memory": _measure_world()
 		"guide": _guide()
+		"ui_art":
+			if _can_leave():
+				preload("ui_editor.gd").launch(self,workspace.source_path if mode=="card" else "")
 		"motion":
 			if _can_leave():
 				preload("motion_editor.gd").launch(self,workspace.source_path if mode=="card" else "")

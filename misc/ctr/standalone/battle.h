@@ -727,6 +727,9 @@ static void commands(uint32_t pressed, int tx, int ty) {
 		}
 		return;
 	}
+	if (menu == COMMAND) {
+		pressed = ui_command_input(pressed, tx, ty, &option);
+	}
 	int count = page_size();
 	if (pressed & KEY_TOUCH) {
 		if (ty >= 204) {

@@ -2,6 +2,36 @@
 
 MTE-OR offers standalone games and edits to an existing Omega Ruby Rev 2 game. Source projects use Porymap3D 0.5 for native map and event editing. The companion runs in its own desktop window. Studio selects the project and zone, syncs saved edits, creates portable checkpoints and builds a dual-screen game card.
 
+## UI Artwork
+
+Open or create a project and choose **Presentation → UI Artwork**. The editor changes images in the game. For the launcher, use **HOME Menu banner & icon** separately.
+
+1. Choose a group or search for a name such as **Fight**. The slot shows the exact PNG width and height. The checkerboard shows transparency. Click a part of the layout guide to jump to a mapped slot.
+2. Choose **Export template** and edit that PNG in your drawing program. Keep its canvas size. **All templates** writes a ZIP with a slot index. Standalone provides original size guides without a game image. **Read Ruby templates** optionally reads the corresponding original textures from your own compatible Omega Ruby Rev 2 image for this session.
+3. Drop one PNG onto the open artwork window or choose **Import PNG**. A mismatched size, invalid file, fully transparent image or transparency in an opaque slot leaves the current selection intact. Each PNG can be up to 5 MiB. For a batch, keep the exported names and drop several edited PNGs together. The editor checks every slot before applying the batch.
+4. In standalone, choose text color where available. Choose **Text • already in image** for buttons with baked-in text. HP, names, item counts and other dynamic values remain live. **Try example** applies a nine-image battle theme to the draft.
+5. Choose **Save artwork**, then build a new CIA or .3ds. **Reset slot** and **Reset all** take effect on save. A project checkpoint includes the saved replacements.
+
+| Shared texture | Exact PNG size | Standalone use |
+| --- | --- | --- |
+| Fight | 128 × 168 | Left half mirrored at the right edge |
+| Fight lettering | 80 × 50 | Centered on the button |
+| Bag and Party buttons | 128 × 64 each | Keep key details away from the outer 32 pixels |
+| Run | 100 × 50 | Bottom center |
+| Move panel | 190 × 60 | Fitted to the move grid |
+| HP panel | 128 × 32 | Fitted behind live stats |
+| Type label | 50 × 20 | Move details |
+| Party backgrounds | 400 × 240 and 320 × 240 | Upper and touch displays |
+| Bag backgrounds | 400 × 240 and 320 × 210 | Upper display and lower panel below the header |
+
+Standalone has 93 slots. They use 87 distinct Omega Ruby textures and six extra selected states at the same dimensions. Unassigned selected states fall back to the regular replacement. In battle, press up for Fight, down for Run, left or right to move along the lower choices, then A. You can also tap a button. Open Party and press SELECT to view the trainer card. Its eight badge slots are decorative and have no unlock logic.
+
+**Export theme** writes just your changes to a new `.mteui` file. **Import theme** merges compatible slots into your draft and reports how many it skipped. This lets you reuse the same PNGs across projects without touching unrelated slots. Standalone-only selection variants stay separate. Saved overrides live in `data/ui.mteui`. Keep the original game image and any source-derived templates private.
+
+**New from 3DS** requires the original linked image. The window reads the supported layout archives. Choose **Shared slots** for the standalone matches, or search by texture name, layout name or slot ID. The ID includes the archive, entry, subfile and texture index. The same graphic can have multiple language variants. Entries marked **EN** are English variants of mapped layouts. Apply art to the specific variant you want. The game keeps its original layouts and input logic. During a build, MTE-OR re-encodes the PNG in the original texture format and verifies the rewritten archives in the new output. Luminance and alpha masks store only the indicated channels. Reduced-color and ETC textures can look different after encoding.
+
+The guide shows approximate placement on the 400 × 240 and 320 × 240 displays with sample text. Source-only layouts have a single-texture inspection view. Standalone uses the same source PNG dimensions while fitting or tiling some images to its own controls. Check the built game in Azahar or on a 3DS to see the final result.
+
 ## HOME Menu banner and icons
 
 1. Extract the complete Windows editor to a fresh folder. Run **Open-MTE-OR.cmd** and open or create a standalone project. Choose **Presentation → Game title** to set the title and publisher.

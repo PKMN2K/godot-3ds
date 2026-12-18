@@ -276,7 +276,12 @@ public final class MteMaps {
 		int rc = 0;
 		try {
 			String result;
-			if ("audio-read".equals(args[0]) || "audio-build".equals(args[0])) {
+			if ("ui-index".equals(args[0]) || "ui-build".equals(args[0])) {
+				boolean edit = "ui-build".equals(args[0]);
+				try (MapCard card = new MapCard(Path.of(args[2]), edit)) {
+					result = UiCard.run(card, Path.of(args[3]), edit);
+				}
+			} else if ("audio-read".equals(args[0]) || "audio-build".equals(args[0])) {
 				boolean edit = args[0].equals("audio-build");
 				try (MapCard card = new MapCard(Path.of(args[2]), edit)) {
 					if (edit)

@@ -374,6 +374,9 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 		return false
 	error = Motion.validate(project_root,true)
 	if not error.is_empty(): return false
+	var ui := preload("ui_art.gd").new()
+	if not ui.open_project(project_root,true): return _fail(ui.error)
+	var has_ui := not ui.edits.is_empty()
 	var has_project_edits := not project_root.is_empty() and (FileAccess.file_exists(project_root.path_join(Maps.DELTA)) or not Motion.files(project_root).is_empty())
 	if not project_root.is_empty() and FileAccess.file_exists(project_root.path_join(Maps.PENDING)):
 		return _fail(Maps.FINISH)
@@ -413,10 +416,21 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 				ok = _scan(rebuilt)
 				rebuilt.close()
 	audio.clear()
+	if ok and has_ui:
+		_progress(callback, 87, "Applying UI artwork and verifying layout archives")
+		var updates := Maps.run("ui-build",[ProjectSettings.globalize_path(tmp),project_root.path_join(ui.FILE)])
+		if not updates.ok:
+			ok = _fail(updates.message)
+		else:
+			var checked := FileAccess.open(tmp,FileAccess.READ)
+			if not checked: ok = _fail("Cannot verify UI output.")
+			else:
+				ok = _scan(checked)
+				checked.close()
 	if ok:
 		_progress(callback, 88, "Checking the finished image")
 		digest = FileAccess.get_sha256(tmp)
-		if digest.is_empty() or (not has_audio and not has_project_edits and edits.is_empty() and plan.species.is_empty() and plan.get("pokemon",{}).is_empty() and plan.get("pokedex",{}).is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
+		if digest.is_empty() or (not has_ui and not has_audio and not has_project_edits and edits.is_empty() and plan.species.is_empty() and plan.get("pokemon",{}).is_empty() and plan.get("pokedex",{}).is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
 			ok = _fail("Output checksum failed. No build was kept.")
 	if ok and (FileAccess.file_exists(destination) or DirAccess.rename_absolute(tmp, destination) != OK):
 		ok = _fail("The destination already exists or could not be finalized.")

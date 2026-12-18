@@ -9,6 +9,8 @@ export XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache" XDG_CONFIG_HOME="
 # Copy exactly what the Windows editor ships. Keep the host runtime and
 # test fixtures out of the files being evaluated.
 python3 -B - "$work" <<'PY'
+import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -26,6 +28,13 @@ assert "play(top, bottom," in startup
 source = Path("fieldkit")
 dest = Path(sys.argv[1]) / "fieldkit"
 check_editor(source)
+# The ARM reader validates each ID and dimension. Reject catalog drift before packaging.
+slots = [json.loads(line.strip().rstrip(",")) for line in (source / "mte/ui_slots.gd").read_text(encoding="utf-8").splitlines() if line.strip().startswith('["or_')]
+header = Path("standalone/ui_slots.h").read_text(encoding="utf-8")
+ids = re.findall(r"^\s*(UI_[A-Z0-9_]+),", header.split("UI_COUNT", 1)[0], re.MULTILINE)
+sizes = re.findall(r"\[(UI_\w+)\] = \{ (\d+), (\d+) \}, // (or_\w+)", header)
+assert len(slots) == len(ids) == len(sizes) > 0
+assert sizes == [(symbol, str(row[3]), str(row[4]), row[0]) for symbol, row in zip(ids, slots)]
 for name in sorted(EDITOR_FILES):
     path = Path(name)
     assert path.parts[0] not in {"game", "dual_screen", "world", "art", "ui", "tests"}, name
@@ -48,7 +57,7 @@ function editor_check() {
 editor_check --import
 editor_check --quit-after 3
 mkdir -p "$work/fieldkit/tests"
-for name in ctr_source ctr_maps mte_project paint_tools paint_document opening standalone home_menu pokemon battle_database ability_rules motion field_battle multi_battle evolution audio sound_banks world world_capacity navigation asset_backup project_open; do
+for name in ctr_source ctr_maps mte_project paint_tools paint_document opening standalone home_menu ui_art pokemon battle_database ability_rules motion field_battle multi_battle evolution audio sound_banks world world_capacity navigation asset_backup project_open; do
     file="tests/${name}_test.gd"
     cp "fieldkit/$file" "$work/fieldkit/$file"
     editor_check --script "res://$file"

@@ -540,6 +540,9 @@ static void arena_commands(uint32_t keys, int tx, int ty) {
 		commands(keys, tx, ty);
 		return;
 	}
+	if (menu == COMMAND) {
+		keys = ui_command_input(keys, tx, ty, &option);
+	}
 	int count = arena_count(), i = fight.owner;
 	Unit *a = unit_at(i);
 	if (keys & KEY_TOUCH) {

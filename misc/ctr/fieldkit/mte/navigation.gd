@@ -31,7 +31,7 @@ const SECTIONS := {
 	},
 	"Characters": {"hero":"Player", "rival":"Rival", "actors":"NPCs", "motion":"Trainer animations…"},
 	"Assets": {"music":"Music & cries", "art":"Game artwork", "models":"Models & terrain"},
-	"Presentation": {"title":"Game title", "icon":"Launcher icon", "cover":"Title screen", "intro":"Introduction"},
+	"Presentation": {"ui_art":"UI Artwork…", "title":"Game title", "icon":"Launcher icon", "cover":"Title screen", "intro":"Introduction"},
 	"Game Settings": {"settings":"General", "start":"Starting conditions", "bag":"Starting bag", "link":"Select original .3ds…"},
 	"Playtest": {"validate":"Validate project", "check":"Check map", "guide":"Testing in Azahar…"},
 	"Build": {"memory":"Memory Usage Monitor…","build":"Build game…", "large_cia":"Build large .cia…  (over 4 GiB)", "output":"Open build folder"}
@@ -146,7 +146,7 @@ func reason(command: String) -> String:
 		return "Build a game in this session first."
 	if command in ["link","sync"] and mode!="card":
 		return "Available in New from 3DS projects."
-	if mode=="legacy" and command in ["motion","abilities","natures","types","type_chart","zones","properties","connections","atlas","music","map_music","event_audio","trainer_audio","pokedex","build","output","settings","tiles","title"]:
+	if mode=="legacy" and command in ["ui_art","motion","abilities","natures","types","type_chart","zones","properties","connections","atlas","music","map_music","event_audio","trainer_audio","pokedex","build","output","settings","tiles","title"]:
 		return "This tool needs a standalone or cartridge project."
 	if mode!="standalone" and command in STANDALONE and not (mode=="legacy" and command=="icon"):
 		return "Available in standalone projects."
