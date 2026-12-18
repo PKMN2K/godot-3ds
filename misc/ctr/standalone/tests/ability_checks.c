@@ -51,7 +51,7 @@ static void verify_rules(void) {
 	REQUIRE(lead.pp[0] == 5);
 	trainer_id = 0;
 	party_index = 0;
-	challenge(1, 6);
+	challenge(1, 6, NULL);
 	REQUIRE(stages[1][1] == -1);
 	REQUIRE(ability_of(&enemy)->count == 2);
 	REQUIRE(battle_weather == 1 && battle_terrain == 8);
@@ -176,10 +176,33 @@ static void verify_rules(void) {
 	journey.partners[0].held = prev_item;
 	items[0] = original;
 	maps[game.map].adaptive = adaptive;
+	static const uint8_t wild[] = {
+		AE_WILD, 50, 0, 0, 33, 0, 6, 0,
+		AA_ATTRACT, 1, 0, 0, AA_HIGH_LEVEL, 0, 0, 0, AA_DETER, 0, 0, 0,
+		AA_SYNC, 0, 0, 0, AA_ITEMS, 0, 0, 0, AA_CHARM, 0, 0, 0
+	};
+	a->rules = wild;
+	for (int ticket = 0; ticket < 100; ticket++) {
+		uint32_t seed = 0;
+		do {
+			rng = ++seed;
+		} while (roll(100) != ticket);
+		uint32_t after = rng;
+		rng = seed;
+		int expected = 2 | WILD_HIGH | WILD_DETER | WILD_SYNC | WILD_ITEMS | WILD_CHARM;
+		REQUIRE(wild_traits() == (ticket < 50 ? expected : 0) && rng == after);
+	}
+	REQUIRE(valid_ability_action(&(Instruction){ AA_ATTRACT, num_types - 1, 0, 0 }, AE_WILD));
+	REQUIRE(!valid_ability_action(&(Instruction){ AA_ATTRACT, num_types, 0, 0 }, AE_WILD));
+	REQUIRE(!valid_ability_action(&(Instruction){ AA_CHARM, 1, 0, 0 }, AE_WILD));
+	REQUIRE(!valid_ability_action(&(Instruction){ AA_SYNC, 0, 0, 0 }, AE_ENTER));
+	REQUIRE(!valid_ability_action(&(Instruction){ AA_ITEMS, 0, 0, 0 }, AE_ENCOUNTER));
+	REQUIRE(!valid_ability_action(&(Instruction){ AA_RATE, 100, 0, 0 }, AE_WILD));
 	static const uint8_t suction[] = {
 		AE_FISHING, 100, 0, 0, 33, 0, 1, 0, AA_RATE, 200, 0, 0
 	};
 	a->rules = suction;
+	REQUIRE(!wild_traits());
 	REQUIRE(ability_event(0, AE_FISHING, NULL, 0, false, 49) == 98);
 	REQUIRE(ability_event(0, AE_FISHING, NULL, 0, false, 69) == 100);
 	REQUIRE(ability_event(0, AE_ENCOUNTER, NULL, 0, false, 49) == 49);

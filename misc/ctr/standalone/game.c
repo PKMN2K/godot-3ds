@@ -965,12 +965,13 @@ static void open_battle(bool first);
 static void battle_intro(bool first);
 static void reset_search(bool chain);
 static void observed(int id);
-static void adjust_hidden(void);
+#include "wild_generation.h"
+static void prepare_opponent(const WildPlan *plan);
 static bool arena_active;
-static void start_arena(int idx, int level);
-static void challenge(int idx, int level) {
+static void start_arena(int idx, int level, const WildPlan *plan);
+static void challenge(int idx, int level, const WildPlan *plan) {
 	if (advanced) {
-		start_arena(idx, level);
+		start_arena(idx, level, plan);
 		return;
 	}
 	if (trainer_id < 0 || !party_index) {
@@ -994,12 +995,12 @@ static void challenge(int idx, int level) {
 		sight(idx);
 	}
 	battle_intro(trainer_id < 0 || party_index == 0);
-	adjust_hidden();
+	prepare_opponent(plan);
 	open_battle(trainer_id < 0 || party_index == 0);
 }
 static void next_trainer(void) {
 	Member m = trainers[trainer_id].party[party_index];
-	challenge(m.id, m.level);
+	challenge(m.id, m.level, NULL);
 }
 static void break_cast_chain(void);
 static void start_trainer(int idx, int event) {
@@ -1276,14 +1277,20 @@ static void arrive(void) {
 	}
 }
 #include "battle.h"
-static void adjust_hidden(void) {
-	if (trainer_id < 0 && wild_kind == FISH) {
-		fishing_rolls(&enemy);
+static void prepare_opponent(const WildPlan *plan) {
+	if (trainer_id >= 0) {
+		return;
 	}
 	if (search.hidden) {
 		enemy = search.pending;
 		enemy_held = search.held;
+		enemy_gender = search.gender;
 		hp_start[1] = enemy.hp;
+		return;
+	}
+	wild_member(&enemy, plan, 0, &enemy_held, &enemy_gender);
+	if (wild_kind == FISH) {
+		fishing_rolls(&enemy);
 	}
 }
 static void choose_item(uint32_t pressed) {

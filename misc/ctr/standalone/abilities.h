@@ -191,6 +191,24 @@ static void ability_action(int side, AbilityEvent *event, const Instruction *lin
 		case AA_RATE:
 			event->value = bound(event->value * a / 100, 0, 100);
 			break;
+		case AA_ATTRACT:
+			event->value = (event->value & ~WILD_TYPE_MASK) | (a + 1);
+			break;
+		case AA_HIGH_LEVEL:
+			event->value |= WILD_HIGH;
+			break;
+		case AA_DETER:
+			event->value |= WILD_DETER;
+			break;
+		case AA_SYNC:
+			event->value |= WILD_SYNC;
+			break;
+		case AA_ITEMS:
+			event->value |= WILD_ITEMS;
+			break;
+		case AA_CHARM:
+			event->value |= WILD_CHARM;
+			break;
 		case AA_PP:
 			for (int i = 0; i < slots(p); i++) {
 				p->pp[i] = min2(technique(p, i)->pp, p->pp[i] + a);

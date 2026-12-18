@@ -628,6 +628,8 @@ func _growth() -> void:
 	_select(data,"Egg group 2","group2",_indices(Rules.GROUPS,1))
 	_amount(data,"Hatch cycles","hatch",1,255)
 	_label(data,"Wild held items",TEAL,18)
+	if not card:
+		_note(data,"Ordinary encounters use 50% common and 5% rare. Compound Eyes raises these to 60% and 20%. Matching slots guarantee the item. Special is reserved.")
 	var available := {"":"None"}
 	available.merge(items)
 	for i in 3:

@@ -52,7 +52,7 @@ enum { READY,
 	REWARDS,
 	ESCAPED,
 	SWITCH_IN };
-static int phase, action[2], activeSide, turns_done, medicine, bag_page, bag_choice, enemy_held, weather_left, terrain_left;
+static int phase, action[2], activeSide, turns_done, medicine, bag_page, bag_choice, enemy_held, enemy_gender, weather_left, terrain_left;
 static int acted, guarding[2], guard_chain[2], participants, hp_start[2], move_hits, last_type, last_category, flash_side;
 static bool captured, switching_in;
 static uint32_t beat_start, beat_length;
@@ -75,14 +75,6 @@ static void battle_intro(bool first) {
 		turns_done = 0;
 	}
 	enemy_held = 0;
-	if (trainer_id < 0) {
-		int r = roll(100);
-		enemy_held = species[enemy.id].wild[r < 1 ? 2 : r < 6 ? 1
-															  : 0];
-		if (r >= 56) {
-			enemy_held = 0;
-		}
-	}
 	guard_chain[1] = guarding[0] = guarding[1] = 0;
 	participants = 1;
 	flash_side = -1;

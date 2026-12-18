@@ -34,7 +34,7 @@
 // The scanner searches the actual map. Use a bounded flood fill so a target
 // cannot be chosen behind a wall, NPC or door.
 typedef struct {
-	int row[128], count, selected, x, y, steps, chain, stars, held;
+	int row[128], count, selected, x, y, steps, chain, stars, held, gender;
 	bool active, hidden;
 	Partner pending;
 } Search;
@@ -47,7 +47,8 @@ static void reset_search(bool chain) {
 }
 static void finish_search(bool success) {
 	if (search.hidden && success) {
-		search.chain = min2(search.chain + 1, 9999);
+		// The 100th encounter receives its bonus before the counter wraps.
+		search.chain = (search.chain + 1) % 100;
 	} else {
 		search.chain = 0;
 	}
@@ -120,6 +121,74 @@ static bool target_cell(int method) {
 	}
 	return n != 0;
 }
+// Measured at DllField.cro 0xe5734. IV chances are separate rolls
+// from three down to one, unlike the cumulative held-item roll.
+typedef struct {
+	int threshold, hidden, egg, stars[3], common, rare;
+} SearchTier;
+static const SearchTier search_tiers[] = {
+	{ 0, 0, 20, { 0, 0, 0 }, 40, 10 },
+	{ 5, 0, 50, { 10, 0, 0 }, 40, 10 },
+	{ 10, 5, 55, { 15, 10, 0 }, 45, 15 },
+	{ 25, 15, 60, { 20, 15, 5 }, 50, 20 },
+	{ 50, 20, 65, { 15, 20, 5 }, 50, 20 },
+	{ 100, 25, 80, { 10, 25, 10 }, 50, 30 }
+};
+static const SearchTier *search_tier(int level) {
+	int tier = sizeof search_tiers / sizeof search_tiers[0] - 1;
+	while (tier && level < search_tiers[tier].threshold) {
+		tier--;
+	}
+	return search_tiers + tier;
+}
+static int search_item(const Species *s, const SearchTier *tier, int traits, int ticket) {
+	int extra = traits & WILD_ITEMS ? 5 : 0;
+	if (ticket < tier->common + extra) {
+		return s->wild[0];
+	}
+	return ticket < tier->common + tier->rare + 2 * extra ? s->wild[1] : 0;
+}
+// DexNav locks the target species. Sample matching slot minima uniformly,
+// or use the highest minimum when the lead's level effect activates.
+static int search_base(const Map *m, int index, int traits) {
+	// Prefer regular rows when both regular and horde rows list the
+	// target. Standalone also permits a species found only in hordes.
+	int base = 0, count = 0, method = habitat(m, index);
+	for (int pool = ORDINARY_ROWS; pool <= HORDE_ROWS && !count; pool++) {
+		for (int i = 0; i < m->ne; i++) {
+			if (m->wild[i].id == m->wild[index].id && in_pool(m, i, method, pool)) {
+				count++;
+				if (traits & WILD_HIGH) {
+					base = max2(base, m->wild[i].lo);
+				} else if (count == 1 || !roll(count)) {
+					base = m->wild[i].lo;
+				}
+			}
+		}
+	}
+	return base;
+}
+static int search_stars(const SearchTier *tier, bool boost) {
+	for (int n = 3; n > 0; n--) {
+		if (roll(100) < tier->stars[n - 1]) {
+			return min2(3, n + boost);
+		}
+	}
+	return boost;
+}
+static bool search_boosted(int chain) {
+	return chain % 5 == 4 || roll(100) < 4;
+}
+static int search_checks(int chain, bool boost) {
+	int extra = chain == 49 ? 5 : chain == 99 ? 10
+											  : 0;
+	return 1 + (boost ? 4 : 0) + extra;
+}
+static int search_shiny_tickets(int level) {
+	// The ARM code compares the integer draw against a fractional limit.
+	int scaled = 6 * min2(level, 100) + 2 * bound(level - 100, 0, 100) + max2(0, level - 200);
+	return (scaled + 99) / 100;
+}
 static void search_for(int index) {
 	const Map *m = maps + game.map;
 	int method = habitat(m, index);
@@ -146,16 +215,21 @@ static void search_for(int index) {
 		return;
 	}
 	int level = search_level[e->id];
-	bool boost = search.chain % 5 == 4 || roll(100) < 4;
-	int lv = e->lo + roll(e->hi - e->lo + 1) + search.chain % 100 / 5 + (boost ? 10 : 0);
+	int traits = wild_traits();
+	const SearchTier *tier = search_tier(level);
+	bool boost = search_boosted(search.chain);
+	int lv = search_base(m, index, traits) + search.chain / 5 + (boost ? 10 : 0);
 	search.pending = new_member(e->id, min2(100, lv));
 	Partner *p = &search.pending;
 	const Species *s = species + p->id;
-	int bonus = min2(75, level / 3 + 5) + (boost ? 20 : 0);
-	int chance = roll(100);
-	search.stars = chance < bonus / 6 ? 3 : chance < bonus / 2 ? 2
-			: chance < bonus								   ? 1
-															   : 0;
+	if (traits & WILD_SYNC) {
+		p->nature = lead.nature;
+	}
+	search.gender = wild_gender(p->id, traits);
+	if (s->abilities[2] >= 0 && roll(100) < tier->hidden) {
+		p->slot = 2;
+	}
+	search.stars = search_stars(tier, boost);
 	int mask = 0;
 	for (int i = 0; i < search.stars; i++) {
 		int stat;
@@ -165,27 +239,20 @@ static void search_for(int index) {
 		mask |= 1 << stat;
 		p->training.iv[stat] = 31;
 	}
-	if (s->abilities[2] >= 0 && roll(100) < bonus / 2) {
-		p->slot = 2;
-	}
-	if (s->egg_count && roll(100) < bonus) {
+	if (s->egg_count && (boost || roll(100) < tier->egg)) {
 		int egg = s->egg[roll(s->egg_count)];
 		if (!knows(p, egg)) {
 			teach(p, 0, egg);
 		}
 	}
 	restore_partner(p);
-	search.held = 0;
-	for (int i = 2; i >= 0; i--) {
-		if (s->wild[i] && roll(100) < (int[]){ 50, 5, 1 }[i] + bonus / 3) {
-			search.held = s->wild[i];
-			break;
-		}
+	search.held = search_item(s, tier, traits, roll(100));
+	if (!search.held) {
+		// No item override at 0xe5bc0 falls back to ordinary generation.
+		search.held = wild_item(s, traits);
 	}
-	int checks = 1 + (boost ? 4 : 0) + (search.chain % 100 == 49 ? 5 : search.chain % 100 == 99 ? 10
-																								: 0);
-	int odds = min2(16, level <= 100 ? level * 6 / 100 : level <= 200 ? 6 + (level - 100) * 2 / 100
-																	  : 8 + (level - 200) / 100);
+	int checks = search_checks(search.chain, boost);
+	int odds = search_shiny_tickets(level);
 	while (checks--) {
 		if (roll(10000) < odds) {
 			p->training.shiny = 1;
@@ -210,27 +277,13 @@ static bool scent_available(void) {
 }
 static void lure_horde(void) {
 	const Map *m = maps + game.map;
-	int method = ground_method(cell(m, game.x, game.y)), total = 0, chosen = -1;
-	for (int k = 0; k < m->ne; k++) {
-		if (m->methods && habitat(m, k) == method && ((m->methods[k] >> 2) & 3) == 2) {
-			total += m->wild[k].weight;
-			if (roll(total) < m->wild[k].weight) {
-				chosen = k;
-			}
-		}
-	}
-	if (chosen < 0) {
+	int method = ground_method(cell(m, game.x, game.y));
+	if (!pool_weight(m, method, HORDE_ROWS)) {
 		say("Sweet Scent", "No horde lives on this terrain.", SCANNER);
 		return;
 	}
-	const Encounter *e = m->wild + chosen;
-	reset_search(true);
-	wild_kind = method;
-	wild_group = 2;
-	wild_guest = encounter_guest(m->methods[chosen]);
-	trainer_id = -1;
-	party_index = 0;
-	challenge(e->id, e->lo + roll(e->hi - e->lo + 1));
+	int traits = wild_traits();
+	begin_wild(pool_row(m, method, HORDE_ROWS, traits), traits, false, true);
 }
 static void scanner_input(uint32_t down, int x, int y) {
 	if (scent_available() && ((down & KEY_X) || ((down & KEY_TOUCH) && y >= 183 && y < 199))) {
@@ -277,7 +330,7 @@ static bool track_step(void) {
 		wild_guest = -1;
 		trainer_id = -1;
 		party_index = 0;
-		challenge(search.pending.id, search.pending.level);
+		challenge(search.pending.id, search.pending.level, NULL);
 	}
 	return true;
 }

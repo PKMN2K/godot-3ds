@@ -115,43 +115,105 @@ static int pick_row(const Map *m, int method, int pool, int ticket) {
 	}
 	return -1;
 }
-static int choose_encounter(const Map *m, int method, int ticket) {
-	return pick_row(m, method, ALL_ROWS, ticket);
+// Attraction gives one ticket to each matching member, regardless of the
+// row's ordinary weight. A dual-type member can contribute at most one.
+static int group_size(int code) {
+	int formation = (code >> 2) & 3;
+	return formation == 2 ? 5 : formation + 1;
 }
-static int wild_row(const Map *m, int method) {
-	if (m->adaptive && (method == GRASS || method == CAVE)) {
-		int hordes = pool_weight(m, method, HORDE_ROWS);
-		if (hordes) {
-			int regular = pool_weight(m, method, ORDINARY_ROWS);
-			if (!regular || roll(100) < m->horde_rate) {
-				return pick_row(m, method, HORDE_ROWS, roll(hordes));
+static bool species_matches(int id, int type) {
+	return species[id].types_id[0] == type || species[id].types_id[1] == type;
+}
+static int matching_members(const Map *m, int index, int type) {
+	int code = m->methods ? m->methods[index] : 0;
+	int guest = encounter_guest(code);
+	int count = group_size(code);
+	int matches = 0;
+	if (guest >= 0) {
+		count--;
+		matches = species_matches(guest, type);
+	}
+	return matches + (species_matches(m->wild[index].id, type) ? count : 0);
+}
+static int pool_row(const Map *m, int method, int pool, int traits) {
+	int type = (traits & WILD_TYPE_MASK) - 1;
+	if (type >= 0) {
+		int count = 0;
+		for (int i = 0; i < m->ne; i++) {
+			if (in_pool(m, i, method, pool)) {
+				count += matching_members(m, i, type);
 			}
-			return pick_row(m, method, ORDINARY_ROWS, roll(regular));
+		}
+		if (count) {
+			int ticket = roll(count);
+			for (int i = 0; i < m->ne; i++) {
+				if (in_pool(m, i, method, pool) && (ticket -= matching_members(m, i, type)) < 0) {
+					return i;
+				}
+			}
 		}
 	}
-	int total = encounter_weight(m, method);
-	return total ? choose_encounter(m, method, roll(total)) : -1;
+	int total = pool_weight(m, method, pool);
+	return total ? pick_row(m, method, pool, roll(total)) : -1;
 }
-static bool meet_wild(int method, bool repelling) {
+static int wild_row(const Map *m, int method, int traits) {
+	int pool = ALL_ROWS;
+	if (m->adaptive && (method == GRASS || method == CAVE) && pool_weight(m, method, HORDE_ROWS)) {
+		bool horde = !pool_weight(m, method, ORDINARY_ROWS) || roll(100) < m->horde_rate;
+		pool = horde ? HORDE_ROWS : ORDINARY_ROWS;
+	}
+	return pool_row(m, method, pool, traits);
+}
+// Fixed slots search the habitat for a higher level of the same species.
+// Ranged slots instead add five to the rolled level, capped by that slot.
+static int wild_level(const Map *m, int row, int traits) {
+	const Encounter *w = m->wild + row;
+	bool high = (traits & WILD_HIGH) && in_pool(m, row, habitat(m, row), ORDINARY_ROWS);
+	if (w->lo < w->hi) {
+		int level = w->lo + roll(w->hi - w->lo + 1);
+		return high ? min2(w->hi, level + 5) : level;
+	}
+	int level = w->lo;
+	if (high) {
+		for (int i = 0; i < m->ne; i++) {
+			if (m->wild[i].id == w->id && in_pool(m, i, habitat(m, row), ORDINARY_ROWS)) {
+				level = max2(level, m->wild[i].hi);
+			}
+		}
+	}
+	return level;
+}
+static bool blocked_group(int highest, int traits, bool repelling, bool forced) {
+	return !forced && ((repelling && lead.level > highest) || ((traits & WILD_DETER) && lead.level >= highest + 5));
+}
+static bool begin_wild(int row, int traits, bool repelling, bool forced) {
 	const Map *m = maps + game.map;
-	int id = wild_row(m, method);
-	if (id < 0) {
+	int code = m->methods ? m->methods[row] : 0;
+	int count = group_size(code), highest = 0;
+	WildPlan plan = { .traits = traits, .hidden_index = -1 };
+	for (int i = 0; i < count; i++) {
+		plan.levels[i] = wild_level(m, row, traits);
+		highest = max2(highest, plan.levels[i]);
+	}
+	if (blocked_group(highest, traits, repelling, forced)) {
 		return false;
 	}
-	const Encounter *w = m->wild + id;
-	int level = w->lo + roll(w->hi - w->lo + 1);
-	if (repelling && level < lead.level) {
-		return false;
+	if (count == 5 && roll(100) < 20) {
+		plan.hidden_index = roll(count);
 	}
 	trainer_id = -1;
 	party_index = 0;
 	reset_search(true);
-	wild_kind = min2(method, FISH);
-	int code = m->methods ? m->methods[id] : 0;
+	wild_kind = min2(habitat(m, row), FISH);
 	wild_group = (code >> 2) & 3;
 	wild_guest = encounter_guest(code);
-	challenge(w->id, level);
+	challenge(m->wild[row].id, plan.levels[0], &plan);
 	return true;
+}
+static bool meet_wild(int method, bool repelling) {
+	int traits = wild_traits();
+	int row = wild_row(maps + game.map, method, traits);
+	return row >= 0 && begin_wild(row, traits, repelling, method >= FISH);
 }
 static int ground_method(const Cell *c) {
 	if (rail(c->detail) || slope(c->detail)) {

@@ -392,6 +392,7 @@ static void arena_next(void) {
 						}
 						memset(enemy.type_override, 0, sizeof enemy.type_override);
 						enemy_held = wild->held;
+						enemy_gender = wild->gender;
 
 						catch_wild(c.slot);
 						if (phase == THROW) {

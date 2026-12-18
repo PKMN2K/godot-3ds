@@ -56,7 +56,7 @@ static void fixture(int formation) {
 		roster.team[i] = new_member(0, 40);
 		init_history(i, 0, rng);
 	}
-	start_arena(0, 40);
+	start_arena(0, 40, NULL);
 }
 static void cast_move(int pos, int serial, int to) {
 	int id = serial_index(serial);
@@ -69,6 +69,33 @@ static void cast_move(int pos, int serial, int to) {
 	a->chosen = id;
 	use_attack(pos, 0, to, 0);
 }
+static void exercise_generation(void) {
+	fixture(2);
+	Species old[2] = { species[0], species[1] };
+	for (int i = 0; i < 2; i++) {
+		species[i].nature = 1;
+		species[i].slot = 0;
+		species[i].abilities[2] = species[i].abilities[0];
+		species[i].wild[0] = species[i].wild[1] = 1 + i;
+	}
+	lead.nature = 13;
+	journey.partners[0].gender = 0;
+	wild_guest = 1;
+	WildPlan plan = { .traits = WILD_SYNC | WILD_CHARM, .levels = { 2, 5, 7, 4, 8 }, .hidden_index = 3 };
+	start_arena(0, plan.levels[0], &plan);
+	for (int i = 0; i < 5; i++) {
+		const Unit *u = unit_at(FOES + i);
+		REQUIRE(u->p.level == plan.levels[i] && u->p.nature == 13);
+		REQUIRE(u->p.slot == (i == 3 ? 2 : 0) && u->gender == 1 && u->held == (i == 4 ? 2 : 1));
+	}
+	// Only the selected hidden slot may change. If absent, keep the ordinary ability.
+	species[0].abilities[2] = -1;
+	plan.traits = 0;
+	start_arena(0, plan.levels[0], &plan);
+	REQUIRE(unit_at(FOES + 3)->p.slot == 0 && unit_at(FOES)->p.nature == 1);
+	species[0] = old[0];
+	species[1] = old[1];
+}
 static void exercise_scanner(void) {
 	int x = game.x, y = game.y;
 	open_scanner();
@@ -76,7 +103,7 @@ static void exercise_scanner(void) {
 	const Map *route = maps + game.map;
 	REQUIRE(habitat(route, 3) == SUPER_ROD && encounter_guest(route->methods[3]) == 1);
 	REQUIRE(((route->methods[3] >> 2) & 3) == 1 && encounter_weight(route, FISH) == 2 && encounter_weight(route, SUPER_ROD) == 1);
-	REQUIRE(choose_encounter(route, SUPER_ROD, 0) == 3 && choose_encounter(route, GOOD_ROD, 0) == -1);
+	REQUIRE(pick_row(route, SUPER_ROD, ALL_ROWS, 0) == 3 && pick_row(route, GOOD_ROD, ALL_ROWS, 0) == -1);
 	scanner_input(KEY_A, -1, -1);
 	REQUIRE(mode == FIELD && search.active && search.steps == 40);
 	REQUIRE(ground_method(cell(maps + game.map, search.x, search.y)) == GRASS);
@@ -89,13 +116,25 @@ static void exercise_scanner(void) {
 	running = false;
 	open_scanner();
 	search.chain = 4;
+	static const uint8_t rule[] = { AE_WILD, 100, 0, 0, 33, 0, 3, 0, AA_SYNC, 0, 0, 0, AA_ATTRACT, 4, 0, 0, AA_CHARM, 0, 0, 0 };
+	Ability *a = abilities + species[lead.id].abilities[lead.slot];
+	Ability original = *a;
+	a->count = 1;
+	a->rules = rule;
+	int nature = lead.nature;
+	lead.nature = 13;
 	scanner_input(KEY_A, -1, -1);
 	REQUIRE(search.active && search.pending.level == 12);
+	REQUIRE(search.pending.id == 0 && search.pending.nature == 13 && search.gender != journey.partners[0].gender);
+	REQUIRE(search.stars >= 1 && search.stars <= 3);
+	*a = original;
+	lead.nature = nature;
 	game.x = search.x;
 	game.y = search.y;
 	int level = search_level[0];
 	REQUIRE(track_step() && mode == BATTLE && fight.foes == 1 && search.hidden);
 	REQUIRE(!memcmp(&search.pending, &unit_at(2)->p, sizeof(Partner)));
+	REQUIRE(unit_at(FOES)->gender == search.gender && unit_at(FOES)->held == search.held);
 	REQUIRE(search_level[0] == level + 1);
 	conclude(true);
 	REQUIRE(search.chain == 5 && !search.hidden);
@@ -122,17 +161,27 @@ static void exercise_groups(void) {
 	arena_commands(KEY_A, -1, -1);
 	REQUIRE(phase == TRANSFORM_BEAT && fight.side[0].mega && unit_at(0)->p.id == 2 && !can_mega(0));
 	advance_arena();
-	REQUIRE(phase == AFTER_MOVE && living(1) == 1 && alive(6));
+	// The guest may select Encourage (+5) ahead of Echo wave. Check
+	// that action separately before inspecting the spread damage.
+	if (fight.order[0].priority == 5) {
+		REQUIRE(phase == AFTER_MOVE && fight.actor == 6 && living(1) == 5);
+		REQUIRE(technique(&unit_at(6)->p, fight.order[0].slot)->routine == 176);
+		advance_arena();
+	}
+	REQUIRE(phase == AFTER_MOVE && fight.actor == 0 && living(1) == 1 && alive(6));
 	for (int iter = 0; phase != READY && iter < 70; iter++) {
 		advance_arena();
 	}
 	REQUIRE(phase == READY && menu == COMMAND && turns_done == 1 && fight.dead == 60);
+	unit_at(6)->gender = !enemy_gender;
+	int gender = unit_at(6)->gender;
 	menu = BATTLE_BAG;
 	option = 1;
 	arena_commands(KEY_A, -1, -1);
 	REQUIRE(phase == THROW && game.stock[1] == supply - 1 && attempt.success && enemy.id == 1);
 	advance_arena();
 	REQUIRE(phase == REGISTER && team_size() == 2 && roster.team[1].id == 1);
+	REQUIRE(journey.partners[1].gender == gender);
 	for (int iter = 0; arena_active && iter < 30; iter++) {
 		advance_arena();
 	}
@@ -613,6 +662,7 @@ static void verify_multi(void) {
 		more_outcomes();
 		finish_double();
 		sweep();
+		exercise_generation();
 	}
 	arena_active = false;
 	phase = READY;

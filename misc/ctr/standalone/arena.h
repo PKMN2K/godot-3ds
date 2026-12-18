@@ -257,9 +257,8 @@ static void field_unit(int i, Partner p, int index, int held) {
 			u->p.id = fight.mega_form;
 			u->p.slot = 0;
 		}
-	} else {
-		int ratio = evolution_sets[p.id].gender;
-		u->gender = ratio == 255 ? 2 : ratio == 254 || roll(252) < ratio;
+	} else if (trainer_id >= 0) {
+		u->gender = wild_gender(p.id, 0);
 	}
 }
 static int opponent_reserve(void) {
@@ -379,7 +378,7 @@ static void arena_snapshot(void) {
 		fight.u[k].before = fight.u[k].p.hp;
 	}
 }
-static void start_arena(int idx, int level) {
+static void start_arena(int idx, int level, const WildPlan *plan) {
 	bool pairs = trainer_id < 0 ? wild_group == 1 : trainers[trainer_id].pairs;
 	memset(&fight, 0, sizeof fight);
 	for (int i = 0; i < LANES; i++) {
@@ -402,7 +401,7 @@ static void start_arena(int idx, int level) {
 		fight.initial_held[i] = journey.partners[i].held;
 	}
 	battle_intro(true);
-	adjust_hidden();
+	prepare_opponent(plan);
 	battle_weather = weather[game.map];
 	battle_terrain = tile_terrain();
 	arena_active = true;
@@ -417,13 +416,13 @@ static void start_arena(int idx, int level) {
 			deploy_foe(FOES + i);
 		} else {
 			int id = i == fight.foes - 1 && i && wild_guest >= 0 ? wild_guest : idx;
-			Partner p = i ? new_member(id, level) : enemy;
-			int chance = roll(100);
-			int held = i ? (chance < 56 ? species[id].wild[chance < 1 ? 2 : chance < 6 ? 1
-																					   : 0]
-										: 0)
-						 : enemy_held;
+			Partner p = i ? new_member(id, plan ? plan->levels[i] : level) : enemy;
+			int held = enemy_held, gender = enemy_gender;
+			if (i) {
+				wild_member(&p, plan, i, &held, &gender);
+			}
 			field_unit(FOES + i, p, i, held);
+			fight.u[FOES + i].gender = gender;
 			observed(id);
 		}
 	}

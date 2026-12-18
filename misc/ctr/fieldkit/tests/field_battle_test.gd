@@ -75,6 +75,34 @@ func paced_route() -> void:
 	write("items",items)
 	write("adventure",config)
 
+func generation_route() -> void:
+	# A controlled encounter for verifying the generated partner after capture.
+	paced_route()
+	var maps := Context.read_table("maps")
+	maps.start.name="Willow Trail"
+	maps.start.world={"rate":100,"battle":1}
+	maps.start.encounters=[
+		{"id":"dew","levels":[3,3],"weight":99},
+		{"id":"moss","levels":[4,9],"weight":1},
+		{"id":"dew","levels":[3,5],"weight":1,"method":"surf"},
+		{"id":"moss","levels":[3,5],"weight":1,"method":"fish"}]
+	for id in maps:
+		if id!="start":
+			maps[id].encounters.append({"id":"moss","levels":[2,4],"weight":1,"method":"cave","formation":"horde"})
+	write("maps",maps)
+	var species := Context.read_table("species")
+	species.dew.nature="13"
+	species.moss.nature=""
+	species.moss.wild=["fruit","fruit",""]
+	write("species",species)
+	var config := Context.read_table("adventure")
+	config.title="Willow Trail"
+	var book: Dictionary = config.standalone.battle
+	var script := "on wild 100 every all\ndo attract grass\ndo high_level\ndo synchronize"
+	book.abilities.Ripple.rules=AbilityRules.parse(script,book.types).rules
+	book.abilities.Ripple.description="Prefers Grass types, raises levels and passes on its nature."
+	write("adventure",config)
+
 func route() -> void:
 	var maps := Context.read_table("maps")
 	var field: Dictionary = maps.start
@@ -184,6 +212,8 @@ func run() -> void:
 		write("species",paced)
 		if "--pacing" in args:
 			paced_route()
+		if "--generation" in args:
+			generation_route()
 		if "--fishing" in args:
 			var pond := Context.read_table("maps")
 			pond.start.name="Reedwater Pier"
@@ -213,7 +243,7 @@ func run() -> void:
 			write("maps",demo)
 		check(build.compile_world(),build.error)
 		bytes=build.buffer.data_array
-		check(bytes.decode_u32(0)==0x4345544d and bytes.decode_u32(4)==(0x4145544d if "--pacing" in args else 0x3945544d),"Surf pace preserves battle format")
+		check(bytes.decode_u32(0)==0x4345544d and bytes.decode_u32(4)==(0x4145544d if "--pacing" in args or "--generation" in args else 0x3945544d),"Surf pace preserves battle format")
 		var path := args[0] if args.size()>=2 else dir.path_join("trail.mtepack")
 		if check(store.pack(path),store.error) and check(store.restore(path,dir.path_join("restored")),store.error):
 			check(build.compile_world() and bytes==build.buffer.data_array,"Checkpoint preserves gameplay data")

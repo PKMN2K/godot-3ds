@@ -10,9 +10,11 @@ const EVENTS := {
 	"hit":"After dealing damage", "hurt":"After taking move damage", "ko":"Knock out a foe",
 	"threshold":"HP falls to or below", "status":"Gain a status condition", "end":"End of turn",
 	"weather":"Weather changes", "terrain":"Terrain changes", "map":"Enter a map",
-	"step":"Complete a field step", "encounter":"Roll a wild encounter", "fishing":"Roll a fishing bite"
+	"step":"Complete a field step", "encounter":"Roll a wild encounter", "fishing":"Roll a fishing bite",
+	"wild":"Generate a wild encounter"
 }
-const FIELD := ["map","step","encounter","fishing"]
+const FIELD := ["map","step","encounter","fishing","wild"]
+const GENERATION := ["attract","high_level","deter","synchronize","items","charm"]
 const MOVES := ["before","outgoing","incoming","hit","hurt","ko"]
 const LIMITS := {"every":"Every time","turn":"Once per turn","entry":"Once per entry","battle":"Once per battle"}
 const TESTS := {
@@ -32,7 +34,10 @@ const ACTIONS := {
 	"heal":["Heal HP %","target","percent"],"chip":["Chip HP % (leave 1)","target","percent"],
 	"weather":["Set weather","weather"],"terrain":["Set terrain","terrain"],
 	"boost":["Boost damage %","percent"],"reduce":["Reduce damage %","percent"],
-	"rate":["Encounter rate %","rate"],"pp":["Restore PP per move","points"]
+	"rate":["Encounter rate %","rate"],"pp":["Restore PP per move","points"],
+	"attract":["Prefer wild type","type"],"high_level":["Raise wild levels"],
+	"deter":["Avoid foes 5+ levels below"],"synchronize":["Copy lead nature"],
+	"items":["Improve held item odds"],"charm":["Prefer opposite gender"]
 }
 const VALUES := {
 	"target":{"self":"Holder","foe":"Opponent"},
@@ -56,7 +61,14 @@ const PRESETS := {
 	"Illuminate / Arena Trap / No Guard":"on encounter 100 every all\ndo rate 200",
 	"Stench / White Smoke / Quick Feet":"on encounter 100 every all\ndo rate 50",
 	"Quiet Steps":"on encounter 100 every all\ndo rate 50",
-	"Suction Cups / Sticky Hold":"on fishing 100 every all\ndo rate 200"
+	"Suction Cups / Sticky Hold":"on fishing 100 every all\ndo rate 200",
+	"Static (field)":"on wild 50 every all\ndo attract electric",
+	"Magnet Pull":"on wild 50 every all\ndo attract steel",
+	"Pressure / Hustle / Vital Spirit":"on wild 50 every all\ndo high_level",
+	"Intimidate / Keen Eye (field)":"on wild 50 every all\ndo deter",
+	"Synchronize (field)":"on wild 50 every all\ndo synchronize",
+	"Compound Eyes":"on wild 100 every all\ndo items",
+	"Cute Charm (field)":"on wild 67 every all\ndo charm"
 }
 
 static func options(kind: String, types: Dictionary, event: String) -> Dictionary:
@@ -84,7 +96,10 @@ static func allowed(event: String, test: bool) -> Dictionary:
 			if op in ["critical","match"] and event=="before": continue
 			if event in FIELD and (op.begins_with("foe_") or op=="battle"): continue
 		else:
-			if event in FIELD:
+			if event=="wild":
+				if op not in GENERATION: continue
+			elif op in GENERATION: continue
+			elif event in FIELD:
 				if op not in ["heal","cure","pp","rate"]: continue
 				if (op=="rate") != (event in ["encounter","fishing"]): continue
 			elif op in ["rate","pp"]: continue
@@ -105,6 +120,7 @@ static func new_rule(event := "enter") -> Dictionary:
 	var effect := ["raise","self","atk",1]
 	if event=="encounter": effect = ["rate",50]
 	elif event=="fishing": effect = ["rate",200]
+	elif event=="wild": effect = ["synchronize"]
 	elif event in FIELD: effect = ["heal","self",5]
 	elif event in ["outgoing","incoming"]: effect = ["boost" if event=="outgoing" else "reduce",25]
 	return {"event":event,"chance":100,"limit":"every","match":"all","threshold":33,

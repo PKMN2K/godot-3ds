@@ -50,7 +50,8 @@ enum RuleEvent {
 	AE_MAP,
 	AE_STEP,
 	AE_ENCOUNTER,
-	AE_FISHING
+	AE_FISHING,
+	AE_WILD
 };
 enum { AL_ALWAYS,
 	AL_TURN,
@@ -84,7 +85,13 @@ enum { AA_RAISE,
 	AA_BOOST,
 	AA_REDUCE,
 	AA_RATE,
-	AA_PP };
+	AA_PP,
+	AA_ATTRACT,
+	AA_HIGH_LEVEL,
+	AA_DETER,
+	AA_SYNC,
+	AA_ITEMS,
+	AA_CHARM };
 typedef struct {
 	uint8_t op, a, b, c;
 } Instruction;
@@ -132,6 +139,9 @@ static bool valid_ability_test(const Instruction *line, int event) {
 }
 static bool valid_ability_action(const Instruction *line, int event) {
 	int op = line->op, a = line->a, b = line->b, c = line->c;
+	if (event == AE_WILD) {
+		return op >= AA_ATTRACT && op <= AA_CHARM && !b && !c && (op == AA_ATTRACT ? a < num_types : !a);
+	}
 	if (event == AE_ENCOUNTER || event == AE_FISHING) {
 		return op == AA_RATE && a <= 200 && !b && !c;
 	}
@@ -170,7 +180,7 @@ static bool read_rules(Ability *ability) {
 	ability->rules = cursor;
 	for (int i = 0; i < ability->count; i++) {
 		const AbilityRule *r = take(sizeof(AbilityRule));
-		if (!r || r->event > AE_FISHING || !r->chance || r->chance > 100 || r->limit > AL_BATTLE ||
+		if (!r || r->event > AE_WILD || !r->chance || r->chance > 100 || r->limit > AL_BATTLE ||
 				(r->event >= AE_MAP && r->limit) || r->any > 1 || !r->threshold || r->threshold >= 100 ||
 				r->reserved || r->tests > 6 || !r->effects || r->effects > 6 || !take((r->tests + r->effects) * sizeof(Instruction))) {
 			return false;

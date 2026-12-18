@@ -58,6 +58,111 @@ static void set_ticket(int ticket) {
 	} while (roll(100) != ticket);
 	rng = seed;
 }
+static void check_generation(void) {
+	uint32_t seed = rng;
+	Species target = { .wild = { 11, 22, 33 } };
+	const int rates[][5] = {
+		{ 0, 4, 40, 10, 0 }, { 5, 9, 40, 10, 0 }, { 10, 24, 45, 15, 5 },
+		{ 25, 49, 50, 20, 15 }, { 50, 99, 50, 20, 20 }, { 100, 999, 50, 30, 25 }
+	};
+	for (int t = 0; t < 6; t++) {
+		const SearchTier *tier = search_tier(rates[t][0]);
+		REQUIRE(tier == search_tiers + t && tier == search_tier(rates[t][1]) && tier->hidden == rates[t][4]);
+		for (int improved = 0; improved < 2; improved++) {
+			int traits = improved ? WILD_ITEMS : 0;
+			for (int k = 0; k < 100; k++) {
+				int a = rates[t][2] + 5 * improved, b = a + rates[t][3] + 5 * improved;
+				REQUIRE(search_item(&target, tier, traits, k) == (k < a ? 11 : k < b ? 22
+																					 : 0));
+			}
+		}
+	}
+	for (int k = 0; k < 100; k++) {
+		set_ticket(k);
+		REQUIRE(wild_item(&target, 0) == (k < 50 ? 11 : k < 55 ? 22
+															   : 0));
+		set_ticket(k);
+		REQUIRE(wild_item(&target, WILD_ITEMS) == (k < 60 ? 11 : k < 80 ? 22
+																		: 0));
+	}
+	target.wild[1] = 11;
+	uint32_t constant = rng;
+	REQUIRE(wild_item(&target, 0) == 11 && rng == constant);
+	target.wild[0] = target.wild[1] = 0;
+	REQUIRE(!wild_item(&target, WILD_ITEMS) && rng == constant);
+	for (int chain = 0; chain < 100; chain++) {
+		set_ticket(3);
+		REQUIRE(search_boosted(chain));
+		set_ticket(4);
+		REQUIRE(search_boosted(chain) == (chain % 5 == 4));
+		search.chain = chain;
+		search.hidden = true;
+		finish_search(true);
+		REQUIRE(search.chain == (chain + 1) % 100 && !search.hidden);
+	}
+	REQUIRE(search_checks(48, false) == 1 && search_checks(49, true) == 10 && search_checks(99, true) == 15);
+	REQUIRE(search_shiny_tickets(0) == 0 && search_shiny_tickets(1) == 1 && search_shiny_tickets(99) == 6);
+	REQUIRE(search_shiny_tickets(100) == 6 && search_shiny_tickets(101) == 7 && search_shiny_tickets(200) == 8);
+	REQUIRE(search_shiny_tickets(201) == 9 && search_shiny_tickets(999) == 16);
+	REQUIRE(!search_stars(search_tiers, false) && search_stars(search_tiers, true) == 1);
+	set_ticket(9);
+	REQUIRE(search_stars(search_tier(100), true) == 3);
+
+	int initial = species[0].types_id[1], first = species[0].types_id[0], other = species[1].types_id[0];
+	const int methods[] = { GRASS, GRASS, GRASS, GRASS | 8 | (2 << 4), CAVE, SURF, GRASS | 4 | (1 << 4) };
+	const Encounter rows[] = { { 0, 999, 3, 3 }, { 0, 1, 4, 15 }, { 1, 1, 30, 30 }, { 0, 1, 40, 40 }, { 0, 1, 50, 50 }, { 0, 1, 60, 60 }, { 1, 1, 7, 7 } };
+	static Map m;
+	m.methods = methods;
+	m.wild = rows;
+	m.ne = 7;
+	REQUIRE(matching_members(&m, 3, first) == 4 && matching_members(&m, 3, other) == 1);
+	REQUIRE(matching_members(&m, 6, first) == 1 && matching_members(&m, 6, other) == 1);
+	REQUIRE(pool_row(&m, GRASS, HORDE_ROWS, other + 1) == 3);
+	REQUIRE(pool_row(&m, SURF, ALL_ROWS, other + 1) == 5);
+	species[0].types_id[1] = other;
+	REQUIRE(matching_members(&m, 3, other) == 5 && matching_members(&m, 0, other) == 1);
+	species[0].types_id[1] = initial;
+	m.ne = 3;
+	for (int k = 0; k < 100; k++) {
+		set_ticket(k);
+		REQUIRE(wild_row(&m, GRASS, first + 1) == k % 2);
+		REQUIRE(wild_row(&m, GRASS, other + 1) == 2);
+	}
+	m.ne = 7;
+	REQUIRE(wild_level(&m, 0, WILD_HIGH) == 15 && wild_level(&m, 0, 0) == 3);
+	REQUIRE(wild_level(&m, 3, WILD_HIGH) == 40);
+	REQUIRE(search_base(&m, 3, WILD_HIGH) == 4);
+	m.ne = 3;
+	REQUIRE(search_base(&m, 0, WILD_HIGH) == 4);
+	for (int k = 0; k < 20; k++) {
+		uint32_t before = rng;
+		int raw = wild_level(&m, 1, 0);
+		rng = before;
+		REQUIRE(wild_level(&m, 1, WILD_HIGH) == min2(15, raw + 5));
+		int base = search_base(&m, 0, 0);
+		REQUIRE(base == 3 || base == 4);
+	}
+	int level = lead.level, gender = journey.partners[0].gender, ratio = evolution_sets[1].gender;
+	lead.level = 12;
+	REQUIRE(blocked_group(7, WILD_DETER, false, false) && !blocked_group(8, WILD_DETER, false, false));
+	REQUIRE(blocked_group(11, 0, true, false) && !blocked_group(12, 0, true, false));
+	REQUIRE(!blocked_group(1, WILD_DETER, true, true));
+	journey.partners[0].gender = 0;
+	evolution_sets[1].gender = 127;
+	REQUIRE(wild_gender(1, WILD_CHARM) == 1);
+	journey.partners[0].gender = 1;
+	REQUIRE(wild_gender(1, WILD_CHARM) == 0);
+	evolution_sets[1].gender = 255;
+	REQUIRE(wild_gender(1, WILD_CHARM) == 2);
+	evolution_sets[1].gender = 254;
+	REQUIRE(wild_gender(1, WILD_CHARM) == 1);
+	evolution_sets[1].gender = 0;
+	REQUIRE(wild_gender(1, WILD_CHARM) == 0);
+	evolution_sets[1].gender = ratio;
+	journey.partners[0].gender = gender;
+	lead.level = level;
+	rng = seed;
+}
 static void check_encounter_pacing(void) {
 	Map *m = maps + game.map;
 	static Map saved_map;
@@ -125,19 +230,19 @@ static void check_encounter_pacing(void) {
 	REQUIRE(pick_row(m, GRASS, ORDINARY_ROWS, 2) == 2 && pick_row(m, GRASS, ORDINARY_ROWS, 5) == -1);
 	for (int t = 0; t < 100; t++) {
 		set_ticket(t);
-		int row = wild_row(m, GRASS);
+		int row = wild_row(m, GRASS, 0);
 		REQUIRE(t < 10 ? row == 1 || row == 3 : row == 0 || row == 2);
 	}
 	m->horde_rate = 0;
 	set_ticket(0);
-	REQUIRE(in_pool(m, wild_row(m, GRASS), GRASS, ORDINARY_ROWS));
+	REQUIRE(in_pool(m, wild_row(m, GRASS, 0), GRASS, ORDINARY_ROWS));
 	methods[0] = methods[2] = CAVE;
-	REQUIRE(in_pool(m, wild_row(m, GRASS), GRASS, HORDE_ROWS));
+	REQUIRE(in_pool(m, wild_row(m, GRASS, 0), GRASS, HORDE_ROWS));
 	methods[0] = GRASS;
 	m->horde_rate = 100;
 	set_ticket(99);
-	REQUIRE(in_pool(m, wild_row(m, GRASS), GRASS, HORDE_ROWS));
-	REQUIRE(wild_row(m, SURF) == 5 && wild_row(m, FISH) == -1);
+	REQUIRE(in_pool(m, wild_row(m, GRASS, 0), GRASS, HORDE_ROWS));
+	REQUIRE(wild_row(m, SURF, 0) == 5 && wild_row(m, FISH, 0) == -1);
 	int x = game.x, y = game.y;
 	game.x = 11;
 	game.y = 9;
@@ -247,7 +352,7 @@ static void check_fishing(void) {
 	REQUIRE(mode == FISHING && fishing.rod == GOOD_ROD);
 	reel(KEY_B);
 	REQUIRE(mode == FIELD);
-	REQUIRE(choose_encounter(m, GOOD_ROD, 2) == 1 && choose_encounter(m, SUPER_ROD, 0) == 2);
+	REQUIRE(pick_row(m, GOOD_ROD, ALL_ROWS, 2) == 1 && pick_row(m, SUPER_ROD, ALL_ROWS, 0) == 2);
 	rows[1] = FISH | (2 << 16);
 	REQUIRE(available_rods() == 5 && cast_line() && fishing.rod == FISH);
 	rod_input(KEY_TOUCH, 52, 105);
@@ -278,8 +383,8 @@ static void check_field(void) {
 	const Map *m = maps + game.map;
 	REQUIRE(m->ne == 3 && m->chance == 100);
 	REQUIRE(encounter_weight(m, GRASS) == 5 && encounter_weight(m, SURF) == 3 && encounter_weight(m, FISH) == 2);
-	REQUIRE(choose_encounter(m, GRASS, 4) == 0 && choose_encounter(m, SURF, 0) == 1 && choose_encounter(m, FISH, 1) == 2);
-	REQUIRE(choose_encounter(m, CAVE, 0) == -1 && choose_encounter(m, GRASS, 5) == -1);
+	REQUIRE(pick_row(m, GRASS, ALL_ROWS, 4) == 0 && pick_row(m, SURF, ALL_ROWS, 0) == 1 && pick_row(m, FISH, ALL_ROWS, 1) == 2);
+	REQUIRE(pick_row(m, CAVE, ALL_ROWS, 0) == -1 && pick_row(m, GRASS, ALL_ROWS, 5) == -1);
 	REQUIRE(ground_method(cell(m, game.x - 1, game.y)) == GRASS);
 	REQUIRE(ground_method(cell(m, game.x, game.y)) == CAVE);
 	REQUIRE(ground_method(cell(m, game.x, game.y + 1)) < 0);
@@ -349,7 +454,9 @@ static void check_catches(void) {
 	REQUIRE(phase == ACT && acted == 2 && activeSide == 1);
 	species[1].catch_rate = 200;
 	restore_partner(&lead);
-	challenge(1, 4);
+	WildPlan plan = { .traits = WILD_SYNC | WILD_CHARM, .hidden_index = -1 };
+	challenge(1, 4, &plan);
+	REQUIRE(enemy_gender != journey.partners[0].gender && enemy.nature == lead.nature && enemy_held == FRUIT + 1);
 	prompt_command();
 	commands(KEY_TOUCH, 245, 65);
 	REQUIRE(menu == BATTLE_BAG);
@@ -357,6 +464,7 @@ static void check_catches(void) {
 	REQUIRE(phase == THROW && attempt.success && attempt.shakes == 3 && game.stock[FLASH_ORB] == 3);
 	advance_turn();
 	REQUIRE(phase == REGISTER && roster.count == 2 && roster.team[1].level == 4 && registered(true) == 2);
+	REQUIRE(journey.partners[1].gender == enemy_gender && journey.partners[1].held == FRUIT + 1);
 	REQUIRE(ball_bonus(REPEAT) == 3);
 	advance_turn();
 	REQUIRE(phase == REWARDS && lead.level == 6 && lead.xp == 5 && lead.training.ev[1] == 1);
@@ -376,6 +484,8 @@ static void check_saves(void) {
 	lead.training.iv[3] = 255;
 	game.stock[PRISM] = 0;
 	REQUIRE(persist(0) && lead.training.iv[3] == old && knows(&lead, 4) && game.stock[PRISM] == 3 && field_log.repel == 100);
+	REQUIRE(journey.partners[1].gender != journey.partners[0].gender && journey.partners[1].held == FRUIT + 1);
+	REQUIRE(roster.team[1].nature == lead.nature);
 	REQUIRE(roster.team[1].training.ball == FLASH_ORB + 1 && roster.team[1].training.met_level == 4 && roster.team[1].training.location == game.map + 1);
 	make_save(&saved);
 	saved.sum ^= 1;
@@ -392,7 +502,7 @@ static void check_saves(void) {
 	REQUIRE(!restore_save(&saved, sizeof saved) && knows(&lead, 4));
 }
 static void check_turns(void) {
-	challenge(1, 4);
+	challenge(1, 4, NULL);
 	prompt_command();
 	enemy_held = 0;
 	REQUIRE(!caught_rewards() && field_log.share && experience_gain(0) == 96 && experience_gain(1) == 48);
@@ -469,7 +579,7 @@ static void check_turns(void) {
 	}
 	REQUIRE(game.won[0] && game.coins == money + 100 && mode == MESSAGE);
 	trainer_id = -1;
-	challenge(1, 4);
+	challenge(1, 4, NULL);
 	for (int i = 2; i < 6; i++) {
 		roster.team[i] = new_member(0, 5);
 	}
@@ -960,6 +1070,7 @@ static void verify_field(void) {
 	train(&p, species + 1);
 	train(&p, species + 1);
 	REQUIRE(p.training.ev[1] == 252);
+	check_generation();
 	check_encounter_pacing();
 	check_fishing();
 	check_field();

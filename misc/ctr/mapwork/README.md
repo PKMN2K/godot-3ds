@@ -128,11 +128,28 @@ Changing habitat, leaving encounter tiles, changing maps or loading a save reset
 
 Existing maps keep their fixed chance and three safe steps. Clear the checkbox to use a fixed rate on any map. Set the fixed rate to zero to turn off random encounters while keeping fishing available.
 
-**Wild encounters** shows the chance of each row once an encounter starts. With step-based odds, grass and cave tables containing both ordinary and horde rows start with a 10% horde share. Change **Horde chance** in Map Properties. Singles and doubles share the balance. A habitat with only one pool uses it for all encounters.
+**Wild encounters** shows each row’s chance before lead ability effects. With step-based odds, grass and cave tables containing both ordinary and horde rows start with a 10% horde share. Change **Horde chance** in Map Properties. Singles and doubles share the balance. A habitat with only one pool uses it for all encounters.
 
 **Apply Gen 6 weights** fills complete tables in row order. It leaves partial tables unchanged. A full land table has 12 rows, Surf has five, and each rod or separate horde pool has three. With a 10% horde share, the first of three horde rows has a 60% share of hordes, or 6% of that habitat’s encounters. Edit individual weights to customize the distribution.
 
 Use **Abilities → Advanced rules** to add the Illuminate, Arena Trap and No Guard preset to double encounter odds, or the Stench, White Smoke and Quick Feet preset to halve them. Select **Cleanse Tag / Pure Incense** as an item’s held effect to use two thirds of the base rate in place of the ability adjustment. These rules apply to the lead partner.
+
+### Choose which wild Pokémon appear
+
+In standalone, open **Abilities → Advanced rules** and add a preset to the lead partner’s ability. **Generate a wild encounter** runs after a successful encounter or bite roll. Each rule rolls once for the whole group. A name alone does not activate a rule. You can combine a field preset with an existing battle rule.
+
+| Preset | Chance | Effect |
+| --- | ---: | --- |
+| Static or Magnet Pull | 50% | Prefer Electric or Steel. Pick another project type to customize the effect. Each matching member gets one chance, including a matching secondary type. If none match, use the usual row weights. |
+| Pressure, Hustle or Vital Spirit | 50% | Add five to a rolled level, up to the row maximum. A fixed level uses the highest possible level for that species in the same ordinary habitat. Hordes skip this boost. |
+| Intimidate or Keen Eye | 50% | Skip a walking encounter if the strongest wild Pokémon is at least five levels below the lead. Fishing and Sweet Scent bypass this check and Repel. |
+| Synchronize | 50% | Give every opponent the lead’s nature. Otherwise each species keeps its **Nature** setting. Choose **Random** for varied natures. |
+| Compound Eyes | 100% | Improve ordinary common and rare item chances from 50% and 5% to 60% and 20%. |
+| Cute Charm | 67% | Give eligible opponents the gender opposite the lead. Genderless and single-gender species keep their usual restrictions. |
+
+In **Pokémon**, give **Common** and **Rare** the same item to guarantee it. An empty slot awards nothing. **Special** stays in the project for compatibility and has zero weight here. Hordes roll each member’s level and item separately. A horde has a 20% chance to select one member for its hidden ability if that species has one.
+
+**DexNav** keeps the chosen species. It selects a matching row’s minimum level, or the highest minimum with an active level boost. Every fifth encounter has a bonus, with a 4% chance on other searches. The bonus adds ten levels, one potential star up to three and an egg move if available. The chain wraps after encounter 100. Search level improves the odds of extra traits. The generated partner keeps its traits from the preview through capture.
 
 ### Set up fishing in standalone
 

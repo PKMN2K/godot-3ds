@@ -121,6 +121,8 @@ func refresh() -> void:
 		for i in r[group].size(): _instruction(r,group,i)
 	if r.event in ["before","outgoing","incoming","hit","hurt","ko"]:
 		_note("Set Makes contact in Database → Moves. A move’s physical or special category is independent of contact.")
+	if r.event=="wild":
+		_note("The lead rolls once for the whole group. DexNav keeps the selected species. Level boosts skip hordes.")
 	if r.event=="fishing":
 		_note("Applies to the lead partner at the end of the wait. 200% doubles the bite chance, up to 100%.")
 	if r.event=="encounter":

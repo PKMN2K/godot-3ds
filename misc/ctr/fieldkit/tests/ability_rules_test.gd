@@ -37,7 +37,14 @@ func test_language(book: Dictionary) -> void:
 				r["conditions" if test else "effects"] = [Rules.instruction(op,test,types,event)]
 				var converted := Rules.parse(Rules.source([r]),types)
 				check(converted.has("rules") and converted.rules==[r],"Round trip "+event+" "+op)
-	for bad in ["on fishing 100 every all\ndo pp 1","on fishing 100 every all\ndo rate 201","on enter 1 every all","on hurt 0 every all\ndo heal self 1",
+	var wild := Rules.parse("on wild 100 every all\ndo attract sound\ndo synchronize",types)
+	var generation := StreamPeerBuffer.new()
+	Rules.write(generation,wild.rules,types.keys())
+	check(generation.data_array==PackedByteArray([1,0,0,0, 17,100,0,0,33,0,2,0, 12,18,0,0, 15,0,0,0]),"Custom wild type and nature")
+	for bad in ["on wild 100 every all\ndo attract unknown","on wild 100 every all\ndo rate 50",
+			"on wild 50 every all\ndo synchronize 1","on wild 100 entry all\ndo charm",
+			"on enter 100 every all\ndo high_level","on encounter 100 every all\ndo items",
+			"on fishing 100 every all\ndo pp 1","on fishing 100 every all\ndo rate 201","on enter 1 every all","on hurt 0 every all\ndo heal self 1",
 			"on map 100 battle all\ndo heal self 1","on leave 30 entry any\nif contact yes\ndo cure self",
 			"on threshold 100 turn all 101\ndo cure self","on hit 30 turn any\ndo lower foe hp 1",
 			"on incoming 100 every all\nif move unknown\ndo reduce 101","on step 100 every all\ndo heal foe 5",

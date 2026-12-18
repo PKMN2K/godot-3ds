@@ -94,6 +94,29 @@ The map word at the fixed-rate position keeps 0 through 100 for older maps. With
 
 Pass `--pacing` after both output paths to the production field test for Fernbank Trail. Go left into grass, north to Echo Cavern, or south to Surf. Dewling’s Ripple doubles encounter rates. Mosskit’s Canopy halves them. The Trail charm uses the held-item rule. To exercise the horde boundary, set the trail’s horde chance to 100 in a copy and compare with zero.
 
+### Wild generation and DexNav
+
+The standalone editor appends the wild event and six actions to the existing ability format. See [lead ability presets](../fieldkit/mte/README.md#choose-which-wild-pokémon-appear). No rule is inferred from a display name. The runtime resolves the lead once, chooses the habitat pool and row, rolls each member’s level and compares the strongest against the suppression thresholds. Only an accepted group enters battle. DexNav generates the pending member once. The catch path transfers the surviving member’s gender, item and nature into the existing save records.
+
+Run the reference checks with Unicorn and your locally extracted USA Rev 2 files. Both inputs are hash checked. The probe executes the indicated ARM regions, supplying synthetic rows, type lookups and RNG results at call boundaries.
+
+~~~sh
+python3 misc/ctr/standalone/tests/generation_reference.py /path/to/decompressed.code /path/to/DllField.cro
+~~~
+
+| File-relative offsets | Observations used in standalone |
+| --- | --- |
+| DllField.cro 0x9a86c, 0x9aae4, 0x9ab98 | Lead ability flags, both type slots and one matching ticket per group member |
+| DllField.cro 0x9ad4c, 0x9adb4, 0x9ae10, 0x9af4c, 0x9afb0, 0x9b000 | Level caps, horde hidden slot, gender preference and rejection thresholds |
+| DllField.cro 0xe5b88, 0xe5bc0, 0xe5c70 | Nature override, item fallback, guaranteed and cumulative held-item branches |
+| Decompressed .code 0x302590 and 0x302600 | Counter rollover, fifth encounter and 4% bonus for ordinary searches |
+| DllField.cro 0x7d864, 0xe5680, 0xe5734, 0xe577c | Target levels, chain increments, hidden ability, independent perfect IV rolls from three to one, egg move and item overrides |
+| DllField.cro 0xe5874 | Fractional shiny threshold per 10,000, four extra draws for a bonus and five or ten extra on encounters 50 or 100 |
+
+Standalone keeps its own random generator, editable species defaults, map habitats, double formations and search controls. A DexNav target available only as a horde primary can still be searched in standalone. The project does not simulate every external field modifier, special search state or personality-generation step. The probes compare specific decisions and distributions. They do not reproduce an entire cartridge RNG stream.
+
+Pass `--generation` after the two output paths to the production field test. In Willow Trail, step left and catch a Mosskit with an Ace orb. The demo’s custom Ripple always prefers Grass, raises levels and copies the lead’s nature. The two item slots both contain Trail fruit. Check for a level 9 Jolly Mosskit holding that fruit in the party before and after saving and loading. Existing projects keep their assigned ability rules.
+
 ### Fishing
 
 The standalone build uses a separate weighted table per rod. Legacy `fish` rows select the Old Rod. The other keys are `good_rod` and `super_rod`. Bits 16–17 of the encounter word select the rod (0, 1 or 2) when the low two bits are 3. Bits 2–3 still encode formation and bits 4–15 encode the optional guest. Fishing remains a single habitat for battle and capture effects.

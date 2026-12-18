@@ -136,6 +136,7 @@ static void resolve_throw(void) {
 	roster.team[slot] = enemy;
 	init_history(slot, enemy.id, rng);
 	journey.partners[slot].held = enemy_held;
+	journey.partners[slot].gender = enemy_gender;
 	game.seen[enemy.id] = max2(game.seen[enemy.id], enemy.level);
 	snprintf(feedback, sizeof feedback, "Caught %.28s!", species[enemy.id].name);
 	snprintf(detail_line, sizeof detail_line, "%s", slot < 6 ? "Joined your party." : "Party full. Sent to storage.");
