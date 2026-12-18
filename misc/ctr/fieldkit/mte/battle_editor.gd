@@ -2,6 +2,7 @@ extends VBoxContainer
 ## Shared Studio forms for both build targets. Nothing is written until Save.
 signal saved(updated: Dictionary)
 const Battle = preload("battle_data.gd")
+const RuleEditor = preload("ability_editor.gd")
 const Chart = preload("type_chart.gd")
 const Store = preload("project_store.gd")
 const Context = preload("context.gd")
@@ -29,6 +30,9 @@ var add: Button
 var copy: Button
 var reset: Button
 var chart: Chart
+var advanced: RuleEditor
+var ability_view := 0
+var rule_index := 0
 
 func _line(parent: Node) -> HBoxContainer:
 	var h := HBoxContainer.new()
@@ -121,6 +125,7 @@ func _ready() -> void:
 	_changed()
 
 func dirty() -> bool:
+	if advanced and advanced.error: return true
 	return book!=prior if page=="type_chart" else adding or row!=book[page][key]
 
 func _changed() -> void:
@@ -162,6 +167,7 @@ func _choose(index: int) -> void:
 	_load(menu.get_item_metadata(index))
 
 func _load(id: String) -> void:
+	if id!=key: rule_index = 0
 	key = id
 	adding = false
 	duplicating = false
@@ -186,6 +192,7 @@ func _new(duplicate_row: bool) -> void:
 	controls.Name.select_all()
 
 func _form() -> void:
+	advanced = null
 	controls.clear()
 	for child in form.get_children():
 		form.remove_child(child)
@@ -232,7 +239,33 @@ func _note(value: String) -> void:
 	var hint := _label(form,value)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
+func _set_ability_view(selected: int) -> void:
+	if advanced:
+		if not advanced.sync():
+			for tab in controls.values():
+				if tab is Button and tab.toggle_mode: tab.set_pressed_no_signal(tab==controls["Advanced rules" if ability_view==1 else "Rule script"])
+			info.text = advanced.error
+			return
+		rule_index = advanced.index
+	ability_view = selected
+	_form()
+
 func _ability() -> void:
+	if not card:
+		var bar := _line(form)
+		var tabs := ["Passive effect","Advanced rules","Rule script"]
+		for i in tabs.size():
+			var tab := _button(bar,tabs[i],_set_ability_view.bind(i))
+			tab.size_flags_horizontal = SIZE_EXPAND_FILL
+			tab.toggle_mode = true
+			tab.button_pressed = i==ability_view
+			tab.add_theme_color_override("font_pressed_color",ACCENT)
+			controls[tabs[i]] = tab
+		if ability_view:
+			advanced = RuleEditor.new()
+			form.add_child(advanced)
+			advanced.open(self,ability_view,rule_index)
+			return
 	var edit := TextEdit.new()
 	edit.text = row.description
 	edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
@@ -261,7 +294,7 @@ func _ability() -> void:
 		amount.value = row.amount
 		amount.value_changed.connect(func(value): row.amount=int(value); _changed())
 		_field("Reduction" if row.effect=="resist" else "Increase",amount)
-	_note("Assign this ability and choose its active slot in Database → Pokémon. The description is an editor note.")
+	_note("This passive works alongside %d advanced rules. Open Advanced rules to add triggers and effects. Assign the active slot in Database → Pokémon. The description is an editor note." % row.get("rules",[]).size())
 
 func _grid() -> void:
 	var bar := _line(self)
@@ -335,6 +368,11 @@ func _new_id() -> String:
 	return id
 
 func _save() -> bool:
+	if advanced:
+		if not advanced.sync():
+			info.text = advanced.error
+			return false
+		rule_index = advanced.index
 	var next := book.duplicate(true)
 	var id := key
 	if not chart:

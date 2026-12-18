@@ -15,13 +15,21 @@ OBJECTS := $(addprefix build/c3d-,$(addsuffix .o,$(MODULES))) \
            $(addprefix build/driver-,$(addsuffix .o,$(DRIVERS))) build/shader.o \
            build/cfgu.o build/dsp.o build/ndsp.o build/ndsp-channel.o build/ndsp-filter.o
 
-.PHONY: all clean sdk
+PLAY_SOURCE := game.c
+APP_DIR := build
+
+.PHONY: all clean sdk ability-checks
 all: sdk build/field.shbin
 	$(MAKE) build/renderer.a
-	$(MAKE) -C $(DUAL) build/app.elf PLAY=../standalone/game.c \
+	$(MAKE) -C $(DUAL) build/app.elf PLAY=../standalone/$(PLAY_SOURCE) \
 		CPPFLAGS="-I../standalone/build/citro3d/include" \
 		EXTRA="-Wl,--wrap=__system_allocateHeaps -Wl,--whole-archive ../standalone/build/renderer.a -Wl,--no-whole-archive"
-	cp $(DUAL)/build/app.elf build/mte.elf
+	cp $(DUAL)/build/app.elf $(APP_DIR)/mte.elf
+
+# Keep the diagnostic runtime separate from anything used by Studio.
+ability-checks:
+	mkdir -p build/checks
+	$(MAKE) all PLAY_SOURCE=tests/ability_checks.c APP_DIR=build/checks
 
 sdk: $(C3D)/include/citro3d.h
 	$(MAKE) -C $(DUAL) build/libctru/.ready
@@ -67,4 +75,4 @@ build/renderer.a: $(OBJECTS)
 
 clean:
 	$(MAKE) -C $(DUAL) clean
-	rm -f build/*.o build/renderer.a build/assembler build/field.shbin build/mte.elf
+	rm -f build/*.o build/renderer.a build/assembler build/field.shbin build/mte.elf build/checks/mte.elf

@@ -25,6 +25,22 @@ To build the battle test, run `godot --headless --path misc/ctr/fieldkit --scrip
 
 The game reads the element chart and move attributes from the compiled database. Combatant state includes each individual's HP, PP, experience and condition. The active six are the first six entries. The new save format accepts the older single-partner format, brings over species and levels, refills PP and starts partial XP at zero. Older builds cannot read a full party. Keep a copy of your original save before updating.
 
+### Standalone ability checks
+
+A project with an advanced rule or a contact move uses MTE7. Other projects keep the MTE6 layout. The runtime accepts both. MTE7 adds one contact word to each move and a rule count to each ability. Each rule uses an eight-byte header followed by four bytes per test and effect. The compiler and loader validate counts, enum values, event restrictions and arguments. The save layout stays unchanged. See the [visual editor and rule language](../fieldkit/mte/README.md#advanced-abilities-in-standalone-projects).
+
+From the repository root, build the normal ARM application and place makerom beside it as described above. Use fresh output paths for both tests. The diagnostic target writes a separate runtime under `build/checks`.
+
+```sh
+export MTE_CTR_HOME="$PWD/misc/ctr/standalone/build"
+godot --headless --path misc/ctr/fieldkit --script res://tests/ability_rules_test.gd -- /tmp/Ability-Lab.cia /tmp/Ability-Lab.mtepack
+make -C misc/ctr/standalone ability-checks
+cp "$MTE_CTR_HOME/makerom" "$MTE_CTR_HOME/checks/"
+MTE_CTR_HOME="$MTE_CTR_HOME/checks" godot --headless --path misc/ctr/fieldkit --script res://tests/ability_rules_test.gd -- /tmp/Ability-Checks.cia
+```
+
+In Azahar use both displays. The diagnostic image reports the result of the ARM checks at startup. In the playable Ability Lab, start a new game and face the Scout below the player. Press A to battle. Storm Guard starts rain and Wild Signal sets Grassy terrain in response. Nudge triggers Storm Guard’s two contact effects, raising the holder’s Attack and paralyzing the attacker. Restart and try Ripple to see the same battle without contact. The fixture uses a guaranteed activation for testing. The Static Charge preset uses 30%.
+
 ### Evolution checks
 
 The compiler writes typed conditions and validates map, move, item, species and event references. The 3DS reader checks them again before play. Gender, friendship, held items, move counts, wins and defeated opponents travel with each partner. Quest objectives use existing trainer and pickup state. Talking to an NPC or reading a sign records a story flag. Previous save formats are migrated on load. Back up a save before updating.

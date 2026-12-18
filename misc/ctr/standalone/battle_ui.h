@@ -53,6 +53,18 @@ static void battle(void) {
 	center(bottom, 160, 11, trainer_id < 0 ? "Wild encounter" : trainers[trainer_id].name, 2, GOLD, 24);
 	center(bottom, 160, 37, feedback, 1, WHITE, 50);
 	static const Text actions[] = { "Fight", "Bag", "Party", "Run" };
+	if (phase || menu == COMMAND || menu == BATTLE_BAG) {
+		for (int side = 0; side < 2; side++) {
+			if (frame < ability_until[side]) {
+				center(bottom, 160, 177 + side * 12, ability_line[side], 1, side ? PEACH : MINT, 49);
+			}
+		}
+		if (battle_weather || battle_terrain != tile_terrain()) {
+			char climate[48];
+			snprintf(climate, sizeof climate, "%s  /  %s", weather_names[battle_weather], terrain_names[battle_terrain]);
+			center(bottom, 160, 202, climate, 1, GOLD, 46);
+		}
+	}
 	if (phase) {
 		if (frame - strikeFrame < 14) {
 			Partner *p = battler(activeSide);

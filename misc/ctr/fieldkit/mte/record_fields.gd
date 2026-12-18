@@ -151,6 +151,16 @@ func _draw_fields() -> void:
 			var data := battle.local(Context.read_table("adventure"),Context.read_table("species"))
 			_add("Type",_pick(battle.names(data.types),row.type,func(v): row.type=v))
 			_enum("Category","category",["physical","special","status"])
+			if Context.read_table("adventure").has("standalone"):
+				var contact := CheckBox.new()
+				contact.text = "Makes contact"
+				contact.button_pressed = row.get("contact",false)
+				contact.toggled.connect(func(enabled):
+					if enabled: row.contact = true
+					else: row.erase("contact")
+					_changed()
+				)
+				_add("Contact",contact)
 			_add("Power",_number(row,"power",0,999))
 			_add("Accuracy",_number(row,"accuracy",1,100))
 			_add("PP",_number(row,"pp",1,100))

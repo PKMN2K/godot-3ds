@@ -185,8 +185,10 @@ static func validate(book) -> String:
 			return "Choose two different stats or make the nature neutral."
 	if book.natures.size()<25: return "The original 25 nature slots are required."
 	for a in book.abilities.values():
-		if a.size()!=5 or not _plain(a.get("description"),240,false,true) or not EFFECTS.has(a.get("effect")):
+		if a.size()!=5+int(a.has("rules")) or not _plain(a.get("description"),240,false,true) or not EFFECTS.has(a.get("effect")):
 			return "Check the ability effect and description (up to 240 characters)."
+		var issue := preload("ability_rules.gd").validate(a.get("rules",[]),book.types)
+		if issue: return a.name+" • "+issue
 		var choices := options(a.effect,book.types)
 		if (choices.is_empty() and a.get("argument")!="") or (not choices.is_empty() and not choices.has(a.get("argument"))):
 			return "Choose a valid type, stat or condition for "+a.name+"."

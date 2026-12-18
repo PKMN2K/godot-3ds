@@ -98,10 +98,12 @@ Choose **Database → Abilities**, **Natures**, **Types** or **Type chart**. Pre
 
 | Editor | Standalone | New from 3DS (Omega Ruby Rev 2) |
 | --- | --- | --- |
-| Abilities | Add or duplicate up to 2,048 entries. Set an effect, target and percentage where applicable. The description is an editor note. | Edit the English name and description of any of the 191 ability IDs. Each ID keeps its original effect. |
+| Abilities | Add or duplicate up to 2,048 entries. Combine a passive effect with up to eight triggered rules. The description is an editor note. | Edit the English name and description of any of the 191 ability IDs. Each ID keeps its original effect. |
 | Natures | Start with 25 natures and expand to 256. Choose a raised stat and a different lowered stat, or select Neutral. | Edit the English names and stat modifiers of the 25 original slots. Flavor preferences stay tied to the original slots. |
 | Types | Expand from 18 to 64. New types start neutral in both directions. Select them in Pokémon, Moves and evolution conditions. | Rename the 18 English type labels. Existing type icons and special rules stay attached to their IDs. |
 | Type chart | Edit every attacking and defending pair, including new types. | Edit all 324 matchups in the original battle table. |
+
+[Build advanced abilities](../fieldkit/mte/README.md#advanced-abilities-in-standalone-projects) with the visual rule editor or the matching rule language.
 
 **Try a new type in standalone.** Add Sound in **Types** and save it. In **Type chart**, set Attack to Sound and Defense to Water, choose **2×** and save. Assign Sound to a move under **Moves**. To make a particular Pokémon immune, add an ability with **Ignore damage of a type** and select Sound. Assign it under **Pokémon → Stats & abilities** and select that slot as active.
 

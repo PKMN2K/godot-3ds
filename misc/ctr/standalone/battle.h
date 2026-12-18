@@ -70,6 +70,7 @@ static bool has_type(const Partner *p, int type) {
 	const int *ids = species[p->id].types_id;
 	return type >= 0 && (ids[0] == type || ids[1] == type);
 }
+#include "abilities.h"
 #include "evolution.h"
 static int effectiveness(int type, const Partner *p) {
 	if (type < 0) {
@@ -124,19 +125,9 @@ static void secondary(int side, const Move *m) {
 		int *stat = &stages[target][m->stage];
 		*stat = bound(*stat + m->change, -6, 6);
 	}
-	if (!m->condition || p->condition) {
-		return;
+	if (set_status(p, m->condition)) {
+		trigger_ability(target, AE_STATUS);
 	}
-	const Ability *a = ability_of(p);
-	if (a->effect == STATUS_GUARD && a->argument == m->condition) {
-		return;
-	}
-	if ((m->condition == BURNED && has_type(p, FIRE_TYPE)) || (m->condition == POISONED && (has_type(p, POISON_TYPE) || has_type(p, STEEL_TYPE))) ||
-			(m->condition == PARALYZED && has_type(p, ELECTRIC_TYPE)) || (m->condition == FROZEN && has_type(p, ICE_TYPE))) {
-		return;
-	}
-	p->condition = m->condition;
-	p->turns = m->condition == SLEEPING ? 1 + roll(3) : 0;
 }
 static int damage(int side, const Move *m, int match, bool critical, int variance) {
 	Partner *p = battler(side), *d = battler(1 - side);
@@ -147,7 +138,7 @@ static int damage(int side, const Move *m, int match, bool critical, int varianc
 	int boost = stages[side][stat], guard = stages[1 - side][stat + 1];
 	int attack = stat_value(p, stat, critical ? max2(0, boost) : boost);
 	int defense = stat_value(d, stat + 1, critical ? min2(0, guard) : guard);
-	int result = (2 * p->level / 5 + 2) * m->power * attack / defense / 50 + 2;
+	int64_t result = (int64_t)(2 * p->level / 5 + 2) * m->power * attack / defense / 50 + 2;
 	if (critical) {
 		result = result * 3 / 2;
 	}
@@ -166,7 +157,7 @@ static int damage(int side, const Move *m, int match, bool critical, int varianc
 	if (p->condition == BURNED && m->category == 0) {
 		result /= 2;
 	}
-	return max2(1, result);
+	return result > 1000000 ? 1000000 : max2(1, (int)result);
 }
 static void execute_move(int side) {
 	Partner *p = battler(side), *d = battler(1 - side);
@@ -181,6 +172,7 @@ static void execute_move(int side) {
 			used_move((int)(m - moves));
 		}
 	}
+	ability_event(side, AE_BEFORE, m, 0, false, 0);
 	strikeFrame = frame;
 	activeSide = side;
 	if (roll(100) >= m->accuracy) {
@@ -189,22 +181,41 @@ static void execute_move(int side) {
 	}
 	int match = m->category == 2 ? 4 : effectiveness(m->type, d);
 	bool critical = m->power && m->category != 2 && ability_of(d)->effect != CRIT_GUARD && !roll(16);
-	int dealt = min2(d->hp, damage(side, m, match, critical, 85 + roll(16)));
+	int amount = damage(side, m, match, critical, 85 + roll(16));
+	if (amount) {
+		amount = ability_event(side, AE_OUTGOING, m, match, critical, amount);
+		amount = ability_event(!side, AE_INCOMING, m, match, critical, amount);
+		if (!amount) {
+			match = 0;
+		}
+	}
+	int dealt = min2(d->hp, amount);
+	int before = d->hp;
 	d->hp -= dealt;
+	hp_response(!side, before, &(RuleChain){ 0 });
 	if (d->condition == FROZEN && m->type == FIRE_TYPE && dealt) {
 		d->condition = HEALTHY;
 	}
 	if (dealt && m->drain) {
 		p->hp = min2(ceiling_hp(p), p->hp + max2(1, (dealt * m->drain + 2048) / 4096));
 	}
+	int prior_hp = p->hp;
 	if (dealt && m->recoil) {
 		p->hp = max2(0, p->hp - max2(1, (dealt * m->recoil + 2048) / 4096));
 	}
 	if (m == &fallback) {
 		p->hp = max2(0, p->hp - max2(1, ceiling_hp(p) / 4));
 	}
+	hp_response(side, prior_hp, &(RuleChain){ 0 });
 	if (match) {
 		secondary(side, m);
+	}
+	if (dealt) {
+		ability_event(side, AE_HIT, m, match, critical, dealt);
+		ability_event(!side, AE_HURT, m, match, critical, dealt);
+		if (!d->hp) {
+			ability_event(side, AE_KO, m, match, critical, dealt);
+		}
 	}
 	Text modifier = !match ? "Immune" : match > 4 ? "Strong"
 			: match < 4							  ? "Resisted"
@@ -236,6 +247,7 @@ static void level_up(Partner *p) {
 	}
 }
 static void finish_round(void) {
+	clear_turn_limits();
 	phase = 0;
 	menu = COMMAND;
 	option = 0;
@@ -333,8 +345,13 @@ static void advance_turn(void) {
 	for (int i = 0; i < 2; i++) {
 		Partner *p = battler(i);
 		if (p->condition == BURNED || p->condition == POISONED) {
+			int hp = p->hp;
 			p->hp = max2(0, p->hp - max2(1, ceiling_hp(p) / 8));
+			hp_response(i, hp, &(RuleChain){ 0 });
 		}
+	}
+	for (int i = 0; i < 2; i++) {
+		trigger_ability(i, AE_END);
 	}
 	if (!lead.hp || !enemy.hp) {
 		phase = 4;
@@ -474,10 +491,9 @@ static void commands(uint32_t pressed, int tx, int ty) {
 		feedback_line("Choose another healthy teammate.");
 		return;
 	}
-	swap_partner(option);
+	change_battler(option);
 	play_clip(&call, cry[lead.id], false);
 	move_index = 0;
-	memset(stages[0], 0, sizeof stages[0]);
 	if (menu == REPLACE) {
 		finish_round();
 		return;

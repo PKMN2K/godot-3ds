@@ -7,6 +7,7 @@ const Project = preload("independent.gd")
 const Store = preload("project_store.gd")
 const Art = preload("independent_art.gd")
 const Tiles = preload("res://addons/map_painter/tiles.gd")
+const AbilityRules = preload("ability_rules.gd")
 const Battle = preload("battle_data.gd")
 const CONDITIONS := ["","sleep","paralysis","freeze","burn","poison"]
 const STAGES := ["","atk","def","spa","spd","spe"]
@@ -40,6 +41,7 @@ var asset_ids := {}
 var icon: Image
 var world_triangles := 0
 var battle := Battle.defaults({})
+var extended := false
 var types := Battle.TYPES.duplicate()
 
 func _fail(message: String) -> bool:
@@ -265,6 +267,7 @@ func _moves(moves: Dictionary) -> void:
 				move.get("chance",100),STAGES.find(move.get("stage","")),move.get("change",0),int(move.get("self",false)),
 				roundi(move.get("recoil",0.0)*4096.0),roundi(move.get("drain",0.0)*4096.0)]:
 			_word(value)
+		if extended: _word(int(move.get("contact",false)))
 
 func _traits() -> void:
 	_word(battle.natures.size())
@@ -283,6 +286,7 @@ func _traits() -> void:
 			"boost","pinch","immune","resist": _word(types.find(a.argument))
 			_: _word(0)
 		_word(a.amount)
+		if extended: AbilityRules.write(buffer,a.get("rules",[]),types)
 
 # Append evolutions after the maps so every referenced index can be validated by the game.
 func _evo_clause(method: int, val, refs: Dictionary) -> void:
@@ -375,7 +379,9 @@ func compile_world() -> bool:
 	var trainers := Context.read_table("trainers")
 	if maps.size()>64 or species.size()>512 or moves.size()>1024 or items.size()>128 or trainers.size()>512:
 		return _fail("Native limits are 64 maps, 512 species, 1,024 moves, 128 items and 512 trainers.")
-	_word(0x3645544d)
+	battle = Battle.local(cfg,species)
+	extended = AbilityRules.extended(battle.abilities,moves)
+	_word(0x3745544d if extended else 0x3645544d)
 	_word(data.uid.hex_to_int())
 	_word(Context.project_id.sha256_text().left(8).hex_to_int())
 	_text(cfg.title)
@@ -386,7 +392,6 @@ func compile_world() -> bool:
 	var starter := species.keys().find(cfg.starters[0])
 	for value in [asset_ids.get("hero",0),asset_ids.get("cover",0),cfg.funds,starter,maps.keys().find(cfg.home)]:
 		_word(value)
-	battle = Battle.local(cfg,species)
 	# Keep built-in type numbers fixed for status immunities and evolution.
 	types = Battle.TYPES.duplicate()
 	for type in battle.types:

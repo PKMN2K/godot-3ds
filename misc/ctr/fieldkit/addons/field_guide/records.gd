@@ -141,6 +141,8 @@ static func validate(table: String, row: Dictionary, available_types := []) -> S
 				return "Check the stage and change fields."
 			if row.has("status") and row.status not in ["sleep", "paralysis", "freeze", "burn", "poison"]:
 				return "Unknown status effect."
+			if not row.get("contact", false) is bool:
+				return "Contact must be true or false."
 			if not row.get("self", false) is bool or not _integer(row.get("priority", 0), -7, 7) or not _integer(row.get("chance", 100)):
 				return "Check self, priority and chance."
 			for effect in ["drain", "recoil"]:

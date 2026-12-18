@@ -218,6 +218,8 @@ EDITOR_FILES = {
     "mte/map_tools.gd",
     "mte/map_panel.gd",
     "mte/database.gd",
+    "mte/ability_rules.gd",
+    "mte/ability_editor.gd",
     "mte/battle_data.gd",
     "mte/battle_editor.gd",
     "mte/type_chart.gd",

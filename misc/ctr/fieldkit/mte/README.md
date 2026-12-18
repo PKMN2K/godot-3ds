@@ -151,7 +151,7 @@ Choose **Database → Abilities**, **Natures**, **Types** or **Type chart**. Pre
 
 | Editor | Standalone | New from 3DS (Omega Ruby Rev 2) |
 | --- | --- | --- |
-| Abilities | Add or duplicate up to 2,048 entries. Set an effect, target and percentage where applicable. The description is an editor note. | Edit the English name and description of any of the 191 ability IDs. Each ID keeps its original effect. |
+| Abilities | Add or duplicate up to 2,048 entries. Combine a passive effect with up to eight triggered rules. The description is an editor note. | Edit the English name and description of any of the 191 ability IDs. Each ID keeps its original effect. |
 | Natures | Start with 25 natures and expand to 256. Choose a raised stat and a different lowered stat, or select Neutral. | Edit the English names and stat modifiers of the 25 original slots. Flavor preferences stay tied to the original slots. |
 | Types | Expand from 18 to 64. New types start neutral in both directions. Select them in Pokémon, Moves and evolution conditions. | Rename the 18 English type labels. Existing type icons and special rules stay attached to their IDs. |
 | Type chart | Edit every attacking and defending pair, including new types. | Edit all 324 matchups in the original battle table. |
@@ -162,6 +162,44 @@ Choose **Database → Abilities**, **Natures**, **Types** or **Type chart**. Pre
 - Natures raise one stat by 10% and lower another by 10%, rounding down. HP is unchanged. Standalone partners default to the first nature (Hardy in a new project) and their primary ability. Choose a fixed nature or **Random**, and choose a fixed ability slot or **Random regular** for each species. The game remembers each partner’s nature and slot. If an evolution has no matching slot it uses its primary ability.
 - Standalone abilities can boost damage of a type, boost it at one-third HP or less, reduce or prevent damage of a type, raise a stat, prevent a condition or block critical hits. Earlier standalone projects keep their ability names and start with **No effect**. Choose the desired behavior in **Abilities**.
 - Use **Playtest → Validate project**, then build with the matching editor and runtime. Open the standalone party screen with **L** to see names and stats. Cartridge projects require the original image and matching MapWorkshop. Test modified images in a separate Azahar profile.
+
+### Advanced abilities in standalone projects
+
+Choose **Database → Abilities**, select an ability or add one, and open **Advanced rules**. Choose **Static Charge** from the preset list and click **+ Add rule**. It has a 30% chance to paralyze a contact attacker and raise the holder’s Speed one stage, at most once per turn. Both effects share one roll. Choose **Save changes** and assign the ability to the active slot in **Database → Pokémon**.
+
+**Database → Moves → Makes contact** is independent of move category. New projects mark Nudge as a contact move. Existing moves without a contact flag start unchecked. Try one contact and one non-contact move in a rebuilt game.
+
+The **Passive effect** stays active alongside the rules. Leave it at **No effect** for a purely triggered ability. Choose **Blank rule** for a new trigger. The limit is eight ordered rules per ability, with up to six conditions and six effects per rule. Select **All** or **Any** to combine conditions. An empty list always matches. Change the chance from 1 to 100%. Use the arrows to reorder rules or actions. **Copy rule** duplicates just the selected rule. **Duplicate** copies the entire saved ability.
+
+| Trigger | When it runs |
+|---|---|
+| Enter battle, switch out | Each incoming partner triggers entry. A voluntary switch runs the outgoing holder’s rule first. A new opposing partner leaves the current lead’s entry count intact. |
+| Before using a move | After the user can act and spends PP, before accuracy. |
+| Calculate damage dealt or taken | For a damaging hit after base damage and passive modifiers. Outgoing rules run before incoming ones. A 100% reduction blocks the hit. |
+| After dealing or taking damage, knock out a foe | After an actual damaging move. Only a conscious holder can activate. Knockout requires a direct move KO. |
+| HP falls to or below | Fires on crossing the chosen threshold from above. Includes recoil, chip and end-of-turn damage. |
+| Gain a status condition, end of turn | Status guards and type immunities apply first. End-of-turn rules follow burn and poison damage in a continuing round. |
+| Weather or terrain changes | The battle starts with map weather and the player’s tile. **Set weather** and **Set terrain** change battle conditions until replaced or the battle ends. Define their effects with rules. They leave map settings intact. |
+| Enter a map, complete a field step, roll a wild encounter | Only the active leader participates. Heal, cure or restore PP on arrival or a step. Multiply the tall-grass encounter chance by 0–200% on an encounter roll. |
+
+The first successful roll uses a turn, entry or battle allowance, even when the target resists an effect. Switching resets the entry allowance. A battle allowance follows each partner through switches and the opposing trainer’s whole team. Each rule can fire once per chain of reactions to prevent loops. HP effects use maximum HP. Chip leaves at least 1 HP. Stat changes use 1–6 stages and stay within −6 to +6. Day runs from 06:00 until 18:00 on the 3DS clock.
+
+#### Rule script
+
+**Rule script** and **Advanced rules** edit the same list. Use **Show command reference** for commands, argument names and the project’s type IDs. Each block begins with `on event chance limit all|any`. For a threshold event append the HP percentage. Place conditions before effects. For example, this ability can retaliate on contact and recover once when HP falls to 33% or less.
+
+```text
+on hurt 30 turn all
+if contact yes
+do inflict foe paralysis
+do raise self spe 1
+
+on threshold 100 battle all 33
+do heal self 25
+do cure self
+```
+
+Use **Save changes** or **Ctrl+S** to store the draft. Errors keep the text available for correction. **Revert** restores the saved ability. The compiler accepts the documented commands only. It packs them into the 3DS game and the project stores the rules in its regular checkpoints. No external script files are needed. Rebuild with the matching runtime. These controls are exclusive to standalone projects.
 
 ## Edit Pokémon and Pokédex entries
 
@@ -227,7 +265,7 @@ To use a scene, choose a named .blend or .obj with its materials, then select yo
 - Hold L or R to orbit the player, or drag on the lower map. Press L and R together to face north. Press Select or tap the partner portrait to cycle between walking, street-level and overhead views. Stereoscopic output is disabled.
 - In battle use the D-pad and A or touch a command. Fight opens up to four moves. Select a move to use it. B returns to commands. Bag offers the first available healing and capture items. Capture and escape work only in wild battles. Party switches the lead. The first six partners travel with you. Extra catches go to storage. Select a healthy partner at a terminal to exchange it with your lead. Healing events restore the traveling party and PP.
 - The native singles engine uses move priority, Speed, accuracy, physical and special stats, the project type chart, same-type bonuses, critical hits, PP and experience yield. The move form edits priority and condition chance. Advanced JSON supports stage changes, self targeting for secondary effects, drain and recoil. Conditions include sleep, paralysis, freeze, burn and poison.
-- This is an original engine with its own test content. Current simplifications include fixed IVs of 15, no EV investment, one cubic growth curve, automatic use of the four most recently learned moves and XP for the active partner. Held items can trigger evolution. Doubles, held-item battle effects, custom scripts, imported skeletal animation and audio remain outside this version. The in-game font is designed for English.
+- This is an original engine with its own test content. Current simplifications include fixed IVs of 15, no EV investment, one cubic growth curve, automatic use of the four most recently learned moves and XP for the active partner. Held items can trigger evolution. The ability language supports the triggers and effects listed above. Doubles, held-item battle effects, general-purpose game scripts and imported skeletal animation remain outside this version. The in-game font is designed for English.
 - Limits include 64 maps of up to 256 × 256 cells, 256 events and 128 encounter entries per map, 512 species, 1,024 moves, 128 items, 512 trainers, 512 total party and stored creatures, 255 native graphics, 100,000 total triangles across assigned models and 12 MiB of compiled data.
 - Every new project generates a five-digit ID between E0000 and EFFFF. Check the displayed title ID before installing, since independently generated IDs can collide. Save files on the emulated SD card use the installation and project identifiers. Keep table and event order stable for compatible updates. The CIA uses a test signature. Hardware installation is unverified.
 

@@ -47,6 +47,7 @@
 #define MAX_MOVES 1024
 #define MAX_EVENTS 256
 #define WORLD_MAGIC 0x3645544d
+#define RULES_MAGIC 0x3745544d
 #define MAGIC 0x3245544d
 typedef uint16_t Pixel;
 typedef const char *Text;
@@ -66,7 +67,7 @@ typedef struct {
 typedef struct {
 	Text name;
 	int power, accuracy, pp, category, type, priority;
-	int condition, chance, stage, change, self, recoil, drain;
+	int condition, chance, stage, change, self, recoil, drain, contact;
 } Move;
 typedef struct {
 	uint32_t level, move;
@@ -85,7 +86,8 @@ enum { NO_EFFECT,
 	CRIT_GUARD };
 typedef struct {
 	Text name;
-	int effect, argument, percent;
+	int effect, argument, percent, count;
+	const void *rules;
 } Ability;
 typedef struct {
 	Text name, types;
@@ -259,9 +261,11 @@ static int in_map(int id, int x, int y) {
 static const Cell *cell(const Map *m, int x, int y) {
 	return m->cells + y * m->w + x;
 }
+#include "ability_data.h"
 #include "evolution_data.h"
 static int load_world(void) {
-	if (!open_world() || word() != WORLD_MAGIC) {
+	uint32_t format = open_world() ? word() : 0;
+	if (format != WORLD_MAGIC && format != RULES_MAGIC) {
 		return 0;
 	}
 	game.magic = MAGIC;
@@ -316,6 +320,7 @@ static int load_world(void) {
 		m->self = bounded(0, 1);
 		m->recoil = bounded(0, 4096);
 		m->drain = bounded(0, 4096);
+		m->contact = format == RULES_MAGIC ? bounded(0, 1) : 0;
 	}
 	num_natures = bounded(25, MAX_NATURES);
 	for (int i = 0; i < num_natures; i++) {
@@ -340,6 +345,9 @@ static int load_world(void) {
 			a->argument = bounded(0, num_types - 1);
 		}
 		a->percent = bounded(1, 100);
+		if (format == RULES_MAGIC && !read_rules(a)) {
+			return 0;
+		}
 	}
 	num_species = bounded(1, MAX_SPECIES);
 	if (game.id >= num_species) {
@@ -800,6 +808,9 @@ enum { COMMAND,
 	SWITCH,
 	REPLACE };
 static int menu, option, escapes, stages[2][6], enemyFirst;
+static int ability_event(int side, int event, const Move *move, int match, bool critical, int value);
+static void trigger_ability(int side, int event);
+static void open_battle(bool first);
 static void challenge(int idx, int level) {
 	if (trainer_id < 0 || !party_index) {
 		for (int i = 0; i < team_size(); i++) {
@@ -816,6 +827,7 @@ static void challenge(int idx, int level) {
 		memset(stages[0], 0, sizeof stages[0]);
 	}
 	feedback_line("Choose a command.");
+	open_battle(trainer_id < 0 || party_index == 0);
 }
 static void next_trainer(void) {
 	Member m = trainers[trainer_id].party[party_index];
@@ -917,6 +929,7 @@ static void enter_map(int id, int x, int y, bool first) {
 	if ((exit_action | to->entry) & 2) {
 		rest_team();
 	}
+	trigger_ability(0, AE_MAP);
 	if ((exit_action | to->entry) & 1) {
 		char messages[512];
 		snprintf(messages, sizeof messages, "%s%s%s", (exit_action & 1) ? from->farewell : "",
@@ -980,6 +993,7 @@ static void atlas_input(uint32_t down, int tx, int ty) {
 }
 
 static void arrive(void) {
+	trigger_ability(0, AE_STEP);
 	const Map *m = maps + game.map;
 	for (int j = 0; j < m->n; j++) {
 		const Event *v = m->events + j;
@@ -1007,7 +1021,11 @@ static void arrive(void) {
 			}
 		}
 	}
-	if (m->ne && cell(m, game.x, game.y)->detail == 11 && roll(100) < m->chance) {
+	if (m->ne && cell(m, game.x, game.y)->detail == 11) {
+		int chance = ability_event(0, AE_ENCOUNTER, NULL, 0, false, m->chance);
+		if (roll(100) >= chance) {
+			return;
+		}
 		int total = 0;
 		for (int i = 0; i < m->ne; i++) {
 			total += m->wild[i].weight;
@@ -1382,7 +1400,7 @@ static void nav(void) {
 	center(bottom, 81, 164, m->name, 1, WHITE, 22);
 	const Species *smon = species + lead.id;
 	panel(bottom, 164, 30, 149, 151, INK);
-	center(bottom, 239, 42, "PARTNER", 1, CYAN, 19);
+	center(bottom, 239, 42, frame < field_until ? ability_of(&lead)->name : "PARTNER", 1, CYAN, 19);
 	creature(bottom, lead.id, 239, 103, 52);
 	center(bottom, 239, 115, smon->name, 2, WHITE, 11);
 	snprintf(s, sizeof s, "Lv %d    %d / %d HP", lead.level, lead.hp, max_hp(lead.id, lead.level));
