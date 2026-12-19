@@ -155,7 +155,7 @@ func _build(row: Dictionary) -> void:
 	var art := Art.new()
 	for key in assets:
 		if key!="hero" and not key.begins_with("actor:") and not key.begins_with("tile:"): continue
-		var entry := art.resolve(assets[key])
+		var entry := art.resolve(assets[key],key)
 		if entry.is_empty(): continue
 		var slot: String = key.right(1) if key.begins_with("tile:") else key
 		var floor_tile := slot in Brush.GROUND

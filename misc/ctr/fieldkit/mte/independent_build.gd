@@ -181,7 +181,7 @@ func _partners(data: Dictionary, slots: Array) -> bool:
 		var animated: bool = ref.get("animated",false)
 		var rig := Rig.new()
 		var source := Art.new()
-		var model := rig.load_model(ref,"",true) if animated else source.resolve(ref)
+		var model := rig.load_model(ref,"",true) if animated else source.resolve(ref,slot)
 		if model.is_empty(): return _fail(slot+": "+(rig.error if animated else source.error))
 		var world := buffer
 		buffer = StreamPeerBuffer.new()
@@ -238,7 +238,7 @@ func _art(data: Dictionary,species: Dictionary) -> bool:
 	for slot in entries:
 		var entry: Dictionary
 		if data.assets.has(slot):
-			entry = art.resolve(data.assets[slot])
+			entry = art.resolve(data.assets[slot],slot)
 			if entry.is_empty():
 				return _fail(slot+": "+art.error)
 		else:

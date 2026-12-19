@@ -77,7 +77,7 @@ func _load_art() -> void:
 	for key in assets:
 		if key != "hero" and not key.begins_with("tile:"):
 			continue
-		var entry := art.resolve(assets[key])
+		var entry := art.resolve(assets[key],key)
 		if not entry.is_empty():
 			var code: String = "spawn" if key == "hero" else key.right(1)
 			if key != "hero" and entry.has("role"):

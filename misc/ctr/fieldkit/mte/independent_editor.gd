@@ -181,12 +181,11 @@ func _load_form() -> void:
 		status.text = "Save settings to keep the battle animation change.")
 	watercolor = CheckBox.new()
 	watercolor.text = "Watercolor and ink"
-	watercolor.tooltip_text = "Keep the painted shading and draw a moving ink contour around this model."
+	watercolor.tooltip_text = "On by default for character GLBs. Uncheck for standard lighting on this model."
 	right.add_child(watercolor)
 	watercolor.toggled.connect(func(on):
 		var current: Dictionary = cfg.standalone.assets.get(_key(),{})
-		if on: current.watercolor = true
-		else: current.erase("watercolor")
+		current.watercolor = on
 		_preview()
 		status.text = "Save settings to keep the model style.")
 	_label(right,"Tile libraries",true)
@@ -317,8 +316,8 @@ func _preview() -> void:
 	if not current.is_empty():
 		if Project.character_glb(_key(),current.file):
 			watercolor.show()
-			watercolor.set_pressed_no_signal(current.get("watercolor",false))
-		var entry := art.resolve(current)
+			watercolor.set_pressed_no_signal(Project.character_watercolor(current))
+		var entry := art.resolve(current,_key())
 		if not entry.is_empty():
 			_show_image(entry)
 			if _key().begins_with("species:") and entry.has("actions"):
@@ -342,9 +341,10 @@ func _bind(binding: Dictionary) -> void:
 	if Project.image_only(_key()) and binding.file.get_extension() not in Project.Sequence.IMAGES:
 		status.text = "Use a PNG, JPG or WebP image here."
 		return
-	if Project.character_glb(_key(),binding.file) and cfg.standalone.assets.get(_key(),{}).get("watercolor",false):
-		binding.watercolor = true
-	var entry := art.resolve(binding)
+	var prior: Dictionary = cfg.standalone.assets.get(_key(),{})
+	if Project.character_glb(_key(),binding.file) and prior.has("watercolor") and not binding.has("watercolor"):
+		binding.watercolor = prior.watercolor
+	var entry := art.resolve(binding,_key())
 	if entry.is_empty():
 		status.text = art.error
 		return

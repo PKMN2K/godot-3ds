@@ -236,9 +236,9 @@ func _collect(node: Node, parent: Transform3D, list: Array) -> void:
 	for child in node.get_children():
 		_collect(child,parent,list)
 
-func resolve(binding: Dictionary) -> Dictionary:
+func resolve(binding: Dictionary, slot := "") -> Dictionary:
 	var path: String = binding.file
-	var painted: bool = binding.get("watercolor",false)
+	var painted := Project.character_glb(slot,path) and Project.character_watercolor(binding)
 	var key := path + "/" + str(int(binding.get("brush",0))) + ("/ink" if painted else "")
 	if cache.has(key):
 		return cache[key]

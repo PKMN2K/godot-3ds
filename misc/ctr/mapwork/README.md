@@ -241,7 +241,9 @@ Use a readable 2 GiB Omega Ruby Rev 2 image. You can also set `MTE_OR_RUBY_IMAGE
 
 ### Watercolor and ink
 
-Open **Assets → Game artwork**, choose a player, NPC or partner with a GLB assigned, then check **Watercolor and ink**. Choose **Save settings** and rebuild the CIA. The setting belongs to that assignment. It survives checkpoints and replacement GLBs. Uncheck it to restore standard lighting. Existing projects keep their current appearance until you select this option.
+**Watercolor and ink** is the standalone default for player, NPC and partner GLBs, including static models and animated rigs. Rebuild an existing project to apply it to models without a saved style. No reimport is needed. Both CIA modes use the same default. Terrain, flat images and HOME Menu artwork keep their own rendering.
+
+To use standard lighting on one model, open **Assets → Game artwork**, choose its assignment, uncheck **Watercolor and ink**, choose **Save settings** and rebuild. Your choice stays with the assignment across checkpoints and replacement GLBs. Older releases saved no setting when the box was unchecked. To keep standard lighting on those models, uncheck the box once in the updated editor and save.
 
 Use a GLB with the finished paint in the embedded base colour texture, smooth vertex normals and consistent outward faces. Blender’s procedural nodes, brush pressure groups and Solidify modifier do not travel in a basic GLB. Leave any separate outline shell out of the export. The game preserves the painted lighting, applies its time and weather tint and draws the contour around the moving mesh. Inspect the introduction, idle camera and attacks on both displays in Azahar. The small editor and touch screen previews use a simplified outline.
 

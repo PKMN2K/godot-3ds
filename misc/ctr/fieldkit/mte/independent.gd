@@ -62,6 +62,11 @@ static func image_only(slot: String) -> bool:
 static func character_glb(slot: String, path: String) -> bool:
 	return path.ends_with(".glb") and (slot=="hero" or slot.begins_with("actor:") or slot.begins_with("species:"))
 
+# Only character GLBs use this setting. An omitted key also covers older
+# assignments. A saved false is a deliberate choice of standard lighting.
+static func character_watercolor(binding: Dictionary) -> bool:
+	return binding.get("watercolor",true)
+
 static func slots(species: Dictionary) -> Dictionary:
 	var result := {"icon":"Launcher icon","cover":"Title background","hero":"Player"}
 	for i in TERRAIN.length():

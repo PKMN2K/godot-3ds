@@ -103,6 +103,11 @@ func test_partners(dir: String) -> void:
 	for i in panel.slot.item_count:
 		if panel.slot.get_item_metadata(i)==key: panel.slot.select(i)
 	panel._bind(ref)
+	check(panel.watercolor.visible and panel.watercolor.button_pressed and not ref.has("watercolor"),"New GLBs inherit watercolor")
+	for slot in ["hero","actor:trainer",key]:
+		var preview := panel.art.resolve(ref,slot)
+		check(preview.get("ink",[]).size()==3,"Default character preview "+slot)
+	check(panel.art.resolve(ref,"tile:t").ink.is_empty(),"Sharing a file with terrain must not paint the terrain")
 	check(panel.animate.visible and panel.animate.button_pressed and "Pounce" in panel.animate.tooltip_text,"Recognize embedded partner actions")
 	panel.animate.button_pressed = false
 	check(not ref.has("animated") and panel._save(),"Keep a static GLB assignment")
@@ -112,9 +117,7 @@ func test_partners(dir: String) -> void:
 	check(old.decode_u32(0)==0x3745544d,"Static partner preserves MTE7 ability rules")
 	panel.animate.button_pressed = true
 	check(panel._save(),panel.status.text)
-	check(panel.watercolor.visible and not panel.watercolor.button_pressed,"Painted rendering is a per-model choice")
-	panel.watercolor.button_pressed=true
-	check(panel._save() and Context.read_table("adventure").standalone.assets[key].watercolor,"Persist painted appearance")
+	check(not Context.read_table("adventure").standalone.assets[key].has("watercolor"),"Keep unmarked assignments intact")
 	var painted := Rig.new()
 	var art := painted.load_model(ref,"",true)
 	if not check(not art.is_empty(),painted.error): return
@@ -130,10 +133,25 @@ func test_partners(dir: String) -> void:
 		check((u>>9 | (v>>9)<<7)==art.ink[vertex],"Normal did not survive UV packing")
 		check((u&511)==int(512*art.faces[vertex*5+3]) and (v&511)==int(512*art.faces[vertex*5+4]),"Changed UV")
 	check(build.compile_world(),build.error)
-	panel._bind({"file":asset.path})
-	check(panel.watercolor.button_pressed,"GLB replacement lost its assigned style")
+	var inherited := build.buffer.data_array
 	panel.watercolor.button_pressed=false
-	check(panel._save() and not Context.read_table("adventure").standalone.assets[key].has("watercolor"),"Restore default lighting")
+	check(panel._save() and Context.read_table("adventure").standalone.assets[key].get("watercolor",true)==false,"Save lighting override")
+	check(build.compile_world() and build.buffer.data_array!=inherited,"Standard lighting changes the build")
+	var standard := build.buffer.data_array
+	panel._load_form()
+	for i in panel.slot.item_count:
+		if panel.slot.get_item_metadata(i)==key: panel.slot.select(i)
+	panel._preview()
+	check(not panel.watercolor.button_pressed and not panel.dirty(),"Reload the lighting override")
+	panel._bind({"file":asset.path})
+	check(not panel.watercolor.button_pressed and panel._save(),"Replacement GLB keeps standard lighting")
+	var unpainted := Rig.new().load_model(panel.cfg.standalone.assets[key],"",true)
+	check(unpainted.ink.is_empty() and panel.art.resolve(panel.cfg.standalone.assets[key],key).ink.is_empty(),"Respect the override on both paths")
+	check(build.compile_world() and build.buffer.data_array==standard,"Replacement preserves the lighting override")
+	panel.watercolor.button_pressed=true
+	panel._bind({"file":asset.path})
+	check(panel.watercolor.button_pressed and panel._save() and Context.read_table("adventure").standalone.assets[key].watercolor,"Persist painted appearance")
+	check(build.compile_world() and build.buffer.data_array==inherited,"Inherited style matches explicit watercolor")
 	panel.free()
 	var rig := Rig.new()
 	var model := rig.load_model(ref,"",true)
@@ -189,6 +207,7 @@ func test_model(dir: String, args: PackedStringArray) -> void:
 	DirAccess.make_dir_absolute(temp)
 	var obj := rig.load_model(ref,temp)
 	if not check(not obj.is_empty(),rig.error): return
+	check(obj.ink.size()==obj.faces.size()/16*3,"Trainer rigs inherit watercolor")
 	check(rig.influences.size()==obj.faces.size()/16*24,"Four bones and four weights per corner")
 	var rest := temp.path_join("rest.p3a")
 	var clip := Motion.read_clip(rest,rig.names)
