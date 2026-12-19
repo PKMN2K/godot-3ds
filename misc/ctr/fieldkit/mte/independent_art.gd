@@ -95,7 +95,30 @@ func kit(relative: String) -> Dictionary:
 	kits[relative] = {"all":brushes}
 	return kits[relative]
 
-func _glb(relative: String, rig = null, preview := "") -> Dictionary:
+# Reserve the larger cells for materials with the most geometry. Repeated
+# limbs can use a single sheet without reordering triangles or bone weights.
+static func _paint_cells(surfaces: Array) -> Dictionary:
+	var cost := {}
+	for surface in surfaces:
+		var ids = surface.arrays[Mesh.ARRAY_INDEX]
+		var count: int = ids.size() if ids != null else surface.arrays[Mesh.ARRAY_VERTEX].size()
+		cost[surface.mat] = cost.get(surface.mat,0)+count
+	var keys := cost.keys()
+	keys.sort_custom(func(a,b): return cost[a]>cost[b])
+	if keys.size()==1: return {keys[0]:Rect2i(0,0,512,512)}
+	var cells := {}
+	var large := mini(keys.size(),floori((16-keys.size())/3.0))
+	for i in keys.size():
+		var block := i if i<large else large+(i-large)/4
+		var origin := Vector2i(block%2,block/2)*256
+		var side := 256 if i<large else 128
+		if i>=large:
+			var sub := (i-large)%4
+			origin+=Vector2i(sub%2,sub/2)*128
+		cells[keys[i]]=Rect2i(origin,Vector2i(side,side))
+	return cells
+
+func _glb(relative: String, rig = null, preview := "", painted := false) -> Dictionary:
 	var data := FileAccess.get_file_as_bytes(Context.root.path_join(relative))
 	if data.size() < 24 or data.decode_u32(0) != 0x46546c67 or data.decode_u32(4) != 2 or data.decode_u32(8) != data.size() or data.decode_u32(16) != 0x4e4f534a or data.decode_u32(12) > data.size()-20:
 		return _fail("Choose a self-contained GLB 2.0 file.")
@@ -129,6 +152,10 @@ func _glb(relative: String, rig = null, preview := "") -> Dictionary:
 	if surfaces.is_empty() or surfaces.size() > 16:
 		return _fail("Use 1 to 16 triangle surfaces per GLB.")
 	var side := 1 if surfaces.size() == 1 else (2 if surfaces.size() <= 4 else 4)
+	if painted: side=4
+	var cells := _paint_cells(surfaces) if painted else {}
+	var filled := {}
+	var ink := PackedInt32Array()
 	var tex := Image.create(side*128,side*128,false,Image.FORMAT_RGBA8)
 	var low := Vector3(INF,INF,INF)
 	var high := -low
@@ -137,20 +164,28 @@ func _glb(relative: String, rig = null, preview := "") -> Dictionary:
 		var surface: Dictionary = surfaces[index]
 		var mat = surface.mat
 		var offset := Vector2i(index % side,index / side)*128
-		var color := Color.WHITE
-		var image: Image
-		if mat is BaseMaterial3D:
-			color = mat.albedo_color
-			if mat.albedo_texture:
-				image = mat.albedo_texture.get_image()
-		if image and not image.is_empty():
-			if image.is_compressed() and image.decompress() != OK:
-				return _fail("Use an uncompressed base-color texture.")
-			image.convert(Image.FORMAT_RGBA8)
-			image.resize(128,128,Image.INTERPOLATE_BILINEAR)
-			tex.blit_rect(image,Rect2i(0,0,128,128),offset)
-		else:
-			tex.fill_rect(Rect2i(offset,Vector2i(128,128)),color)
+		var cell: Rect2i = cells[mat] if painted else Rect2i(offset,Vector2i(128,128))
+		if not filled.has(cell):
+			filled[cell]=true
+			var color := Color.WHITE
+			var image: Image
+			if mat is BaseMaterial3D:
+				color = mat.albedo_color
+				if mat.albedo_texture:
+					image = mat.albedo_texture.get_image()
+			if image and not image.is_empty():
+				if image.is_compressed() and image.decompress() != OK:
+					return _fail("Use an uncompressed base-color texture.")
+				image.convert(Image.FORMAT_RGBA8)
+				image.resize(cell.size.x,cell.size.y,Image.INTERPOLATE_LANCZOS if painted else Image.INTERPOLATE_BILINEAR)
+				tex.blit_rect(image,Rect2i(Vector2i.ZERO,cell.size),cell.position)
+			else:
+				tex.fill_rect(cell,color)
+		var normals = surface.arrays[Mesh.ARRAY_NORMAL]
+		var normal_matrix := Basis.IDENTITY
+		if painted and normals!=null:
+			if absf(surface.transform.basis.determinant())<1e-20: return _fail("Check the scale of the painted mesh.")
+			normal_matrix=surface.transform.basis.inverse().transposed()
 		var verts = surface.arrays[Mesh.ARRAY_VERTEX]
 		var ids = surface.arrays[Mesh.ARRAY_INDEX]
 		var uv = surface.arrays[Mesh.ARRAY_TEX_UV]
@@ -165,20 +200,31 @@ func _glb(relative: String, rig = null, preview := "") -> Dictionary:
 				var coord: Vector2 = uv[k] if uv != null else Vector2.ZERO
 				if not pos.is_finite() or not coord.is_finite():
 					return _fail("Invalid mesh coordinates.")
-				coord = (Vector2(offset) + Vector2.ONE*0.5 + coord.clamp(Vector2.ZERO,Vector2.ONE)*127.0)/(side*128.0)
+				coord = (Vector2(cell.position) + Vector2.ONE*0.5 + coord.clamp(Vector2.ZERO,Vector2.ONE)*(cell.size.x-1))/(side*128.0)
 				low = low.min(pos)
 				high = high.max(pos)
 				tri.append(pos)
 				points.append_array(PackedFloat32Array([pos.x,pos.y,pos.z,coord.x,coord.y]))
 			var normal := (tri[2]-tri[0]).cross(tri[1]-tri[0]).normalized()
-			points.append(0.69+0.31*maxf(0,normal.dot(Vector3(-0.4,0.8,0.45).normalized())))
+			if painted:
+				# Preserve the hand-painted light. Pack smooth normals for the
+				# second draw into the spare seven bits per UV component.
+				points.append(1.0)
+				for j in 3:
+					var k: int = ids[face+j] if ids != null else face+j
+					var n: Vector3 = (normal_matrix*normals[k]).normalized() if normals!=null else normal
+					if not n.is_finite(): return _fail("Invalid painted mesh normal.")
+					var oct := n.octahedron_encode() if not n.is_zero_approx() else Vector2(0.5,0.5)
+					ink.append(roundi(oct.x*127) | (roundi(oct.y*127)<<7))
+			else:
+				points.append(0.69+0.31*maxf(0,normal.dot(Vector3(-0.4,0.8,0.45).normalized())))
 	if points.is_empty() or (high-low).length() < 0.0001:
 		return _fail("Empty model.")
 	for i in range(0,points.size(),16):
 		for j in [0,5,10]:
 			for k in 3:
 				points[i+j+k] -= low[k]
-	return {"name":"GLB","actions":actions,"low":low,"size":high-low,"faces":points,"tex":tex}
+	return {"name":"GLB","ink":ink,"actions":actions,"low":low,"size":high-low,"faces":points,"tex":tex}
 
 func _collect(node: Node, parent: Transform3D, list: Array) -> void:
 	if node is Node3D:
@@ -192,7 +238,8 @@ func _collect(node: Node, parent: Transform3D, list: Array) -> void:
 
 func resolve(binding: Dictionary) -> Dictionary:
 	var path: String = binding.file
-	var key := path + "/" + str(int(binding.get("brush",0)))
+	var painted: bool = binding.get("watercolor",false)
+	var key := path + "/" + str(int(binding.get("brush",0))) + ("/ink" if painted else "")
 	if cache.has(key):
 		return cache[key]
 	if not Project.media_path(path):
@@ -207,7 +254,7 @@ func resolve(binding: Dictionary) -> Dictionary:
 			return _fail("Unknown brush.")
 		entry = set_data.all[i]
 	elif path.ends_with(".glb"):
-		entry = _glb(path)
+		entry = _glb(path,null,"",painted)
 	else:
 		var image := Sequence.image(path)
 		if not image or maxi(image.get_width(),image.get_height()) > 4096:
@@ -228,6 +275,7 @@ static func thumbnail(entry: Dictionary, ground: bool, edge := 48) -> Image:
 	var result := Image.create(edge,edge,false,Image.FORMAT_RGBA8)
 	var size: Vector3 = entry.size
 	var p: PackedFloat32Array = entry.faces
+	var painted: bool = not entry.get("ink",PackedInt32Array()).is_empty()
 	var z := PackedFloat32Array()
 	z.resize(edge*edge)
 	z.fill(-INF)
@@ -261,8 +309,15 @@ static func thumbnail(entry: Dictionary, ground: bool, edge := 48) -> Image:
 					continue
 				var at := uv[0]*w+uv[1]*u+uv[2]*v
 				var color := tex.get_pixel(clampi(int(at.x*tex.get_width()),0,tex.get_width()-1),clampi(int(at.y*tex.get_height()),0,tex.get_height()-1))
+				if painted and color.a<0.45: continue
 				color *= p[start+15]
 				color.a = 1
 				result.set_pixel(x,y,color)
 				z[y*edge+x] = h
+	if painted:
+		for y in range(1,edge-1):
+			for x in range(1,edge-1):
+				var i:=y*edge+x
+				if z[i]==-INF and (z[i+1]!=-INF or z[i-1]!=-INF or z[i+edge]!=-INF or z[i-edge]!=-INF):
+					result.set_pixel(x,y,Color("141b1c"))
 	return result

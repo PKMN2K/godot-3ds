@@ -1,12 +1,15 @@
 ; Coordinates are in local space. The first matrix places a reusable mesh
 ; in the world and the second projects that world onto the rotated upper LCD.
-.fvec model[3], camera[4], tint
+.fvec model[3], camera[4], tint, paint
 .constf unit(0.0, 1.0, 0.00392156863, 0.0)
 .out pos position
 .out uv texcoord0
 .out col color
 .proc main
-    mov r0.xyz, v0
+    ; paint.xy unpack a signed hull offset, zero for ordinary geometry.
+    mul r3.xyz, paint.xxxx, v2
+    add r3.xyz, paint.yyyy, r3
+    add r0.xyz, r3, v0
     mov r0.w, unit.yyyy
     dp4 r1.x, model[0], r0
     dp4 r1.y, model[1], r0
@@ -18,7 +21,10 @@
     dp4 pos.w, camera[3], r1
     mov uv.xy, v1
     mov uv.zw, unit.xyxy
-    mul r2, unit.zzzz, v2
+    ; paint.zw select vertex shading, original pigment or carbon ink.
+    mul r2.xyz, paint.zzzz, v2
+    add r2.xyz, paint.wwww, r2
+    mul r2.w, unit.zzzz, v2
     mul col, tint, r2
     end
 .end

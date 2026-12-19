@@ -59,6 +59,9 @@ const IMPACTS := ["hit:physical","hit:special"]
 static func image_only(slot: String) -> bool:
 	return slot in HomeArt.SIZES or slot=="cover" or slot in IMPACTS
 
+static func character_glb(slot: String, path: String) -> bool:
+	return path.ends_with(".glb") and (slot=="hero" or slot.begins_with("actor:") or slot.begins_with("species:"))
+
 static func slots(species: Dictionary) -> Dictionary:
 	var result := {"icon":"Launcher icon","cover":"Title background","hero":"Player"}
 	for i in TERRAIN.length():
@@ -146,6 +149,8 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 		if not choices.has(slot) or not ref is Dictionary or not ref.get("file") is String or not media_path(ref.file) or not is_integer(ref.get("brush",0), 127):
 			return "Invalid artwork for " + str(slot)
 		var rel: String = ref.file
+		if ref.has("watercolor") and (not ref.watercolor is bool or not character_glb(slot,rel)):
+			return "Watercolor and ink requires a character GLB."
 		if ref.has("animated") and (not ref.animated is bool or not slot.begins_with("species:") or not rel.ends_with(".glb")):
 			return "Only partner GLBs support embedded battle animations."
 		if image_only(slot) and not Sequence.valid_path(rel):

@@ -18,6 +18,7 @@ var apply: Button
 var preview: TextureRect
 var assigned: Label
 var animate: CheckBox
+var watercolor: CheckBox
 var dialog := FileDialog.new()
 var action := ""
 var pending := ""
@@ -178,6 +179,16 @@ func _load_form() -> void:
 		if on: current.animated = true
 		else: current.erase("animated")
 		status.text = "Save settings to keep the battle animation change.")
+	watercolor = CheckBox.new()
+	watercolor.text = "Watercolor and ink"
+	watercolor.tooltip_text = "Keep the painted shading and draw a moving ink contour around this model."
+	right.add_child(watercolor)
+	watercolor.toggled.connect(func(on):
+		var current: Dictionary = cfg.standalone.assets.get(_key(),{})
+		if on: current.watercolor = true
+		else: current.erase("watercolor")
+		_preview()
+		status.text = "Save settings to keep the model style.")
 	_label(right,"Tile libraries",true)
 	kit = OptionButton.new()
 	brush = OptionButton.new()
@@ -300,9 +311,13 @@ func _show_image(entry: Dictionary) -> void:
 func _preview() -> void:
 	preview.texture = null
 	animate.hide()
+	watercolor.hide()
 	assigned.text = "Built-in artwork"
 	var current: Dictionary = cfg.standalone.assets.get(_key(),{})
 	if not current.is_empty():
+		if Project.character_glb(_key(),current.file):
+			watercolor.show()
+			watercolor.set_pressed_no_signal(current.get("watercolor",false))
 		var entry := art.resolve(current)
 		if not entry.is_empty():
 			_show_image(entry)
@@ -327,6 +342,8 @@ func _bind(binding: Dictionary) -> void:
 	if Project.image_only(_key()) and binding.file.get_extension() not in Project.Sequence.IMAGES:
 		status.text = "Use a PNG, JPG or WebP image here."
 		return
+	if Project.character_glb(_key(),binding.file) and cfg.standalone.assets.get(_key(),{}).get("watercolor",false):
+		binding.watercolor = true
 	var entry := art.resolve(binding)
 	if entry.is_empty():
 		status.text = art.error

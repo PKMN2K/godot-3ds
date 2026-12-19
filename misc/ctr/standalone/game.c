@@ -66,6 +66,10 @@ typedef struct {
 	Vertex vertices[3];
 	uint16_t light;
 } Face;
+// The 512-pixel atlas needs nine bits per UV. A painted GLB uses
+// the high seven bits of each word for an octahedral normal.
+enum { ART_PAINTED = 5,
+	TEXEL_MASK = 511 };
 typedef struct {
 	int w, h, count, custom;
 	const Pixel *pixels;
@@ -453,7 +457,7 @@ static int load_world(void) {
 		a->count = bounded(0, 8192);
 		// Ruby brushes use the existing RGB565 layout. The entire fixed
 		// terrain range must opt in together, including on streamed maps.
-		int tag = bounded(0, 4);
+		int tag = bounded(0, ART_PAINTED);
 		if (i == 1) {
 			ruby_terrain = tag == 4;
 		}
@@ -461,7 +465,11 @@ static int load_world(void) {
 			return 0;
 		}
 		a->custom = tag == 4 ? 1 : tag;
-		if (a->custom >= 2) {
+		if (tag == ART_PAINTED) {
+			if (i <= 11 || !a->count) {
+				return 0;
+			}
+		} else if (a->custom >= 2) {
 			int category = a->custom - 2;
 			if (a->count || i <= 11 || impact_art[category]) {
 				return 0;
@@ -929,14 +937,26 @@ static void rasterize(Pixel *dst, int id, int x, int y, int scale, int dir) {
 				if (height < depth[py * 400 + px]) {
 					continue;
 				}
-				int u = bound((int)(v[0].u * l + v[1].u * b + v[2].u * c + .5f), 0, a->w - 1);
-				int t = bound((int)(v[0].v * l + v[1].v * b + v[2].v * c + .5f), 0, a->h - 1);
+				int u = bound((int)((v[0].u & TEXEL_MASK) * l + (v[1].u & TEXEL_MASK) * b + (v[2].u & TEXEL_MASK) * c + .5f), 0, a->w - 1);
+				int t = bound((int)((v[0].v & TEXEL_MASK) * l + (v[1].v & TEXEL_MASK) * b + (v[2].v & TEXEL_MASK) * c + .5f), 0, a->h - 1);
 				int pixel = a->pixels[t * a->w + u], light = min2(face->light, 256);
 				if (!pixel) {
 					continue;
 				}
 				depth[py * 400 + px] = height;
 				dst[lcd_index(px, py)] = (((pixel & 0xf800) * light >> 8) & 0xf800) | (((pixel & 0x7e0) * light >> 8) & 0x7e0) | ((pixel & 31) * light >> 8);
+			}
+		}
+	}
+	// Draw only on the outside of opaque portrait pixels. This also
+	// covers cutouts and the cached three-quarter views on the touch screen.
+	if (a->custom == ART_PAINTED) {
+		for (int py = y0; py < y1; py++) {
+			for (int px = x0; px < x1; px++) {
+				const float *z = depth + py * 400 + px;
+				if (*z == -9999 && ((px > x0 && z[-1] != -9999) || (px + 1 < x1 && z[1] != -9999) || (py > y0 && z[-400] != -9999) || (py + 1 < y1 && z[400] != -9999))) {
+					dst[lcd_index(px, py)] = 0x10e4;
+				}
 			}
 		}
 	}

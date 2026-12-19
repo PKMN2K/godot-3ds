@@ -58,7 +58,8 @@ typedef struct {
 
 static C3D_RenderTarget *screen;
 static shaderProgram_s shader;
-static int locModel, locCamera, locTint;
+static int locModel, locCamera, locTint, locPaint;
+static float cameraLens;
 static WorldVertex *stream;
 static int cursor3d, staticEnd, vertexLimit;
 static C3D_Tex paper, overlay, texture[ART_SLOTS];
@@ -144,14 +145,15 @@ static C3D_Tex *sheet(int id) {
 	while (h < a->h) {
 		h *= 2;
 	}
-	if (!textureInit(tex, w, h, 1, a->custom >= 2 ? GPU_RGBA4 : GPU_RGBA5551)) {
+	bool impact = a->custom == 2 || a->custom == 3;
+	if (!textureInit(tex, w, h, 1, impact ? GPU_RGBA4 : GPU_RGBA5551)) {
 		return NULL;
 	}
 	u16 *data = tex->data;
 	for (int j = 0; j < h; j++) {
 		for (int i = 0; i < w; i++) {
 			Pixel c = a->pixels[(j * a->h / h) * a->w + (i * a->w / w)];
-			data[tileOffset(i, h - 1 - j, w)] = a->custom >= 2 ? c : rgba5551(c);
+			data[tileOffset(i, h - 1 - j, w)] = impact ? c : rgba5551(c);
 		}
 	}
 	C3D_TexFlush(tex);
@@ -181,7 +183,8 @@ static int graphics_init(void) {
 	locModel = shaderInstanceGetUniformLocation(shader.vertexShader, "model");
 	locCamera = shaderInstanceGetUniformLocation(shader.vertexShader, "camera");
 	locTint = shaderInstanceGetUniformLocation(shader.vertexShader, "tint");
-	if (locModel < 0 || locCamera < 0 || locTint < 0) {
+	locPaint = shaderInstanceGetUniformLocation(shader.vertexShader, "paint");
+	if (locModel < 0 || locCamera < 0 || locTint < 0 || locPaint < 0) {
 		return 0;
 	}
 	stream = linearAlloc(CAPACITY * sizeof(WorldVertex));
@@ -228,6 +231,7 @@ static void banked_pose(float x, float y, float z, float yaw, float pitch, float
 	camElev = e;
 	camCos = h;
 	camDist = distance;
+	cameraLens = lens;
 	float a = lens, b = -lens * 0.6f;
 	float dx = -s * h, dy = -e, dz = -c * h, dw = distance - dx * x - dy * y - dz * z;
 	const float close = 0.23f, far = 65.0f, depth = close / (far - close);
@@ -289,6 +293,7 @@ static void begin_scene(void) {
 	const float *l = lights[m->lighting], *s = sky_light[weather[game.map]];
 	uniform(locTint, l[0] * s[0], l[1] * s[1], l[2] * s[2], 1);
 	transform(0, 0, 0, 0, 1);
+	uniform(locPaint, 0, 0, 1.f / 255, 0);
 	skin_count = 0;
 	cursor3d = staticEnd;
 	vertexLimit = CAPACITY - 6;
@@ -321,6 +326,28 @@ static void end_scene(Pixel *lcd) {
 
 // Native meshes share one vertex stream. A reusable object changes only its
 // transform and color, even when the player walks all the way around it.
+// RGB stores the local extrusion vector for a painted character.
+// Its length controls the nib width, with less ink on upward surfaces.
+static inline uint32_t ink_vector(Point n) {
+	int x = bound((int)(128 + n.x * 127), 0, 255);
+	int y = bound((int)(128 + n.y * 127), 0, 255);
+	int z = bound((int)(128 + n.z * 127), 0, 255);
+	return 0xff000000u | (z << 16) | (y << 8) | x;
+}
+static inline Point read_vector(uint32_t c) {
+	return pt(((int)(c & 255) - 128) * (1.f / 127), ((int)((c >> 8) & 255) - 128) * (1.f / 127), ((int)((c >> 16) & 255) - 128) * (1.f / 127));
+}
+static uint32_t ink_normal(const Vertex *v) {
+	float x = (v->u >> 9) * (2.f / 127) - 1, y = (v->v >> 9) * (2.f / 127) - 1;
+	float z = 1 - fabsf(x) - fabsf(y);
+	if (z < 0) {
+		x += copysignf(z, -x);
+		y += copysignf(z, -y);
+	}
+	float unit = 1.f / sqrtf(x * x + y * y + z * z);
+	float amount = unit * (.83f - .17f * y * unit);
+	return ink_vector(pt(x * amount, y * amount, z * amount));
+}
 static int prepare_mesh(int id) {
 	const Art *a = art + id;
 	Mesh *m = meshes + id;
@@ -342,7 +369,7 @@ static int prepare_mesh(int id) {
 			m->radius = fmaxf(m->radius, x * x + z * z);
 			m->center_x += v->x;
 			m->center_z += v->z;
-			vertex(pt(v->x / 1024.f, v->y / 1024.f, v->z / 1024.f), (v->u + .5f) / a->w, (v->v + .5f) / a->h, color);
+			vertex(pt(v->x / 1024.f, v->y / 1024.f, v->z / 1024.f), ((v->u & TEXEL_MASK) + .5f) / a->w, ((v->v & TEXEL_MASK) + .5f) / a->h, a->custom == ART_PAINTED ? ink_normal(v) : color);
 		}
 	}
 	m->n = cursor3d - m->start;
@@ -452,11 +479,34 @@ static inline int visible(float x, float z, float radius) {
 	float v = -((x - camX) * camSin + (z - camZ) * camRight) * camElev - camY * camCos;
 	return fabsf(h) < d * .86f + radius && v < d * .55f + radius && v > -d * .55f - radius * 1.7f;
 }
+// Both passes reuse the exact same animated vertices. Draw the painted
+// interior first, then only the back faces of a slightly expanded hull.
+// Godot supplies clockwise fronts. On the rotated LCD we keep CCW faces.
+static void draw_model(int id, int start, float x, float y, float z, float size) {
+	const Mesh *m = meshes + id;
+	if (art[id].custom != ART_PAINTED) {
+		draw(start, m->n, m->tex);
+		return;
+	}
+	uniform(locPaint, 0, 0, 0, 1);
+	draw(start, m->n, m->tex);
+	float distance = view_depth(x, y + size * m->height * .5f, z);
+	if (distance > .2f && size > .05f) {
+		float units = distance / (120.f * cameraLens * size);
+		float thickness = fminf(.022f, 1.5f * units);
+		float amount = thickness / 127;
+		uniform(locPaint, amount, -128 * amount, 0, .092f);
+		C3D_CullFace(GPU_CULL_BACK_CCW);
+		draw(start, m->n, m->tex);
+		C3D_CullFace(GPU_CULL_NONE);
+	}
+	uniform(locPaint, 0, 0, 1.f / 255, 0);
+}
 static void place_mesh(int id, float x, float y, float z, float angle, float size) {
 	const Mesh *m = meshes + id;
 	if (m->n) {
 		transform(x, y, z, angle, size);
-		draw(m->start, m->n, m->tex);
+		draw_model(id, m->start, x, y, z, size);
 	} else {
 		// A deliberately assigned 2D portrait is an upright cutout in the scene.
 		float w = art[id].w, h = art[id].h, scale = size / fmaxf(w, h);
@@ -833,7 +883,7 @@ static void draw_person(int id, int style, float x, float y, float z, float faci
 	if (id) {
 		if (style == 0 && travel == 3 && meshes[id].n) {
 			bike_transform(x, y, z, facing, 1.54f, .245f);
-			draw(meshes[id].start, meshes[id].n, meshes[id].tex);
+			draw_model(id, meshes[id].start, x, y, z, 1.54f);
 		} else {
 			float offset = style == 0 && travel == 3 ? .245f : swing * .042f;
 			place_mesh(id, x, y + offset, z, facing, 1.54f);

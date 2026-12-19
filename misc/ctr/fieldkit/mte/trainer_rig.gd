@@ -29,7 +29,7 @@ func load_model(ref: Dictionary, folder := "", embedded := false) -> Dictionary:
 		_fail("Assign a rigged GLB in Assets → Game artwork first.")
 		return {}
 	var art := Art.new()
-	var model := art._glb(path,self,folder)
+	var model := art._glb(path,self,folder,ref.get("watercolor",false))
 	if model.is_empty(): error = art.error
 	return model
 

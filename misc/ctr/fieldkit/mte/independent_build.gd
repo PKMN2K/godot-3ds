@@ -132,7 +132,12 @@ func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact 
 	_word(count)
 	# Preserve partial opacity for particle textures. Tags 0 and 1 keep RGB565.
 	# Tag 4 identifies the complete Ruby terrain set in the 11 reserved slots.
-	_word(4 if ruby_brush else (2+impact if impact>=0 else int(custom)))
+	var ink: PackedInt32Array = entry.get("ink",PackedInt32Array())
+	if not ink.is_empty():
+		if ink.size()!=count*3 or ground or cover or impact>=0 or ruby_brush: return _fail("Invalid painted model.")
+		_word(5)
+	else:
+		_word(4 if ruby_brush else (2+impact if impact>=0 else int(custom)))
 	var pixels := PackedByteArray()
 	pixels.resize((total*2+3)&~3)
 	for y in height:
@@ -158,8 +163,9 @@ func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact 
 				buffer.put_16(roundi((p[j]-size.x*0.5)*sx))
 				buffer.put_16(roundi(p[j+1]*scale))
 				buffer.put_16(roundi((p[j+2]-size.z*0.5)*sz))
-				buffer.put_u16(clampi(int(p[j+3]*width),0,width-1))
-				buffer.put_u16(clampi(int(p[j+4]*height),0,height-1))
+				var normal := 0 if ink.is_empty() else ink[(i/16)*3+(j-i)/5]
+				buffer.put_u16(clampi(int(p[j+3]*width),0,width-1) | ((normal&127)<<9))
+				buffer.put_u16(clampi(int(p[j+4]*height),0,height-1) | ((normal>>7)<<9))
 			buffer.put_u16(roundi(p[i+15]*256))
 	return true
 

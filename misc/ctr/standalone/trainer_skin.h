@@ -115,6 +115,10 @@ static int skin_vertices(int id, int slot, float sample) {
 		const WorldVertex *src = stream + mesh->start + i;
 		const Influence *skin = rig->weights + i;
 		Point p = src->p, q = { 0 };
+		Point normal = { 0 }, posed = { 0 };
+		if (art[id].custom == ART_PAINTED) {
+			normal = read_vector(src->rgba);
+		}
 		for (int j = 0; j < 4; j++) {
 			if (!skin->weight[j]) {
 				continue;
@@ -124,8 +128,14 @@ static int skin_vertices(int id, int slot, float sample) {
 			q.x += w * (m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3]);
 			q.y += w * (m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7]);
 			q.z += w * (m[8] * p.x + m[9] * p.y + m[10] * p.z + m[11]);
+			if (art[id].custom == ART_PAINTED) {
+				// Skin the extrusion as a direction, without translation.
+				posed.x += w * (m[0] * normal.x + m[1] * normal.y + m[2] * normal.z);
+				posed.y += w * (m[4] * normal.x + m[5] * normal.y + m[6] * normal.z);
+				posed.z += w * (m[8] * normal.x + m[9] * normal.y + m[10] * normal.z);
+			}
 		}
-		vertex(q, src->u, src->v, src->rgba);
+		vertex(q, src->u, src->v, art[id].custom == ART_PAINTED ? ink_vector(posed) : src->rgba);
 	}
 	if (mode == BATTLE && skin_count < LANES) {
 		frame_skins[skin_count++] = (SkinRange){ clip, sample, start };
@@ -134,7 +144,6 @@ static int skin_vertices(int id, int slot, float sample) {
 }
 
 static bool draw_skinned(int id, int slot, float sample, float x, float y, float z, float angle, float size) {
-	const Mesh *mesh = meshes + id;
 	int start = skin_vertices(id, slot, sample);
 	if (start < 0) {
 		return false;
@@ -144,7 +153,7 @@ static bool draw_skinned(int id, int slot, float sample, float x, float y, float
 	} else {
 		transform(x, y, z, angle, size);
 	}
-	draw(start, mesh->n, mesh->tex);
+	draw_model(id, start, x, y, z, size);
 	return true;
 }
 #endif // TRAINER_SKIN_H

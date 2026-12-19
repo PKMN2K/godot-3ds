@@ -43,6 +43,12 @@ godot --headless --path misc/ctr/fieldkit --script res://tests/ui_capture_test.g
 
 The comparison uses opaque pixels in the original command art and HP labels, allowing for framebuffer color precision. It checks both sides of Fight, including the lower edge where the weather line used to cross. It does not assess animation, dynamic text or the complete game layout. Review those in the emulator.
 
+### Watercolor character checks
+
+For painted player, NPC or partner GLBs, select **Watercolor and ink** under **Assets → Game artwork** and save before the private run. Compare the same mesh, camera and lighting with the option off and on. Check the portrait on the touch screen, smooth painted highlights, dark contour, transitions between body parts and the animated silhouette from both sides. Let the single battle command menu idle for at least 15 seconds to see the reverse angle and close-up. Keep the terrain, interface and other models unchanged for comparison.
+
+The optional art tag 5 retains the face and influence counts. The paint atlas shares regions by material and prioritizes the most used surfaces within 512 × 512 pixels. Each UV word stores a nine-bit texel index and seven bits of an octahedral normal. The ARM renderer rotates the extrusion with the joint pose, draws the original texture without the old face darkening and draws a second pass of the expanded back faces. Width varies with surface direction and camera distance. This approximates ink at handheld resolution. It does not execute Blender materials or import custom line pressure. Build with the matching runtime and editor.
+
 ### Compiler inputs
 
 The standard compiler reads the active project's six data tables and referenced art. It constructs an SMDH with the project title, publisher and icon, an application descriptor and a one-file RomFS. The ARM code parses the versioned world in memory. Lengths, strings and mesh buffers are four-byte aligned. Update the magic in both game.c and independent_build.gd when changing that layout. The 20 MiB limit covers the resident prefix. MTE6 prefixes each map with ten words for permissions, environment, pins, encounter rate, transition actions and return destination, followed by group, entry and exit text. Map conditions and each species’ evolution paths follow the map table. It stores texture pixels in RGB565 with zero reserved for transparency. Meshes keep their three coordinates, UVs and face lighting. Rebuild earlier standalone checkpoints with a matched compiler and runtime.

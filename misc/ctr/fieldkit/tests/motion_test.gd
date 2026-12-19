@@ -65,7 +65,30 @@ func triangle(file: String, actions := []) -> void:
 	check(doc.append_from_scene(model,state)==OK and doc.write_to_filesystem(state,file)==OK,"Generate GLB")
 	model.free()
 
+func test_atlas() -> void:
+	var surfaces: Array = []
+	var keys: Array = []
+	for n in 16:
+		var material := StandardMaterial3D.new()
+		keys.append(material)
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		var indices := PackedInt32Array()
+		indices.resize((n+1)*3)
+		arrays[Mesh.ARRAY_INDEX]=indices
+		surfaces.append({"mat":material,"arrays":arrays})
+		var cells := Rig.Art._paint_cells(surfaces+[surfaces.back()])
+		check(cells.size()==keys.size(),"Shared materials should reuse a region")
+		var used: Array[Rect2i] = []
+		for key in keys:
+			var cell: Rect2i = cells[key]
+			check(Rect2i(0,0,512,512).encloses(cell) and cell.size.x>=128,"Invalid painted atlas region")
+			for prior in used: check(not prior.intersects(cell),"Overlapping painted regions")
+			used.append(cell)
+		if n==5: check(cells[material].size.x==256,"Largest surface lost detail")
+
 func test_partners(dir: String) -> void:
+	test_atlas()
 	for example in [["00__01  Idle A",1],["Battle_009   •   Physical",9],["10_Double_Swipe",10],
 			["Special C",15],["Hit",17],["Faint",18],["RESET",0],["Amie_001_Idle",0],["26_Extra",0]]:
 		check(Motion.battle_slot(example[0])==example[1],"Battle action "+example[0])
@@ -89,6 +112,28 @@ func test_partners(dir: String) -> void:
 	check(old.decode_u32(0)==0x3745544d,"Static partner preserves MTE7 ability rules")
 	panel.animate.button_pressed = true
 	check(panel._save(),panel.status.text)
+	check(panel.watercolor.visible and not panel.watercolor.button_pressed,"Painted rendering is a per-model choice")
+	panel.watercolor.button_pressed=true
+	check(panel._save() and Context.read_table("adventure").standalone.assets[key].watercolor,"Persist painted appearance")
+	var painted := Rig.new()
+	var art := painted.load_model(ref,"",true)
+	if not check(not art.is_empty(),painted.error): return
+	check(art.ink.size()==3 and art.faces[15]==1.0,"Normals and painted brightness")
+	var packet := Build.new()
+	check(packet._sprite(art,false,false,true),packet.error)
+	var wire := packet.buffer.data_array
+	check(wire.decode_u32(12)==5 and wire.decode_u16(wire.size()-2)==256,"Paint tag and lighting")
+	for vertex in 3:
+		var offset := wire.size()-32+10*vertex
+		var u := wire.decode_u16(offset+6)
+		var v := wire.decode_u16(offset+8)
+		check((u>>9 | (v>>9)<<7)==art.ink[vertex],"Normal did not survive UV packing")
+		check((u&511)==int(512*art.faces[vertex*5+3]) and (v&511)==int(512*art.faces[vertex*5+4]),"Changed UV")
+	check(build.compile_world(),build.error)
+	panel._bind({"file":asset.path})
+	check(panel.watercolor.button_pressed,"GLB replacement lost its assigned style")
+	panel.watercolor.button_pressed=false
+	check(panel._save() and not Context.read_table("adventure").standalone.assets[key].has("watercolor"),"Restore default lighting")
 	panel.free()
 	var rig := Rig.new()
 	var model := rig.load_model(ref,"",true)
@@ -117,6 +162,9 @@ func test_partners(dir: String) -> void:
 	check(store._json(Context.table_path("adventure"),cfg) and build.compile_world() and old==build.buffer.data_array,"Disabling restores the original world")
 	cfg.standalone.assets.hero={"file":asset.path,"animated":true}
 	check(store._json(Context.table_path("adventure"),cfg) and not build.compile_world(),"Partner-only property")
+	cfg.standalone.assets.erase("hero")
+	cfg.standalone.assets["tile:g"]={"file":asset.path,"watercolor":true}
+	check(store._json(Context.table_path("adventure"),cfg) and not build.compile_world(),"Reject painted terrain assignments")
 	cfg.standalone.assets.clear()
 	check(store._json(Context.table_path("adventure"),cfg),"Reset partner test")
 	for titles in [["09_Pounce"],["01_Idle","Idle"]]:

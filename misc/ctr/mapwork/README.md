@@ -239,6 +239,12 @@ Godot-CTR.console.exe --headless --path fieldkit --script res://mte/ctr_cli.gd -
 
 Use a readable 2 GiB Omega Ruby Rev 2 image. You can also set `MTE_OR_RUBY_IMAGE`. The new folder contains a private test project plus `standard.cia` and `large.cia`. Boot each CIA in a separate Azahar profile and check both displays. Keep all these files private. To reuse the verified art without the image, leave the variable unset and run the command with `D:\Private\Run1\test\project.mteproj` and a new output folder. A missing or changed terrain brush stops the test. Normal authoring builds keep your own choices.
 
+### Watercolor and ink
+
+Open **Assets → Game artwork**, choose a player, NPC or partner with a GLB assigned, then check **Watercolor and ink**. Choose **Save settings** and rebuild the CIA. The setting belongs to that assignment. It survives checkpoints and replacement GLBs. Uncheck it to restore standard lighting. Existing projects keep their current appearance until you select this option.
+
+Use a GLB with the finished paint in the embedded base colour texture, smooth vertex normals and consistent outward faces. Blender’s procedural nodes, brush pressure groups and Solidify modifier do not travel in a basic GLB. Leave any separate outline shell out of the export. The game preserves the painted lighting, applies its time and weather tint and draws the contour around the moving mesh. Inspect the introduction, idle camera and attacks on both displays in Azahar. The small editor and touch screen previews use a simplified outline.
+
 ### Test battle artwork
 
 Open **Assets → Game artwork**. Assign a self-contained textured GLB to a partner and set its **Battle size** under **Database → Pokémon → Stats & abilities**. Check its entrance and position in both singles and doubles. Long tails and raised ears can change the framing.

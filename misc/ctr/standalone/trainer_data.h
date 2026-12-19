@@ -98,7 +98,10 @@ static int read_partners(void) {
 		a->w = bounded(1, 512);
 		a->h = bounded(1, 512);
 		a->count = bounded(0, 8192);
-		a->custom = bounded(1, 1);
+		a->custom = bounded(1, ART_PAINTED);
+		if (a->custom != 1 && (a->custom != ART_PAINTED || !a->count)) {
+			return 0;
+		}
 		packed->start = pos;
 		pos += pixel_bytes(a) + a->count * sizeof(Face);
 		if (!bounded(0, 1)) {
