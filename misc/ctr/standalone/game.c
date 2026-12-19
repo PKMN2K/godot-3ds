@@ -168,7 +168,6 @@ typedef struct {
 	const Cell *cells;
 	int model_count, placement_count;
 	int max_depth;
-	bool protect_player;
 	const ObjectBrush *palette;
 	const uint32_t *placements; // row, column, palette index
 

@@ -46,6 +46,15 @@ static func parse_path(path: String) -> Dictionary:
 		return {"card":false,"key":who,"art":who.replace("-",":"),"id":id,"label":title+"  /  "+(PLAYER if who=="hero" else NPC)[id-1]}
 	return {}
 
+# The game uses the project's assigned slots, even if the GLB includes
+# other clips. A bike assignment alone cannot animate a walking player.
+static func player_walk_status(root: String) -> String:
+	var folder := root.path_join(FOLDER)
+	var idle := FileAccess.file_exists(folder.path_join("hero-1.p3a"))
+	var walk := FileAccess.file_exists(folder.path_join("hero-2.p3a"))
+	if walk: return "Idle and Walk assigned" if idle else "Walk assigned, no Idle"
+	return "No Walk, uses Idle" if idle else "Static pose, no Idle or Walk"
+
 static func files(root: String) -> PackedStringArray:
 	var out := PackedStringArray()
 	if root.is_empty(): return out

@@ -46,6 +46,9 @@ func run(args: PackedStringArray) -> String:
 	if not store.is_independent(): return "Choose a standalone project."
 	var error:=_check_battle()
 	if error: return error
+	var hero: Dictionary=Context.read_table("adventure").standalone.assets.hero
+	if hero.file.ends_with(".glb"):
+		print("Player on foot • ",Builder.Motion.player_walk_status(Context.root))
 	var dest:=args[1].simplify_path()
 	if not dest.is_absolute_path() or dest.begins_with(Context.root+"/") or DirAccess.make_dir_absolute(dest)!=OK:
 		return "Use a new absolute output folder outside the project."

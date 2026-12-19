@@ -91,6 +91,8 @@ Build a fresh .3ds. The builder combines assignments from both trainer archives 
 
 In **Assets → Game artwork**, assign a self-contained skinned GLB to the player or an NPC role and save. For an NPC, choose the same actor on the map event. In **Characters → Trainer animations**, select that role and open the studio. You can create a motion directly from the bind pose, select **GLB clips** for actions embedded in the model, or import another file. **GLB clips** appears when the model has eligible actions.
 
+The player GLB label shows which Idle and Walk slots are assigned. For an animated player, export the rig and its actions and assign Idle and Walk separately. A static export keeps the pose selected in Blender, even if the selected action was a pedal cycle. Reserve riding actions for Mach Bike and Acro Bike. The game draws the bicycle when you mount it.
+
 | Character | Slots and playback |
 | --- | --- |
 | Player | Idle loops while still. Walk and Run span two steps per cycle. Hold B on a map that allows running. Light Circle Pad pressure uses Sneak. Both Sneak and Run fall back to Walk, then Idle. |

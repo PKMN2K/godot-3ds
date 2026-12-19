@@ -98,11 +98,9 @@ static bool read_objects(Map *m) {
 		return false;
 	}
 	m->max_depth = 1;
-	m->protect_player = false;
 	for (int i = 0; i < m->model_count; i++) {
 		const ObjectBrush *b = m->palette + i;
 		unsigned d = b->descriptor;
-		m->protect_player |= extended_object(d);
 		if (object_depth(d) > m->max_depth) {
 			m->max_depth = object_depth(d);
 		}

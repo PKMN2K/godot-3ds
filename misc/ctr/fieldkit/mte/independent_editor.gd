@@ -365,6 +365,7 @@ func _preview() -> void:
 	animate.hide()
 	watercolor.hide()
 	assigned.text = "Built-in artwork"
+	assigned.tooltip_text = ""
 	var current: Dictionary = cfg.standalone.assets.get(_key(),{})
 	if current.is_empty() and _key() in ["icon","icon_small","banner"]:
 		var built_in := preload("home_menu.gd").new()
@@ -390,6 +391,9 @@ func _preview() -> void:
 				animate.text = "Use battle animations (%d)" % clips.size() if clips.has(1) else "Requires a rig and 01 Idle action"
 				animate.tooltip_text = "\n".join(titles)
 			assigned.text = entry.get("name",current.file.get_file().left(12)+"."+current.file.get_extension())
+			if _key()=="hero" and current.file.ends_with(".glb"):
+				assigned.text = "GLB  ·  "+Art.Motion.player_walk_status(Context.root)
+				assigned.tooltip_text = "Use Characters → Trainer animations to assign Idle and Walk to the rigged player. Keep riding poses in the bike slots."
 		else:
 			assigned.text = art.error
 		if current.file.ends_with(".mtetiles"):
