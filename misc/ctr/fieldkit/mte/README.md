@@ -91,9 +91,9 @@ Build a fresh .3ds. The builder combines assignments from both trainer archives 
 
 In **Assets → Game artwork**, assign a self-contained skinned GLB to the player or an NPC role and save. For an NPC, choose the same actor on the map event. In **Characters → Trainer animations**, select that role and open the studio. You can create a motion directly from the bind pose, select **GLB clips** for actions embedded in the model, or import another file. **GLB clips** appears when the model has eligible actions.
 
-Both standalone builders use matching skeletal clips in the player GLB by default. Export the rig and its actions. A static export keeps the pose selected in Blender, even if it was a pedal cycle. In **Game artwork**, the player label shows whether Idle and Walk are ready. Hover over **Use GLB field actions** to see the matches or turn it off to use only project assignments.
+Both standalone builders use matching skeletal clips in player and NPC GLBs by default. Export the rig and its actions. A static export keeps the pose selected in Blender, even if it was a pedal cycle. In **Game artwork**, the player label shows whether Idle and Walk are ready. Hover over **Use GLB field actions** to see the matches or turn it off to use only project assignments.
 
-Use the player slot names below. For example, name clips `Idle`, `Walk`, `Run`, `Mach Bike`, `Acro Bike` and `Acro hop`. A single `Bike` or `Bicycle` clip fills both riding slots unless a bike has a more specific clip. `Stand`, `Walking`, `Running` and `A003 Walk` are recognized too. Ambiguous matches are skipped. Use **Characters → Trainer animations** to override one slot without changing the others. Clearing that slot restores its embedded default. Movement determines which clip plays and when the bicycle appears. A clip name alone never mounts a bicycle.
+Use the player slot names below. For example, name clips `Idle`, `Walk`, `Run`, `Mach Bike`, `Acro Bike` and `Acro hop`. A single `Bike` or `Bicycle` clip fills both riding slots unless a bike has a more specific clip. `Stand`, `Walking`, `Running` and `A003 Walk` are recognized too. The matcher accepts numbered Acro Bike hop, wheelie and bunny hop actions, plus Fish on land and Fish on Surf cast, wait and tug names. Tug uses the bite window. The tooltip flags multiple matches and leaves the affected slots open. Use **Characters → Trainer animations** to override one slot without changing the others. Clearing that slot restores its embedded default. Movement determines which clip plays and when the bicycle appears. A clip name alone never mounts a bicycle.
 
 | Character | Slots and playback |
 | --- | --- |
@@ -102,7 +102,7 @@ Use the player slot names below. For example, name clips `Idle`, `Walk`, `Run`, 
 | Player on water | Surf loops at 30 samples per second, including when stopped. |
 | Player fishing | Fishing cast plays once in 12 ticks. Fishing wait loops and Fishing bite spans the response window. The runtime supplies the rod and float. |
 | Fishing on water | Assign Surf cast, Surf wait and Surf bite for a seated rider. A missing phase uses Surf wait, then the corresponding land action, then Fishing wait. |
-| NPC | Idle loops on the map. Conversation plays while speaking to that event. Characters using the same role share its assignments. |
+| NPC | Idle loops on the map. Walk plays as a trainer approaches after the alert. Conversation plays while the actor faces the player. Characters using the same role share its assignments. |
 | Player and opposing trainer | Battle entrance plays once before commands. The longer action determines the duration. Press A, B or tap the lower screen to skip. |
 
 For riding actions, animate the character in place. The runtime supplies the bike and board, banks the bike and lifts it during a hop. The imported model origin is 0.245 tiles above the ground on a bike and at deck level on the board. Unassigned riding slots use Idle or the base mesh. The built-in player has its own riding poses.
@@ -156,13 +156,64 @@ In standalone, open the lower-screen World Map with **Start** or tap its header.
 | Travel | Controls |
 | --- | --- |
 | Mach Bike | **Start → Y**. Keep room to coast when you release the controls. Select the same bike again to walk. |
-| Acro Bike | **Start → R**. Release to stop. Hold **B** to hop. Add a direction to hop forward, hop sideways or turn around in place. Hops respect walls, water and occupied cells. |
+| Acro Bike | **Start → R**. Release to stop. Tap **B** to lift the front wheel. Hold to start hopping. Press sideways or back with **B** for a side hop or turn. Hops respect walls, water and occupied cells. |
 | Surf | Face an adjacent open water tile on a map that permits Surf. Choose **A → Surf** or **Start → L**. Tilt the Circle Pad lightly for slow travel. Steer onto passable dry land to dismount. |
 | Fish | Face open water with a fishing table. Press **A**, then **X** if offered a choice at the shore. While surfing, press **A**. Choose a rod when more than one is available. |
 
-At the shore, press **A** and use **Left / Right** or tap the arrows to choose a partner. Confirm **Surf** with **A**. The menu lists party members who know Surf (move 57). Projects without that move in the party can use any partner on maps that allow Surf. **Start → L** and event commands take the first eligible partner. Switching your battle lead leaves the current rider in place.
+At the shore, press **A** and use **Left / Right** or tap the arrows to choose a partner. Confirm **Surf** with **A**. The menu lists party members who know Surf (move 57). You also need the Balance Badge unless the project changes the rule. **Start → L** and event commands take the first eligible partner. Switching your battle lead leaves the current rider in place.
 
 In the standalone Pokémon editor, **Copy Omega Ruby stats…** also sets **Surf pace** from the National number. Sharpedo (319) uses Fast. Wailmer (320), Kyogre (382) and other species use Standard. You can override the choice with Standard, Slow, Swift or Fast. Existing projects keep their settings until you copy or edit a record.
+
+### Field actions in standalone games
+
+The standard and large CIA builders read the same rules. Add equipment and badges under **Database → Items** with the listed IDs. Use the held or key item effect with no battle bonus. Award them through a pickup or the starting bag. A missing binding leaves the action locked. Teach the move with the corresponding serial to one of the first six party members.
+
+| Action | Move serial | Default item ID |
+| --- | --- | --- |
+| Cut | 15 | `stone_badge` |
+| Rock Smash | 249 | `dynamo_badge` |
+| Strength | 70 | `heat_badge` |
+| Surf | 57 | `balance_badge` |
+| Fly | 19 | `feather_badge` |
+| Dive | 291 | `mind_badge` |
+| Waterfall | 127 | `rain_badge` |
+| Bikes | None | `mach_bike`, `acro_bike` |
+| Rods | None | `old_rod`, `good_rod`, `super_rod` |
+| Escape Rope | None | `escape_rope` |
+
+For custom behavior open **Field rules, mounts and crossings** under standalone settings. Apply the JSON and save settings. Replace the example IDs with your own. Use local tile coordinates starting at zero in the top left.
+
+~~~json
+{
+  "rules": {
+    "surf": "won/pier_leader",
+    "fly": "flight_pass",
+    "mach_bike": "allow",
+    "acro_bike": "deny"
+  },
+  "mounts": {
+    "ferry": {"pose":"custom", "size":1.8, "seat":0.61, "fish":true}
+  },
+  "maps": {
+    "harbor": [
+      ["cut",8,9],
+      ["rock_smash",12,9],
+      ["strength",15,9],
+      ["bridge_ew",4,6,5],
+      ["waterfall",2,15,11],
+      ["dive",3,12,"channel",4,5]
+    ],
+    "channel": [["surface",4,5,"harbor",3,12]]
+  }
+}
+~~~
+
+- Omit any section to keep its defaults. The move keys are `surf`, `fly`, `cut`, `rock_smash`, `strength`, `waterfall` and `dive`. Equipment keys match the default item IDs. An item ID or `won/` followed by a trainer ID replaces the unlock and keeps the move check. Use `allow` to waive the prerequisites or `deny` to disable an action. Map permissions and terrain still apply. Escape Rope requires an item binding or an explicit exception. A successful escape spends one rope when bound.
+- Place trees, rocks and boulders on clear ground. Face one and press A to confirm. After using Strength, walk into the boulder to push it. Obstacles keep their state through battles and saves. Leaving the map resets them.
+- Use `bridge_ew` or `bridge_ns` followed by x, y and length over painted water. Keep a clear bank tile at each end for the ramps. Ride across the top or Surf below it. Place solid supports outside the open channel.
+- A waterfall uses x, bottom y and top y on an open water column. Face up at the base and press A to climb. Face down at the top and press A to descend. Dive and surface links specify the source x and y followed by the destination map, x and y. Use open water on both maps, permit Surf and provide a return link. Press A at the marker or B over the return marker underwater.
+- Assign a **Surf mount** under **Game artwork**. The seat height and model size use tile units. Choose a rider pose from `generic`, `kyogre`, `sharpedo`, `wailmer` or `custom`. Custom uses the player's Custom Surf slot and falls back to Surf. With no assigned mesh, the three special mounts use built-in water silhouettes and other species use the board. Sharpedo disables fishing by default.
+- Warp rectangles trigger when a tile center lies inside the painted zone. Other events normally respond on the facing tile. A map event may explicitly set `"proximity": true` to also respond from neighboring tiles. Trainers with a sight direction and range require a clear path.
 
 ### Paint a bike route
 
@@ -549,7 +600,7 @@ In **Wild encounters** choose a habitat for each row. Weights are relative withi
 | --- | --- |
 | Tall grass | Paint the tall grass detail or use an existing grass rectangle. Older rows default to grass. |
 | Cave floor | Walk on passable land outside tall grass. Add these rows only where you want encounters across the floor. |
-| Surfing | Allow Surf, face open water and press **Start** then **L** to board. |
+| Surfing | Unlock Surf, bring a user, face open water and press **Start** then **L** to board. |
 | Fishing | Face open water and press **A**. Choose **X** if the shore menu opens. Choose a rod if prompted. Press **A** again or tap as soon as the float dips. Press **B** to cancel. |
 
 Use **Database → Moves** to set priority, accuracy, stat changes including accuracy and evasion, conditions, recoil and drain. Select a move effect for protection, recovery, a nonlethal attack, bad poison, a higher critical rate, multiple hits, a guaranteed hit or a five-turn weather change. Protection gets priority +4 when selected. You can override priority.
@@ -564,10 +615,10 @@ Use **Growth & breeding** for the species’ experience curve, EV yields and pos
 | --- | --- |
 | In **Database → Trainers**, enable **Double battle**, add at least two partners and give them held items as needed. | Choose a command for each healthy active partner. Pick the highlighted target for a single-target move. Press B at the second command to reconsider the first. A player with one usable partner fights alone. |
 | In **Wild encounters**, choose a habitat and **Single**, **Double** or **Horde** on each weighted row. The optional second species fills the last position. | A double sends up to two partners per side. A horde sends one partner against five wild targets. Use a move aimed at all opponents, or pick one target at a time. A throw becomes available when one wild target remains. |
-| Give a map an encounter table and paint reachable habitat. Define egg moves, hidden abilities and wild held items in the species records. | Stand still and press Select or tap **DexNav**. Pick a seen species with A. Follow the marker on foot. Running or riding close to the target scares it away. Fight or catch the target to increase the chain. A party member with Sweet Scent unlocks X on this screen to lure a local horde. |
+| Give a map an encounter table and paint reachable habitat. Define egg moves, hidden abilities and wild held items in the species records. | Stand still and press Select or tap **DexNav**. Pick a previously owned species with A. Lightly tilt the Circle Pad to sneak up to the marker. On water, avoid making a wake. Fight or catch the target to increase the chain. A party member with Sweet Scent unlocks X on this screen to lure a local horde. |
 | In **Database → Pokémon**, choose a separate **Battle form** under **Mega Evolution**. Set a held stone, a required move or both. A key item in the Bag is optional. Assign a model and the form's stats, types and primary ability to the new record. | Give the lead its stone with X in the Bag. In **Fight**, toggle Mega Evolution with Y or the touch button, then choose a move. Each side can transform once per battle. The form survives a switch and reverts when battle ends. Opposing trainers use their first eligible partner automatically. |
 
-Search levels are saved per species. The active trail and chain are temporary. Each search chooses an accessible tile near the player and lasts up to 40 steps. Searching a Surf row requires surfing. Fishing rows use the rod. A search isolates one creature even on a group row. The displayed stars indicate guaranteed perfect IVs. Bonus rolls, movement and timing are standalone game rules.
+Search levels are saved per species. A trail lasts up to 100 seconds. Search from Surf for a previously owned fishing species with its rod unlocked. A quiet approach within four tiles reveals the level, then the first move at search level 2, ability or held item at 3 and potential at 5. An ordinary step inside the circle scares the target away. You may enter an axial boundary tile four spaces away, then sneak to continue. A search isolates one creature even on a group row.
 
 ### Move effects
 
@@ -585,7 +636,7 @@ To preview a shot, build the game and leave the command menu open for six second
 
 ### Controls and limits
 
-- Use A to start, interact and advance dialog. On foot, tap a D-pad direction to turn or hold it to walk one tile at a time. Use the Circle Pad for free movement, including diagonals. A light tilt moves slowly. Switching back to the D-pad on foot centers the player on the current tile. Both inputs allow continuous steering while riding. Hold B to run where permitted. Walk onto an exit to travel. Tap L for the party or R for the bag. X saves and Y loads.
+- Use A to start, interact with the tile you face and advance dialog. On foot, tap a D-pad direction to turn or hold it to walk one tile at a time. Use the Circle Pad for free movement, including diagonals. A light tilt moves slowly. Switching back to the D-pad on foot centers the player on the current tile. Both inputs allow continuous steering while riding. Hold B to run where permitted. Walk onto an exit to travel. Tap L for the party or R for the bag. X opens the menu. Choose Save game or Load save and confirm with A. B cancels. Y uses a registered item or lets you choose among several. In the Bag press Y to register or remove an item. You can register four.
 - Hold L or R to orbit the player, or drag on the lower map. Press L and R together to face north. Tap the partner portrait to cycle through Standard, Close, High and Overhead views. Stereoscopic output is disabled.
 - Use the D-pad and A or tap a battle command. Fight opens up to four moves. B goes back. Bag shows six usable items per page with L and R for paging. Choose a target for medicine. Wild battles allow capture and escape. A voluntary switch costs a turn. A replacement after fainting or between opposing trainer partners is free. A, B or a tap advances timed messages.
 - The first six partners travel with you. Extra catches go to storage. Select a healthy partner at a terminal to exchange it with your lead. Healing events restore the traveling party and PP. In Party, R shows known moves, PP, effort and capture details. X toggles Exp. Share and Y opens the field guide. Left and Right browse seen species. Catch a species to reveal its entry. A pages through long entries.

@@ -150,6 +150,7 @@ func _load_form() -> void:
 	_choice(left,"Partner","species",cfg.starters[0],func(key): cfg.starters[0] = key)
 	_text(left,"Introduction",cfg,"intro",500)
 	_amount(left,"Funds",cfg,"funds",9999999)
+	_button(left,"Field rules, mounts and crossings",_field_script)
 	fields.bag = _label(left,"Starting bag",true)
 	var items := Context.read_table("items")
 	for key in items:
@@ -180,11 +181,11 @@ func _load_form() -> void:
 	right.add_child(animate)
 	animate.toggled.connect(func(on):
 		var current: Dictionary = cfg.standalone.assets.get(_key(),{})
-		if _key()=="hero":
+		if _key()=="hero" or _key().begins_with("actor:"):
 			if on: current.erase("field_clips")
 			else: current.field_clips = false
 			_preview()
-			status.text = "Save settings to keep the player animation change."
+			status.text = "Save settings to keep the field animation change."
 			return
 		if on: current.animated = true
 		else: current.erase("animated")
@@ -397,22 +398,25 @@ func _preview() -> void:
 				animate.text = "Use battle animations (%d)" % clips.size() if clips.has(1) else "Requires a rig and 01 Idle action"
 				animate.tooltip_text = "\n".join(titles)
 			assigned.text = entry.get("name",current.file.get_file().left(12)+"."+current.file.get_extension())
-			if _key()=="hero" and current.file.ends_with(".glb"):
-				var defaults := Art.Motion.player_defaults(Context.root,current,entry)
-				assigned.text = "GLB  ·  "+Art.Motion.player_walk_status(Context.root,defaults)
-				assigned.tooltip_text = "Characters → Trainer animations overrides individual actions. A static export keeps the pose saved in Blender."
-				if not entry.player_clips.is_empty():
-					var list := PackedStringArray(["Assigned project actions take priority."])
-					for id in entry.player_clips:
-						var source: String = entry.player_clips[id]
-						if FileAccess.file_exists(Context.root.path_join(Art.Motion.FOLDER+"/hero-%d.p3a"%id)):
-							source = "Project assignment"
-						list.append(Art.Motion.PLAYER[id-1]+"  ·  "+source)
-					animate.show()
-					animate.disabled = false
-					animate.text = "Use GLB field actions (%d)"%entry.player_clips.size()
-					animate.set_pressed_no_signal(current.get("field_clips",true))
-					animate.tooltip_text = "\n".join(list)
+			if (_key()=="hero" or _key().begins_with("actor:")) and current.file.ends_with(".glb"):
+				var hero := _key()=="hero"
+				var defaults := Art.Motion.player_defaults(Context.root,current,entry,_key())
+				var titles: Array = Art.Motion.PLAYER if hero else Art.Motion.NPC
+				var conflicts: Dictionary = entry.player_duplicates if hero else entry.npc_duplicates
+				var list := PackedStringArray(["Trainer animations override embedded actions."])
+				for i in titles.size():
+					var path := Art.Motion.FOLDER+"/%s-%d.p3a"%[_key().replace(":","-"),i+1]
+					var source: String = defaults.get(i+1,"No automatic match")
+					if conflicts.has(i+1): source = "Multiple matches, assign one"
+					if FileAccess.file_exists(Context.root.path_join(path)): source = "Project assignment"
+					list.append(titles[i]+"  ·  "+source)
+				if hero: assigned.text = "GLB  ·  "+Art.Motion.player_walk_status(Context.root,defaults)
+				assigned.tooltip_text = "\n".join(list)
+				animate.show()
+				animate.disabled = false
+				animate.text = "Use GLB field actions"
+				animate.set_pressed_no_signal(current.get("field_clips",true))
+				animate.tooltip_text = assigned.tooltip_text
 		else:
 			assigned.text = art.error
 		if current.file.ends_with(".mtetiles"):
@@ -427,7 +431,7 @@ func _bind(binding: Dictionary) -> void:
 	var prior: Dictionary = cfg.standalone.assets.get(_key(),{})
 	if Project.character_glb(_key(),binding.file) and prior.has("watercolor") and not binding.has("watercolor"):
 		binding.watercolor = prior.watercolor
-	if _key()=="hero" and binding.file.ends_with(".glb") and prior.has("field_clips") and not binding.has("field_clips"):
+	if (_key()=="hero" or _key().begins_with("actor:")) and binding.file.ends_with(".glb") and prior.has("field_clips") and not binding.has("field_clips"):
 		binding.field_clips = prior.field_clips
 	var entry := art.resolve(binding,_key())
 	if entry.is_empty():
@@ -445,6 +449,37 @@ func _reset_slot() -> void:
 	cfg.standalone.get("home_menu",{}).erase(_key())
 	_preview()
 	status.text = "Default restored. Save settings to keep this change."
+
+func _field_script() -> void:
+	var popup := ConfirmationDialog.new()
+	popup.title = "Standalone field actions"
+	var body := VBoxContainer.new()
+	popup.add_child(body)
+	var hint := Label.new()
+	hint.text = "An empty section keeps the defaults. Rules accept an item ID, won/trainer_id, allow or deny.\nMaps use local tiles from the top left. See Field actions in the standalone guide."
+	body.add_child(hint)
+	var edit := CodeEdit.new()
+	edit.custom_minimum_size = Vector2(560,310)
+	edit.text = JSON.stringify(cfg.standalone.get("field",{"rules":{},"maps":{},"mounts":{}}),"  ")
+	body.add_child(edit)
+	var issue := Label.new()
+	issue.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(issue)
+	popup.dialog_hide_on_ok = false
+	popup.confirmed.connect(func():
+		var copy: Dictionary = cfg.standalone.duplicate()
+		copy.field = JSON.parse_string(edit.text)
+		issue.text = preload("field_actions.gd").new().setup(copy,Context.read_table("species"),Context.read_table("items"),Context.read_table("maps"))
+		if issue.text.is_empty():
+			cfg.standalone.field = copy.field
+			status.text = "Field actions updated. Save settings to keep changes."
+			popup.hide()
+	)
+	add_child(popup)
+	popup.visibility_changed.connect(func():
+		if not popup.visible: popup.queue_free()
+	)
+	popup.popup_centered()
 
 func _save() -> bool:
 	if not store.save_independent(cfg,original):

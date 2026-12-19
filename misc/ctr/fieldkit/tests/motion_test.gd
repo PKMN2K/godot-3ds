@@ -195,6 +195,13 @@ func test_player_defaults(dir: String) -> void:
 	var match_set := Motion.player_clips(PackedStringArray(["A001  Stand","A003  Walk","A005 Run","Mach_Bike","Bicycle","Acro hop","Battle 009","Faint","A003f Fatigued walk"]))
 	check(match_set=={1:"A001  Stand",2:"A003  Walk",3:"A005 Run",5:"Mach_Bike",6:"Bicycle",8:"Acro hop"},"Specific bike wins and battle names cannot fill walking slots")
 	check(Motion.player_clips(PackedStringArray(["Walk","Walking","Catch","Idle A"])).is_empty(),"Ambiguous and unrelated actions stay unassigned")
+	var water := PackedStringArray(["A015  Acro Bike - hop","A177  Fish on land - cast","A178  Fish on land - wait","A179  Fish on land - tug","A182  Fish on Surf - cast","A183  Fish on Surf - wait","A184  Fish on Surf - tug"])
+	var automatic := Motion.player_clips(water)
+	for i in water.size(): check(automatic.get(i+8)==water[i],"Original action "+water[i])
+	var duplicates := {}
+	check(Motion.player_clips(PackedStringArray(["Walk","A003 Walk"]),false,duplicates).is_empty() and duplicates.has(2),"Flag conflicting automatic clips")
+	var npc := Motion.player_clips(PackedStringArray(["A001 Stand","Walk","Talk","Battle entrance"]),true)
+	check(npc=={1:"A001 Stand",2:"Talk",3:"Battle entrance",4:"Walk"},"NPC defaults use their own numbering")
 	var file := dir.path_join("player.glb")
 	triangle(file,["Idle","Walk","Run","Bike"])
 	var added := Project.add_asset(file)
@@ -215,6 +222,11 @@ func test_player_defaults(dir: String) -> void:
 	check(original.decode_u32(0)==0x3845544d and Motion.files(Context.root).is_empty(),"Embedded actions compile without adding project files")
 	check(build.measure() and build.usage.motion>0,"Account for automatic player poses in streamed builds")
 	var entry := panel.art.resolve(ref,"hero")
+	var role := "actor:guide"
+	panel.cfg.standalone.assets[role] = ref.duplicate()
+	check(panel._save() and build.measure() and build.compile_world() and build.buffer.data_array.size()>original.size(),"A shared GLB emits player and NPC rigs")
+	panel.cfg.standalone.assets.erase(role)
+	check(panel._save(),"Remove guide assignment")
 	var defaults := Motion.player_defaults(Context.root,ref,entry)
 	check(defaults.size()==5 and defaults[5]=="Bike" and defaults[6]=="Bike","Share one pedal cycle across both bikes")
 	panel.animate.button_pressed = false
@@ -300,7 +312,7 @@ func test_model(dir: String, args: PackedStringArray) -> void:
 		for id in range(5,Motion.PLAYER.size()+1):
 			var target := Motion.FOLDER+"/hero-%d.p3a"%id
 			check(Store.allowed(target) and store._write(Context.root.path_join(target),FileAccess.get_file_as_bytes(rest)),"Assign "+Motion.PLAYER[id-1])
-		check(Motion.files(Context.root).size()==12,"Idle, four riding, six fishing and Sneak")
+		check(Motion.files(Context.root).size()==Motion.PLAYER.size()-3,"Idle and all travel actions")
 		var result := StreamPeerBuffer.new()
 		var assignments := [Motion.FOLDER+"/hero-8.p3a",Motion.FOLDER+"/hero-13.p3a"]
 		check(rig.write(result,obj,1,assignments),rig.error)
@@ -349,9 +361,9 @@ func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var dir := ProjectSettings.globalize_path("user://trainer-"+Crypto.new().generate_random_bytes(8).hex_encode())
 	DirAccess.make_dir_recursive_absolute(dir)
-	for path in ["animations/mte/hero-1.p3a","animations/mte/hero-15.p3a","animations/mte/field-172-3.p3a","animations/mte/battle-27-7.p3a","animations/mte/actor-guide-2.p3a"]:
+	for path in ["animations/mte/hero-1.p3a","animations/mte/hero-15.p3a","animations/mte/field-172-3.p3a","animations/mte/battle-27-7.p3a","animations/mte/actor-guide-2.p3a","animations/mte/actor-guide-4.p3a","animations/mte/hero-25.p3a"]:
 		check(Store.allowed(path),"Checkpoint accepts "+path)
-	for path in ["animations/mte/../hero-1.p3a","animations/mte/actor-guide-4.p3a","animations/mte/field-1-0.p3a","animations/mte/hero-16.p3a","animations/mte/field-01-1.p3a","animations/mte/file.blend","animations/mte/hero-1-1.p3a"]:
+	for path in ["animations/mte/../hero-1.p3a","animations/mte/actor-guide-5.p3a","animations/mte/field-1-0.p3a","animations/mte/hero-26.p3a","animations/mte/field-01-1.p3a","animations/mte/file.blend","animations/mte/hero-1-1.p3a"]:
 		check(not Store.allowed(path),"Checkpoint rejects "+path)
 	var ui = Studio.instantiate()
 	root.add_child(ui)

@@ -70,22 +70,35 @@ static void scanner_marker(int mag, int left, int up, int sx, int sy, int w, int
 	oval(bottom, left + x, up + y, 5, 5, NIGHT);
 	oval(bottom, left + x, up + y, 3, 3, GOLD);
 	char line[60];
-	snprintf(line, sizeof line, "Walk   %d away", max2(abs(game.x - search.x), abs(game.y - search.y)));
+	snprintf(line, sizeof line, "Sneak   %d away", (int)ceilf(sqrtf(target_distance())));
 	center(bottom, 81, 164, line, 1, GOLD, 22);
 }
 static void tracking_panel(void) {
 	const Partner *p = &search.pending;
 	char line[60];
 	panel(bottom, 164, 30, 149, 151, INK);
-	center(bottom, 239, 42, "DEXNAV", 1, MINT, 20);
-	center(bottom, 239, 59, species[p->id].name, 1, WHITE, 22);
-	snprintf(line, sizeof line, "Lv %d   Chain %d", p->level, search.chain);
-	center(bottom, 239, 76, line, 1, GOLD, 22);
-	center(bottom, 239, 96, ability_of(p)->name, 1, CYAN, 22);
-	center(bottom, 239, 112, technique(p, 0)->name, 1, WHITE, 22);
-	center(bottom, 239, 129, search.held ? items[search.held - 1].name : "No held item", 1, WHITE, 22);
-	for (int i = 0; i < 3; i++) {
-		oval(bottom, 219 + i * 20, 151, 5, 5, i < search.stars ? GOLD : NIGHT);
+	int level = search_level[p->id];
+	snprintf(line, sizeof line, "Search Lv %d", level);
+	center(bottom, 239, 42, line, 1, MINT, 22);
+	center(bottom, 239, 59, species[p->id].types, 1, WHITE, 22);
+	if (target_distance() <= 16) {
+		snprintf(line, sizeof line, "%s Lv %d", species[p->id].name, p->level);
+		center(bottom, 239, 77, line, 1, GOLD, 22);
+		if (level >= 2) {
+			center(bottom, 239, 96, technique(p, 0)->name, 1, WHITE, 22);
+		}
+		if (level >= 3) {
+			center(bottom, 239, 115, search.held && p->slot != 2 ? items[search.held - 1].name : ability_of(p)->name, 1, CYAN, 22);
+		}
+		if (level >= 5) {
+			for (int i = 0; i < 3; i++) {
+				oval(bottom, 219 + i * 20, 142, 5, 5, i < search.stars ? GOLD : NIGHT);
+			}
+		}
+	} else {
+		center(bottom, 239, 88, "Lightly tilt", 1, GOLD, 22);
+		center(bottom, 239, 105, "the Circle Pad", 1, GOLD, 22);
+		center(bottom, 239, 128, travel == 4 ? "Avoid a wake" : "Sneak closer", 1, WHITE, 22);
 	}
 	meter(bottom, 180, 167, 117, search.steps, 40);
 }

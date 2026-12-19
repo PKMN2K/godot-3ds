@@ -139,6 +139,8 @@ static void record_location(Partner *p) {
 static Collection roster;
 // Keep the Surf user's species stable when the battle lead changes.
 static int surf_rider = -1;
+static unsigned quick_items;
+static void reset_features(void);
 enum { SAVE_SURF_BASE = 4 };
 #define lead (roster.team[0])
 static Partner enemy;
@@ -363,14 +365,15 @@ static void make_save(FieldSave *save) {
 	// Preserve legacy saves for the default rider. Higher values identify
 	// the selected Surf species independently of battle order.
 	save->version = travel == 3 ? (acro_bike ? 3 : 2) : 1;
-	if (travel == 4 && surf_rider >= 0 && surf_rider != lead.id) {
-		for (int i = 1; i < team_size(); ++i) {
+	if (travel == 4 && surf_rider >= 0 && (surf_rider != lead.id || cell(maps + game.map, game.x, game.y)->reserved > 1)) {
+		for (int i = 0; i < team_size(); ++i) {
 			if (roster.team[i].id == surf_rider) {
 				save->version = SAVE_SURF_BASE + surf_rider;
 				break;
 			}
 		}
 	}
+	save->version |= quick_items << 16;
 	save->sum = checksum(save, offsetof(FieldSave, sum));
 }
 static int readable_size(u64 n) {
@@ -383,6 +386,11 @@ static bool restore_field(const FieldSave *save, u64 bytes, const AtlasSave *atl
 	const Snapshot *data = &history->party;
 	const Progress *p = &data->meta;
 	bool current = bytes == sizeof(FieldSave);
+	unsigned version = current ? save->version & 65535u : 1;
+	unsigned shortcuts = current ? save->version >> 16 : 0;
+	if (shortcuts > 63 || __builtin_popcount(shortcuts) > 4) {
+		return false;
+	}
 	if (!readable_size(bytes) || p->magic != MAGIC || p->project != game.project || p->uid != game.uid || p->check != checksum(p, offsetof(Progress, check)) || !in_map(p->map, p->x, p->y) || p->coins < 0 || p->coins > 99999999) {
 		return false;
 	}
@@ -390,10 +398,10 @@ static bool restore_field(const FieldSave *save, u64 bytes, const AtlasSave *atl
 	if (at->wall && !(at->reserved && (maps[p->map].flags & SURF_OK))) {
 		return false;
 	}
-	if (slope(at->detail) || (rail(at->detail) && (!current || save->version != 3 || !(maps[p->map].flags & BIKE_OK)))) {
+	if (slope(at->detail) || (rail(at->detail) && (!current || version != 3 || !(maps[p->map].flags & BIKE_OK)))) {
 		return false;
 	}
-	if (current && (save->version < 1 || save->version >= (uint32_t)(SAVE_SURF_BASE + num_species) || save->sum != checksum(save, offsetof(FieldSave, sum)) || save->log.repel < 0 || save->log.repel > 999 || (unsigned)save->log.share > 1)) {
+	if (current && (version < 1 || version >= (uint32_t)(SAVE_SURF_BASE + num_species) || save->sum != checksum(save, offsetof(FieldSave, sum)) || save->log.repel < 0 || save->log.repel > 999 || (unsigned)save->log.share > 1)) {
 		return false;
 	}
 	if (bytes >= sizeof(WorldSave) && world->sum != checksum(world, offsetof(WorldSave, sum))) {
@@ -453,12 +461,12 @@ static bool restore_field(const FieldSave *save, u64 bytes, const AtlasSave *atl
 		return false;
 	}
 	int rider = -1;
-	if (current && save->version >= SAVE_SURF_BASE) {
+	if (current && version >= SAVE_SURF_BASE) {
 		if (!at->reserved) {
 			return false;
 		}
 		for (int i = 0; i < min2(pending.count, 6); ++i) {
-			if (pending.team[i].id == (int)save->version - SAVE_SURF_BASE) {
+			if (pending.team[i].id == (int)version - SAVE_SURF_BASE) {
 				rider = pending.team[i].id;
 			}
 		}
@@ -466,8 +474,11 @@ static bool restore_field(const FieldSave *save, u64 bytes, const AtlasSave *atl
 			return false;
 		}
 	}
-	surf_rider = at->reserved ? (rider < 0 ? pending.team[0].id : rider) : -1;
+	bool afloat = at->reserved == 1 || (at->reserved > 1 && rider >= 0);
+	quick_items = shortcuts;
+	surf_rider = afloat ? (rider < 0 ? pending.team[0].id : rider) : -1;
 	game = *p;
+	reset_features();
 	roster = pending;
 	memset(extended_flags, 0, sizeof extended_flags);
 	memset(visited, 0, sizeof visited);
@@ -489,10 +500,10 @@ static bool restore_field(const FieldSave *save, u64 bytes, const AtlasSave *atl
 		}
 	}
 	field_log = current ? save->log : (FieldLog){ .share = 1 };
-	bool riding = current && save->version >= 2 && save->version < SAVE_SURF_BASE && (maps[p->map].flags & BIKE_OK);
-	travel = at->reserved ? 4 : riding ? 3
-									   : 0;
-	acro_bike = travel == 3 && save->version == 3;
+	bool riding = current && version >= 2 && version < SAVE_SURF_BASE && (maps[p->map].flags & BIKE_OK);
+	travel = afloat ? 4 : riding ? 3
+								 : 0;
+	acro_bike = travel == 3 && version == 3;
 	return true;
 }
 static bool restore_save(const FieldSave *save, u64 bytes) {
@@ -536,6 +547,18 @@ static bool has_extended_tail(u64 bytes) {
 	const unsigned header = sizeof(AtlasSave) + sizeof(uint32_t);
 	return bytes > header && bytes <= header + sizeof extended_flags && (bytes - header) % sizeof(ExtraFlags) == 0;
 }
+// Map-local puzzles survive a save in the area. Their tail is separate
+// from the legacy event flags, so adding a crossing never renumbers events.
+typedef struct {
+	uint32_t layout, strength, removed[4], positions[128], sum;
+} PuzzleSave;
+static bool puzzle_active(void);
+static void save_puzzle(PuzzleSave *p);
+static bool check_puzzle(const PuzzleSave *p, int map);
+static void restore_puzzle(const PuzzleSave *p);
+static bool save_layout(u64 n) {
+	return has_extended_tail(n) || n == sizeof(AtlasSave) || n == sizeof(SearchSave) || readable_size(n);
+}
 static int persist(int write) {
 	char path[48];
 	snprintf(path, sizeof path, "/mte-%05lx-%08lx.save", (unsigned long)game.uid, (unsigned long)game.project);
@@ -547,16 +570,27 @@ static int persist(int write) {
 	if (!bytes) {
 		bytes = num_maps > LEGACY_MAPS ? sizeof(AtlasSave) : sizeof(SearchSave);
 	}
-	if (!write && (FSFILE_GetSize(h, &bytes) < 0 || (!has_extended_tail(bytes) && bytes != sizeof(AtlasSave) && bytes != sizeof(SearchSave) && !readable_size(bytes)))) {
+	bool puzzle = write && puzzle_active();
+	if (!write && FSFILE_GetSize(h, &bytes) >= 0) {
+		if (!save_layout(bytes) && bytes > sizeof(PuzzleSave)) {
+			bytes -= sizeof(PuzzleSave);
+			puzzle = true;
+		}
+	} else if (!write) {
+		bytes = 0;
+	}
+	if (!save_layout(bytes) || (puzzle && bytes < sizeof(SearchSave))) {
 		FSFILE_Close(h);
 		return 0;
 	}
 	uint32_t size = (uint32_t)bytes, done = 0;
-	uint8_t *disk = malloc(size);
+	uint32_t total = size + (puzzle ? sizeof(PuzzleSave) : 0);
+	uint8_t *disk = malloc(total);
 	if (!disk) {
 		FSFILE_Close(h);
 		return 0;
 	}
+	PuzzleSave *extra = (PuzzleSave *)(disk + size);
 	bool ok, wide = has_extended_tail(bytes);
 	uint32_t *sum = (uint32_t *)(disk + size - sizeof(uint32_t));
 	if (write) {
@@ -569,9 +603,17 @@ static int persist(int write) {
 		} else {
 			make_search_save((SearchSave *)disk);
 		}
-		ok = FSFILE_Write(h, &done, 0, disk, size, FS_WRITE_FLUSH) >= 0 && done == size && FSFILE_SetSize(h, size) >= 0;
+		if (puzzle) {
+			save_puzzle(extra);
+			extra->sum = checksum(disk, total - sizeof(extra->sum));
+		}
+		ok = FSFILE_Write(h, &done, 0, disk, total, FS_WRITE_FLUSH) >= 0 && done == total && FSFILE_SetSize(h, total) >= 0;
 	} else {
-		ok = read_all(h, 0, disk, size);
+		ok = read_all(h, 0, disk, total);
+		if (ok && puzzle) {
+			const SearchSave *base = bytes == sizeof(SearchSave) ? (SearchSave *)disk : &((AtlasSave *)disk)->old;
+			ok = extra->sum == checksum(disk, total - sizeof(extra->sum)) && check_puzzle(extra, base->base.world.old.party.meta.map);
+		}
 		if (ok && wide) {
 			ok = *sum == checksum(disk, size - sizeof(*sum)) && restore_atlas((const AtlasSave *)disk);
 			if (ok) {
@@ -587,6 +629,9 @@ static int persist(int write) {
 				memset(search_level, 0, sizeof search_level);
 			}
 		}
+	}
+	if (ok && !write && puzzle) {
+		restore_puzzle(extra);
 	}
 	free(disk);
 	FSFILE_Close(h);

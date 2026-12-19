@@ -59,7 +59,19 @@ enum { MACH_RIDE = 5,
 	SURF_CAST,
 	SURF_WAIT,
 	SURF_BITE,
-	SNEAK };
+	SNEAK,
+	WHEELIE,
+	MOVING_WHEELIE,
+	BUNNY_HOP,
+	KYOGRE_RIDE,
+	SHARPEDO_RIDE,
+	WAILMER_RIDE,
+	CUSTOM_RIDE,
+	KYOGRE_DIVE,
+	SHARPEDO_DIVE,
+	DIVE_RIDE,
+	MOTION_SLOTS };
+_Static_assert((int)PET_FAINT < MOTION_SLOTS, "The shared motion index must also fit partner actions.");
 // The slot flag adds a normalized hand position per frame to fishing clips.
 #define ROD_TRACK 0x100
 typedef struct {
@@ -73,7 +85,7 @@ typedef struct {
 typedef struct {
 	int bones;
 	const Influence *weights;
-	TrainerClip slot[PET_FAINT + 1];
+	TrainerClip slot[MOTION_SLOTS];
 } TrainerMotion;
 static TrainerMotion motions[ART_SLOTS];
 
@@ -81,7 +93,7 @@ static TrainerMotion motions[ART_SLOTS];
 // Descriptors remain available for the camera and animation selector. The
 // meshes in a fight, a portrait and short pose windows are loaded on demand.
 typedef struct {
-	uint64_t start, weights, clip[PET_FAINT + 1];
+	uint64_t start, weights, clip[MOTION_SLOTS];
 } PartnerData;
 static PartnerData partner_data[ART_SLOTS];
 
@@ -223,8 +235,8 @@ static int read_motions(void) {
 		if (partner && id == player) {
 			return 0;
 		}
-		int max_slot = partner ? PET_FAINT : id == player ? SNEAK
-														  : 3;
+		int max_slot = partner ? PET_FAINT : id == player ? DIVE_RIDE
+														  : 4;
 		int clips = bounded(1, max_slot);
 		int vertices = art[id].count * 3;
 		if (paged_world) {

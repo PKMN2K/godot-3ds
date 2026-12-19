@@ -62,7 +62,7 @@ static func image_only(slot: String) -> bool:
 	return slot in HomeArt.SIZES or slot=="cover" or slot in IMPACTS
 
 static func character_glb(slot: String, path: String) -> bool:
-	return path.ends_with(".glb") and (slot=="hero" or slot.begins_with("actor:") or slot.begins_with("species:"))
+	return path.ends_with(".glb") and (slot=="hero" or slot.begins_with("actor:") or slot.begins_with("species:") or slot.begins_with("mount:"))
 
 # Only character GLBs use this setting. An omitted key also covers older
 # assignments. A saved false is a deliberate choice of standard lighting.
@@ -76,6 +76,7 @@ static func slots(species: Dictionary) -> Dictionary:
 	for actor in ACTORS:
 		result["actor:" + actor] = "NPC  /  " + actor.capitalize()
 	for key in species:
+		result["mount:" + key] = "Surf mount  /  " + species[key].name
 		result["species:" + key] = "Partner  /  " + species[key].name
 	result[IMPACTS[0]]="Battle impact  /  Physical"
 	result[IMPACTS[1]]="Battle impact  /  Special"
@@ -146,6 +147,8 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 			return map.name+" • "+problem
 		if not Rules.whole(map.get("weather",0),0,Rules.WEATHER.size()-1) or not Rules.whole(map.get("landmark",0),0,3):
 			return "Check the map weather and evolution landmark."
+	var field_issue := preload("field_actions.gd").new().setup(data,species,items,maps)
+	if field_issue: return field_issue
 	var choices := slots(species)
 	var dir := DirAccess.open(Context.root)
 	if not dir or dir.is_link("models") or dir.is_link("opening") or dir.is_link("data"):
@@ -178,8 +181,8 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 			library_slots[rel][index] = ground
 		if ref.has("watercolor") and (not ref.watercolor is bool or not character_glb(slot,rel)):
 			return "Watercolor and ink requires a character GLB."
-		if ref.has("field_clips") and (not ref.field_clips is bool or slot!="hero" or not rel.ends_with(".glb")):
-			return "Only player GLBs can use embedded field actions."
+		if ref.has("field_clips") and (not ref.field_clips is bool or (slot!="hero" and not slot.begins_with("actor:")) or not rel.ends_with(".glb")):
+			return "Only player and NPC GLBs can use embedded field actions."
 		if ref.has("animated") and (not ref.animated is bool or not slot.begins_with("species:") or not rel.ends_with(".glb")):
 			return "Only partner GLBs support embedded battle animations."
 		if image_only(slot) and not Sequence.valid_path(rel):

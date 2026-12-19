@@ -477,6 +477,11 @@ static int prepare_meshes(void) {
 		const Map *map = &maps[game.map];
 		select_objects(map);
 		used[player] = true;
+		for (int i = 0; i < num_species; i++) {
+			if (mounts[i].art) {
+				used[mounts[i].art] = true;
+			}
+		}
 		used[5] = true; // The out-of-bounds water surface.
 		if (ruby_terrain) {
 			// Battle scenery may need brushes absent from this field page.
@@ -732,17 +737,35 @@ static void bicycle(void) {
 	taper(0, .586f, .306f, .047f, .052f, .203f, .036f, paint);
 	box(0, .776f, .31f, .58f, .046f, .055f, 0x343655);
 }
-static void surf_board(void) {
+static void surf_board(const Mount *mount) {
 	float wave = sinf((clock_ms % 1500) * TAU / 1500);
 	if (!walk.crossing) {
 		disc(0, .012f, -.07f, .48f + .035f * wave, .86f, ink(0x8fe9ec));
-		if (walk.moving) {
+		if (walk.moving && !walk.slow_water) {
 			for (int side = -1; side <= 1; side += 2) {
 				float edge = side * (.65f + .04f * wave);
 				tri(pt(side * .30f, .025f, .27f), pt(edge, .025f, -.83f), pt(edge * .64f, .025f, -.53f), ink(0xe4fff3));
 				disc(edge * 1.1f, .022f, -.97f, .062f, .09f, ink(0xd4fff5));
 			}
 		}
+	}
+	if (mount->art) {
+		return;
+	}
+	// Shape-specific water silhouettes when no separate mount was supplied.
+	if (mount->pose >= 1 && mount->pose <= 3) {
+		float height = mount->seat * .001f;
+		bool broad = mount->pose == 1, round = mount->pose == 3;
+		puff(0, .03f, 0, round ? .71f : .48f, height, round ? .77f : 1.02f, 0x246e92, 2);
+		if (!round) {
+			for (int i = -1; i <= 1; i += 2) {
+				puff(i * (broad ? .79f : .45f), .065f, -.15f, broad ? .76f : .35f, .106f, .39f, 0x154363, 2);
+			}
+		}
+		if (mount->pose == 2) {
+			taper(0, .24f, -.54f, .09f, .21f, .49f, .01f, 0x154363);
+		}
+		return;
 	}
 	taper(0, .03f, 0, .35f, .70f, .074f, .385f, 0x11729b);
 	taper(0, .104f, 0, .385f, .77f, .05f, .344f, 0xfff1bf);
@@ -863,12 +886,12 @@ static void traveler(int style, float gait, float lift) {
 // it into the turn. The player GLB origin sits at pedal height.
 static void bike_transform(float x, float y, float z, float yaw, float scale, float pedals) {
 	float lift = walk.trick ? sinf((float)step * TAU * .5f / stepTicks) : 0;
-	float pitch = lift * (walk.trick == HOP ? .43f : .18f);
+	float pitch = walk.trick ? lift * (walk.trick == HOP ? .43f : .18f) : .49f * fminf(1.f, walk.wheelie * .25f);
 	float up = sinf(pitch), front = cosf(pitch);
 	float c = cosf(walk.lean), s = sinf(walk.lean);
 	float a = cosf(yaw), b = sinf(yaw);
-	float h = pedals * front + .39f * up;
-	float d = .39f * (front - 1) - pedals * up;
+	float h = pedals * front + .39f * up + .276f * (1 - front);
+	float d = .39f * (front - 1) - (pedals - .276f) * up;
 	uniform(locModel, scale * a * c, scale * (a * s * front - b * up), scale * (a * s * up + b * front), x + a * s * h + b * d);
 	uniform(locModel + 1, -scale * s, scale * c * front, scale * c * up, y + c * h + lift * .28f);
 	uniform(locModel + 2, -scale * b * c, -scale * (b * s * front + a * up), scale * (a * front - b * s * up), z - b * s * h + a * d);
@@ -899,11 +922,25 @@ static int field_clip(const TrainerMotion *rig, bool hero, bool speaking) {
 		}
 		if (travel == 3) {
 			slot = acro_bike ? ACRO_RIDE : MACH_RIDE;
-			if (walk.trick && rig->slot[ACRO_HOP].samples) {
+			if (walk.trick == HOP && walk.wheelie >= 16 && rig->slot[BUNNY_HOP].samples) {
+				slot = BUNNY_HOP;
+			} else if (!walk.trick && walk.wheelie) {
+				if (walk.moving && rig->slot[MOVING_WHEELIE].samples) {
+					slot = MOVING_WHEELIE;
+				} else if (rig->slot[WHEELIE].samples) {
+					slot = WHEELIE;
+				}
+			} else if (walk.trick && rig->slot[ACRO_HOP].samples) {
 				slot = ACRO_HOP;
 			}
 		} else if (travel == 4) {
-			slot = SURF_RIDE;
+			int pose = mount_for(surf_rider)->pose;
+			int ride = (int[]){ SURF_RIDE, KYOGRE_RIDE, SHARPEDO_RIDE, WAILMER_RIDE, CUSTOM_RIDE }[pose];
+			if (areas[game.map].underwater) {
+				ride = pose == 1 ? KYOGRE_DIVE : pose == 2 ? SHARPEDO_DIVE
+														   : DIVE_RIDE;
+			}
+			slot = rig->slot[ride].samples ? ride : SURF_RIDE;
 		} else if (walk.moving) {
 			slot = running && rig->slot[3].samples ? 3 : 2;
 			if (walk.sneaking && rig->slot[SNEAK].samples) {
@@ -948,15 +985,18 @@ static Point rod_grip(const TrainerClip *clip, float sample) {
 static void draw_person(int id, int style, float x, float y, float z, float facing, float gait, float swing, bool speaking) {
 	if (id && motions[id].bones) {
 		int slot = field_clip(motions + id, style == 0, speaking);
+		if (style && gait && motions[id].slot[4].samples) {
+			slot = 4;
+		}
 		int n = motions[id].slot[slot].samples;
 		if (n) {
 			uint64_t elapsed = speaking && slot == 2 ? motion_clock - speaker_start : motion_clock;
 			float sample = (float)(elapsed % ((uint64_t)(n - 1) * SYSCLOCK_ARM11)) / SYSCLOCK_ARM11;
 			if (slot >= FISH_CAST && slot <= SURF_BITE) {
 				sample = fishing_sample(slot, n);
-			} else if (slot == ACRO_HOP) {
+			} else if (slot == ACRO_HOP || slot == BUNNY_HOP) {
 				sample = (n - 1) * (1.f - (float)step / stepTicks);
-			} else if (style == 0 && slot != 1 && slot != SURF_RIDE) {
+			} else if (style == 0 && slot != 1 && slot != SURF_RIDE && slot < KYOGRE_RIDE && slot != WHEELIE) {
 				sample = .5f * (n - 1) * walk.cycle;
 			}
 			if (draw_skinned(id, slot, sample, x, y, z, facing, TRAINER_SCALE)) {
@@ -1030,10 +1070,35 @@ static float surface(int id, float u, float v) {
 	}
 	return centers[id];
 }
+#define DECK_Y 2.02f
+// Ramps span the dry bank. Only the upper path samples the sloped
+// planks, so orbit and camera changes cannot switch the occupied layer.
+static int ramp_direction(const Map *m, int x, int z) {
+	if (cell(m, x, z)->reserved || cell(m, x, z)->wall) {
+		return -1;
+	}
+	for (int i = 0; i < 4; i++) {
+		int u = x + face_dx[i], v = z + face_dz[i];
+		if (u >= 0 && v >= 0 && u < m->w && v < m->h && cell(m, u, v)->reserved == (i % 2 ? 2 : 3)) {
+			return i;
+		}
+	}
+	return -1;
+}
 static float height_at(const Map *m, float x, float z) {
 	int i = floorf(x + .5f), j = floorf(z + .5f);
 	float y = surface(land(m, i, j), x - i, z - j);
 	if (i >= 0 && j >= 0 && i < m->w && j < m->h) {
+		if (travel != 4) {
+			if (cell(m, i, j)->reserved >= 2) {
+				return DECK_Y;
+			}
+			int dir = ramp_direction(m, i, j);
+			if (dir >= 0) {
+				float u = .5f + (x - i) * face_dx[dir] + (z - j) * face_dz[dir];
+				return y + u * (DECK_Y - y);
+			}
+		}
 		int tag = cell(m, i, j)->detail;
 		y += rail(tag) ? .30f : slope(tag) ? .056f
 										   : 0;
@@ -1252,6 +1317,72 @@ static void draw_objects(const Map *m, int left, int right, int back, int front)
 		}
 	}
 }
+static void bridge_piece(const Map *m, const Cell *c, int x, int z) {
+	int dir = c->reserved >= 2 ? (c->reserved == 2 ? 1 : 0) : ramp_direction(m, x, z);
+	if (dir < 0) {
+		return;
+	}
+	int dx = face_dx[dir], dz = face_dz[dir];
+	float low = c->reserved ? DECK_Y : surface(c->ground, 0, 0) + .01f;
+	for (int k = 0; k < 4; k++) {
+		float a = k * .25f, b = a + .246f;
+		float ya = low + a * (DECK_Y - low), yb = low + b * (DECK_Y - low);
+		float ax = x + (a - .5f) * dx, az = z + (a - .5f) * dz, bx = x + (b - .5f) * dx, bz = z + (b - .5f) * dz;
+		quad(pt(ax - .49f * dz, ya, az + .49f * dx), pt(ax + .49f * dz, ya, az - .49f * dx), pt(bx + .49f * dz, yb, bz - .49f * dx), pt(bx - .49f * dz, yb, bz + .49f * dx), ink(k % 2 ? 0xd9985b : 0xf2c783));
+	}
+	for (int i = -1; i <= 1; i += 2) {
+		float u = x + i * .46f * dz, v = z + i * .46f * dx;
+		float y = (low + DECK_Y) * .5f;
+		box(u, y - .14f, v, .076f, .54f, .076f, 0x724739);
+		ring(u - dx * .50f, low + .34f, v - dz * .50f, .044f, .044f, u + dx * .50f, DECK_Y + .34f, v + dz * .50f, .044f, .044f, 0x895238, 1, 3);
+	}
+	if (c->reserved >= 2) {
+		box(x, DECK_Y - .13f, z, dx ? 1 : .97f, .12f, dz ? 1 : .97f, 0x79533a);
+	}
+}
+static void field_props(const Map *m) {
+	for (int i = 0; i < areas[game.map].count; i++) {
+		const Feature *f = active_objects + i;
+		if (f->kind < 0) {
+			continue;
+		}
+		float x = f->x, z = f->y;
+		if (f->kind == FALLS) {
+			for (int j = f->to; j <= f->y; j++) {
+				if (!visible(x, j, 2)) {
+					continue;
+				}
+				float h = height_at(m, x, j) + .035f;
+				box(x, h, j, .95f, .04f, 1, 0x338fc3);
+				for (int n = -1; n <= 1; n++) {
+					float wave = (clock_ms % 900) / 900.f;
+					disc(x + n * .285f, h + .06f, j + wave - .5f, .118f, .16f, ink(0xaceaf6));
+				}
+			}
+			continue;
+		}
+		if (!visible(x, z, 2)) {
+			continue;
+		}
+		float y = height_at(m, x, z);
+		if (f->kind == TREE) {
+			taper(x, y, z, .12f, .12f, .55f, .10f, 0x8a5737);
+			puff(x, y + .66f, z, .42f, .5f, .42f, 0x64ad52, 2);
+			puff(x, y + .98f, z, .28f, .33f, .28f, 0xa6d764, 2);
+		} else if (f->kind == ROCK || f->kind == BOULDER) {
+			bool large = f->kind == BOULDER;
+			puff(x, y + .23f, z, .44f, large ? .56f : .30f, .42f, large ? 0x797586 : 0xb98a65, 2);
+			if (!large) {
+				puff(x - .18f, y + .42f, z, .17f, .22f, .18f, 0xe0b581, 2);
+			}
+		} else {
+			disc(x, y + .04f, z, .49f, .49f, ink(0x205686));
+			for (int j = 0; j < 3; j++) {
+				disc(x + .2f * sinf(frame * .05f + j * 2), y + .06f, z + .2f * cosf(frame * .05f + j * 2), .06f, .06f, ink(0x95e5eb));
+			}
+		}
+	}
+}
 static void scenery(const Map *m) {
 	enum { RADIUS = 21,
 		SIDE = RADIUS * 2 + 1 };
@@ -1315,6 +1446,7 @@ static void scenery(const Map *m) {
 				continue;
 			}
 			int id = c->ground;
+			bridge_piece(m, c, x, z);
 			int ord = (x * 731 + z * 73 + x * z * 11) % 19;
 			if (!ruby_terrain && ground_kind[id] != 5) {
 				shore_edges(m, x, z, id);
@@ -1375,9 +1507,16 @@ static void scenery(const Map *m) {
 }
 static void event_shapes(const Map *m, float player_x, float player_z) {
 	int start = cursor3d;
+	field_props(m);
 	for (int j = 0; j < m->n; j++) {
 		const Event *v = m->events + j;
-		float x = v->x, z = v->y;
+		float advance = (j == alert_event && (mode == APPROACH || mode == MESSAGE)) ? approach_offset() : 0;
+		float x = v->x + v->sx * advance, z = v->y + v->sy * advance;
+		if (j == alert_event && mode == APPROACH && advance == 0) {
+			float h = height_at(m, x, z) + 1.82f;
+			taper(x, h + .13f, z, .036f, .036f, .34f, .09f, 0xff5538);
+			puff(x, h, z, .067f, .067f, .067f, 0xff5538, 2);
+		}
 		if (!visible(x, z, 1.8f)) {
 			continue;
 		}
@@ -1408,16 +1547,20 @@ static void event_shapes(const Map *m, float player_x, float player_z) {
 	sendBatch(start, &paper);
 	for (int j = 0; j < m->n; j++) {
 		const Event *v = m->events + j;
-		if (v->kind == WARP || v->kind == PICKUP || !visible(v->x, v->y, 1.74f)) {
+		if (v->kind == WARP || v->kind == PICKUP || (j != alert_event && !visible(v->x, v->y, 1.74f))) {
 			continue;
 		}
 		int style = v->kind == HEAL ? 3 : (v->kind == TALK ? 1 : 2);
-		float dx = camX - v->x, dz = camZ - v->y;
-		float yaw = dx * dx + dz * dz < 2.6f ? atan2f(dx, dz) * .74f : (v->sx || v->sy ? atan2f(v->sx, v->sy) : 0);
-		if (obstructs(v->x, v->y, .24f, 1.45f)) {
+		bool speaking = mode == MESSAGE && j == speaker_event;
+		bool alert = j == alert_event && (mode == APPROACH || speaking);
+		float offset = alert ? approach_offset() : 0;
+		float x = v->x + offset * v->sx, z = v->y + offset * v->sy;
+		float yaw = speaking || alert ? atan2f(player_x - x, player_z - z) : (v->sx || v->sy ? atan2f(v->sx, v->sy) : 0);
+		if (!speaking && !alert && obstructs(x, z, .24f, 1.45f)) {
 			continue;
 		}
-		draw_person(v->art, style, v->x, height_at(m, v->x, v->y), v->y, yaw, 0, 0, mode == MESSAGE && j == speaker_event);
+		float phase = alert && mode == APPROACH && offset > 0 ? sinf(offset * 3.14159265f) + .0001f : 0;
+		draw_person(v->art, style, x, height_at(m, x, z), z, yaw, phase, fabsf(phase), speaking);
 	}
 }
 // Two crossed strips keep a thin rod or line visible as the camera turns.
@@ -1543,10 +1686,14 @@ static void world_view(void) {
 			height += .36f * sinf((float)step * TAU * .5f / stepTicks);
 		}
 		int start = cursor3d;
-		surf_board();
+		const Mount *mount = mount_for(surf_rider);
+		surf_board(mount);
 		transform(x, height, z, walk.heading, 1);
 		sendBatch(start, &paper);
-		height += .16f;
+		if (mount->art) {
+			place_mesh(mount->art, x, height - .08f, z, walk.heading, mount->size * .001f);
+		}
+		height += mount->seat * .001f;
 	} else if (travel == 3) {
 		int start = cursor3d;
 		bicycle();

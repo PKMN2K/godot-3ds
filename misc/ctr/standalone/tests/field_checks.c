@@ -739,6 +739,13 @@ static void check_tricks(void) {
 	}
 	REQUIRE(field_clip(&rig, true, false) == ACRO_RIDE && field_clip(&rig, false, true) == 2);
 	// Water and the adjacent Scout block both kinds of landing.
+	field_tick(KEY_B, neutral);
+	REQUIRE(walk.wheelie && !walk.trick);
+	field_tick(0, neutral);
+	REQUIRE(!walk.wheelie);
+	for (int i = 0; i < 15; i++) {
+		field_tick(KEY_B, neutral);
+	}
 	for (int i = 0; i < 8; i++) {
 		field_tick(KEY_B | KEY_DDOWN, neutral);
 		if (!i) {
@@ -751,6 +758,7 @@ static void check_tricks(void) {
 		field_tick(KEY_B | KEY_DRIGHT, neutral);
 	}
 	REQUIRE(!walk.trick && !step && game.x == ox && game.y == oy && field_log.repel == 20);
+	field_tick(0, neutral);
 	for (int i = 0; i < 8; i++) {
 		field_tick(KEY_B, neutral);
 	}
@@ -762,6 +770,7 @@ static void check_tricks(void) {
 		}
 	}
 	REQUIRE(!walk.trick && !step && face == 2 && field_log.repel == 20);
+	walk.wheelie = 15;
 	for (int i = 0; i < 8; i++) {
 		field_tick(KEY_B | KEY_DUP, neutral);
 		if (i == 3) {
@@ -1090,8 +1099,11 @@ static void check_terrain(void) {
 	REQUIRE(!restore_save(&saved, sizeof saved));
 	int last = num_moves - 1, old_serial = moves[last].serial;
 	moves[last].serial = 57;
+	access_rules[USE_SURF] = 1;
+	game.stock[0] = 1;
 	teach(&roster.team[1], 0, last);
 	REQUIRE(next_surfer(-1, 1) == 1 && next_surfer(1, -1) == 1);
+	access_rules[USE_SURF] = -1;
 	moves[last].serial = old_serial;
 	roster.team[1] = reserve;
 	roster.count = old_count;
@@ -1185,6 +1197,11 @@ static void check_partner_animation(void) {
 }
 
 static void verify_field(void) {
+	// This legacy physics fixture has no badge/gear table. Explicitly grant
+	// its actions here. parity_checks.c exercises the shipping defaults.
+	for (int i = 0; i < ACTION_COUNT; i++) {
+		access_rules[i] = -1;
+	}
 	check_partner_animation();
 	check_motion();
 	check_travel();

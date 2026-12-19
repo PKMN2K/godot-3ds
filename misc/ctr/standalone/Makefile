@@ -18,7 +18,7 @@ OBJECTS := $(addprefix build/c3d-,$(addsuffix .o,$(MODULES))) \
 PLAY_SOURCE := game.c
 APP_DIR := build
 
-.PHONY: all clean sdk ability-checks field-checks multi-checks stream-checks capacity-checks scenery-checks
+.PHONY: all clean sdk parity-checks ability-checks field-checks multi-checks stream-checks capacity-checks scenery-checks
 all: sdk build/field.shbin
 	$(MAKE) build/renderer.a
 	$(MAKE) -C $(DUAL) build/app.elf PLAY=../standalone/$(PLAY_SOURCE) \
@@ -27,6 +27,10 @@ all: sdk build/field.shbin
 	cp $(DUAL)/build/app.elf $(APP_DIR)/mte.elf
 
 # Keep the diagnostic runtime separate from anything used by Studio.
+parity-checks:
+	mkdir -p build/parity-checks
+	$(MAKE) all PLAY_SOURCE=tests/parity_checks.c APP_DIR=build/parity-checks
+
 ability-checks:
 	mkdir -p build/checks
 	$(MAKE) all PLAY_SOURCE=tests/ability_checks.c APP_DIR=build/checks

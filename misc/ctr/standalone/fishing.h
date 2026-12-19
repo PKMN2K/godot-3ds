@@ -60,9 +60,12 @@ static bool open_water(int x, int y) {
 	return in_map(game.map, x, y) && cell(maps + game.map, x, y)->reserved;
 }
 static int available_rods(void) {
+	if (travel == 4 && (areas[game.map].underwater || !mount_for(surf_rider)->fish)) {
+		return 0;
+	}
 	int mask = 0;
 	for (int rod = FISH; rod <= SUPER_ROD; rod++) {
-		if (encounter_weight(maps + game.map, rod)) {
+		if (unlocked(USE_OLD + rod - FISH) && encounter_weight(maps + game.map, rod)) {
 			mask |= 1 << (rod - FISH);
 		}
 	}
@@ -105,6 +108,9 @@ static int fishing_rate(int hour, int cover) {
 	return min2(100, 49 + bonus + 20 * cover);
 }
 static void start_cast(int rod) {
+	if (rod < FISH || rod > SUPER_ROD || !(available_rods() & (1 << (rod - FISH)))) {
+		return;
+	}
 	if (travel == 3) {
 		set_travel(0, false);
 	}

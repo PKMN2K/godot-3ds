@@ -406,6 +406,7 @@ static bool read_tactics(Trainer *t, uint32_t layout) {
 }
 #include "ui_slots.h"
 #include "world_pages.h"
+static bool read_field_actions(void);
 static const uint8_t *ui_pixels[UI_COUNT];
 static uint8_t ui_ink[UI_COUNT];
 static bool read_ui(void) {
@@ -794,7 +795,7 @@ static int load_world(void) {
 			return 0;
 		}
 	}
-	if (failures || !read_evolutions() || ((format == MOTION_MAGIC || (modern && bounded(0, 1))) && !read_motions()) || !read_audio() || cursor != end_data) {
+	if (failures || !read_evolutions() || ((format == MOTION_MAGIC || (modern && bounded(0, 1))) && !read_motions()) || !read_field_actions() || !read_audio() || cursor != end_data) {
 		return 0;
 	}
 	if (large_build) {
@@ -845,6 +846,9 @@ static int move_for(int id, int level, int i) {
 }
 static int roll(int limit);
 #include "party.h"
+
+// Access checks use the current party and its save layout.
+#include "field_access.h"
 
 #define RGB(x) ((((x) >> 8) & 0xf800) | (((x) >> 5) & 0x7e0) | (((x) >> 3) & 31))
 #define INK RGB(0x143248)
@@ -1109,6 +1113,14 @@ enum { TITLE,
 	FISHING,
 	SCANNER,
 	JOURNAL,
+	FIELD_MENU,
+	QUICK_MENU,
+	SAVE_CONFIRM,
+	LOAD_CONFIRM,
+	ESCAPE_CONFIRM,
+	USE_CONFIRM,
+	APPROACH,
+	CASCADE,
 	TREAT };
 static int strikeFrame = -100;
 static int mode = TITLE, follow = FIELD, choice, face, step, stepTicks = 7;
@@ -1142,6 +1154,9 @@ static void feedback_line(Text line) {
 static int picked(int i) {
 	return (*event_word(game.map, i, false) >> (i % 32)) & 1;
 }
+static bool warp_at(const Event *v, int x, int y) {
+	return v->kind == WARP && (v->range == 257 ? x >= (v->sx & 255) && x <= (v->sx >> 8) && y >= (v->sy & 255) && y <= (v->sy >> 8) : x == v->x && y == v->y);
+}
 static int can_enter(int x, int y, bool afloat) {
 	if (!in_map(game.map, x, y)) {
 		return 0;
@@ -1151,7 +1166,16 @@ static int can_enter(int x, int y, bool afloat) {
 	if ((rail(tag) && (travel != 3 || !acro_bike)) || (afloat && (rail(tag) || slope(tag)))) {
 		return 0;
 	}
-	if (cell(m, x, y)->reserved ? !afloat || !(m->flags & SURF_OK) : cell(m, x, y)->wall) {
+	const Cell *to = cell(m, x, y);
+	const Cell *from = cell(m, game.x, game.y);
+	if (!bridge_path(from, to, x - game.x, y - game.y, afloat)) {
+		return 0;
+	}
+	Feature *ob = object_at(x, y);
+	if (ob && (ob->kind < FALLS || (ob->kind == FALLS && y < ob->y && y > ob->to))) {
+		return 0;
+	}
+	if (to->reserved ? (afloat ? !(m->flags & SURF_OK) : to->reserved == 1) : to->wall || (afloat && areas[game.map].underwater)) {
 		return 0;
 	}
 	for (int j = 0; j < m->n; j++) {
@@ -1244,6 +1268,7 @@ static unsigned evolution_pending;
 #include "encounters.h"
 
 #include "dexnav.h"
+#include "field_events.h"
 static void interact(void) {
 	const Map *m = maps + game.map;
 	int best = -1, distance = 999;
@@ -1260,6 +1285,8 @@ static void interact(void) {
 		}
 		if (x == dx[face] && y == dy[face]) {
 			d = -1;
+		} else if (!(v->range & 512)) {
+			continue;
 		}
 		if (d < distance) {
 			best = j;
@@ -1267,6 +1294,9 @@ static void interact(void) {
 		}
 	}
 	if (best < 0 || distance >= 0) {
+		if (ask_field_move()) {
+			return;
+		}
 		if (can_board()) {
 			shore_slot = next_surfer(-1, 1);
 			mode = SHORE;
@@ -1277,7 +1307,7 @@ static void interact(void) {
 		}
 	}
 	if (best < 0) {
-		say(m->name, "Move beside a character or an object to interact.", FIELD);
+		say(m->name, "Face a character or object to interact.", FIELD);
 		return;
 	}
 	const Event *v = m->events + best;
@@ -1331,7 +1361,7 @@ static void locate(void) {
 	viewPreset = m->camera;
 	orbit = 0;
 	locate_walker();
-	if (cell(m, game.x, game.y)->reserved && (m->flags & SURF_OK)) {
+	if ((cell(m, game.x, game.y)->reserved == 1 || (cell(m, game.x, game.y)->reserved > 1 && travel == 4)) && (m->flags & SURF_OK)) {
 		travel = 4;
 	} else if (travel != 3 || !(m->flags & BIKE_OK)) {
 		travel = 0;
@@ -1341,13 +1371,14 @@ static void locate(void) {
 	}
 }
 static void enter_map(int id, int x, int y, bool first) {
-	if (!in_map(id, x, y) || !fetch_map(id) || cell(maps + id, x, y)->wall || cell(maps + id, x, y)->detail >= SLIP_E) {
+	if (!in_map(id, x, y) || !fetch_map(id) || (cell(maps + id, x, y)->wall && !(travel == 4 && cell(maps + id, x, y)->reserved && (maps[id].flags & SURF_OK))) || cell(maps + id, x, y)->detail >= SLIP_E) {
 		stream_error = true;
 		return;
 	}
 	reset_search(true);
 	const Map *from = &maps[game.map], *to = &maps[id];
 	game.map = id;
+	reset_features();
 	game.x = x;
 	game.y = y;
 	step = 0;
@@ -1449,10 +1480,14 @@ static void atlas_input(uint32_t down, int tx, int ty) {
 		int to = down & KEY_X ? m->return_map : destination;
 		if ((down & KEY_X) ? !(m->flags & ROPE_OK) : !(m->flags & FLY_OUT)) {
 			say(m->name, down & KEY_X ? "Escape Rope is disabled here." : "You cannot fly from here.", ATLAS);
+		} else if ((down & KEY_X) ? !unlocked(USE_ROPE) : field_user(USE_FLY, -1, 1) < 0) {
+			say(m->name, (down & KEY_X) ? "You need an Escape Rope." : "Unlock Fly and bring a partner that knows it.", ATLAS);
 		} else if (!(down & KEY_X) && (!(maps[to].flags & FLY_IN) || !map_visited(to))) {
 			say(maps[to].name, "Choose a visited landing site.", ATLAS);
 		} else if (to == game.map) {
 			say(m->name, "You are already here.", ATLAS);
+		} else if (down & KEY_X) {
+			mode = ESCAPE_CONFIRM;
 		} else {
 			travel = 0;
 			enter_map(to, maps[to].x, maps[to].y, false);
@@ -1461,10 +1496,14 @@ static void atlas_input(uint32_t down, int tx, int ty) {
 		bool surf = down & KEY_L, acro = down & KEY_R;
 		if (rail(terrain_here())) {
 			say(m->name, "Ride off the rail before changing travel.", ATLAS);
-		} else if (cell(m, game.x, game.y)->reserved) {
+		} else if (travel == 4) {
 			say(m->name, "Ride onto the shore to get off.", ATLAS);
 		} else if (!(m->flags & (surf ? SURF_OK : BIKE_OK))) {
 			say(m->name, surf ? "Surf is disabled here." : "Cycling is disabled here.", ATLAS);
+		} else if (!surf && !unlocked(acro ? USE_ACRO : USE_MACH)) {
+			say(m->name, "You need that bike in your Bag.", ATLAS);
+		} else if (surf && next_surfer(-1, 1) < 0) {
+			say("Surf", "Unlock Surf and bring a partner that knows it.", ATLAS);
 		} else if (surf && !can_board()) {
 			say(m->name, "Face open water at the shore to use Surf.", ATLAS);
 		} else {
@@ -1520,24 +1559,23 @@ static void arrive(void) {
 	for (int j = 0; j < m->n; j++) {
 		const Event *v = m->events + j;
 		int x = game.x - v->x, y = game.y - v->y;
-		if (!x && !y && v->kind == WARP) {
+		if (warp_at(v, game.x, game.y)) {
 			event_audio(j);
 			enter_map(v->ref, v->dx, v->dy, false);
 			return;
 		}
 		if (v->kind == TRAINER && !game.won[v->ref] && v->range) {
 			int d = x * v->sx + y * v->sy;
-			if (d > 0 && d <= v->range && x == v->sx * d && y == v->sy * d) {
+			if (d > 0 && d <= (v->range & 511) && x == v->sx * d && y == v->sy * d) {
 				bool clear = true;
 				for (int j = 1; j < d; j++) {
-					if (!can_walk(v->x + j * v->sx, v->y + j * v->sy)) {
+					if (!can_enter(v->x + j * v->sx, v->y + j * v->sy, false)) {
 						clear = false;
 						break;
 					}
 				}
 				if (clear) {
-					event_audio(j);
-					start_trainer(v->ref, j);
+					alert_trainer(j, d);
 					return;
 				}
 			}
@@ -1570,6 +1608,7 @@ static void prepare_opponent(const WildPlan *plan) {
 		fishing_rolls(&enemy);
 	}
 }
+#include "field_menu.h"
 static void choose_item(uint32_t pressed) {
 	int n = mode == BOX ? roster.count : num_items;
 	if (pressed & KEY_B) {
@@ -1581,6 +1620,23 @@ static void choose_item(uint32_t pressed) {
 	}
 	if (pressed & KEY_DOWN) {
 		choice = (choice + 1) % n;
+	}
+	int action = item_action(choice);
+	if (mode == BAG && (pressed & KEY_Y)) {
+		register_gear(action);
+		return;
+	}
+	if (mode == BAG && action >= 0) {
+		if (pressed & KEY_X) {
+			say("Bag", "Field items cannot be held.", BAG);
+		} else if (pressed & KEY_A) {
+			if (action >= USE_MACH) {
+				use_gear(action);
+			} else {
+				say(items[choice].name, items[choice].description, BAG);
+			}
+		}
+		return;
 	}
 	if (mode == BAG && (pressed & KEY_X)) {
 		History *h = journey.partners;
@@ -1612,7 +1668,9 @@ static void choose_item(uint32_t pressed) {
 			say("Storage", "That companion needs to rest.", BOX);
 		}
 	} else if (mode == MARKET) {
-		if (game.coins >= items[choice].price && game.stock[choice] < 9999) {
+		if (action >= 0 && action != USE_ROPE) {
+			say("Shop", "That item is not for sale.", MARKET);
+		} else if (game.coins >= items[choice].price && game.stock[choice] < 9999) {
 			game.coins -= items[choice].price;
 			game.stock[choice]++;
 			say("Purchase", items[choice].name, MARKET);
@@ -1713,6 +1771,10 @@ static void input(uint32_t held, int tx, int ty) {
 		}
 	}
 	prior = held;
+	if (mode >= FIELD_MENU && mode <= CASCADE) {
+		menu_input(down, tx, ty);
+		return;
+	}
 	static int dragX = -1;
 	if (mode == FIELD && tx >= 0 && ty >= 30 && ty < 182) {
 		if (tx < 158) {
@@ -1804,6 +1866,7 @@ static void input(uint32_t held, int tx, int ty) {
 			if (!note[page]) {
 				mode = follow;
 				speaker_event = -1;
+				alert_event = -1;
 				if (mode == FIELD && intro_arrival) {
 					intro_arrival = false;
 					enter_map(game.map, game.x, game.y, true);
@@ -1920,20 +1983,15 @@ static void input(uint32_t held, int tx, int ty) {
 		return;
 	}
 	if (down & KEY_X) {
-		say("Save", persist(1) ? "Progress saved." : "Could not write the save.", FIELD);
+		menu_cursor = 0;
+		mode = FIELD_MENU;
 		return;
 	}
 	if (down & KEY_Y) {
-		bool restored = persist(0);
-		if (restored) {
-			reset_search(true);
-			grace_steps = 0;
-			evolution_pending = 0;
-			next_evolution = team_size();
-			locate();
-			map_music(false);
-		}
-		say("Load", restored ? "Progress restored." : "No matching save found.", FIELD);
+		open_shortcuts();
+		return;
+	}
+	if ((down & KEY_B) && areas[game.map].underwater && ask_field_move()) {
 		return;
 	}
 	if (down & KEY_L) {
@@ -2008,6 +2066,34 @@ static void button(int i, Text name, Pixel bg) {
 	center(bottom, 41 + i * 79, 210, name, 1, bg == INK ? WHITE : NIGHT, 11);
 }
 #include "dexnav_ui.h"
+static void field_menu_page(void) {
+	panel(bottom, 0, 0, 320, 240, NIGHT);
+	if (mode == APPROACH || mode == CASCADE) {
+		center(bottom, 160, 110, mode == APPROACH ? "A Trainer spotted you!" : "Waterfall", 2, GOLD, 24);
+		return;
+	}
+	if (mode >= SAVE_CONFIRM) {
+		char use[48];
+		snprintf(use, sizeof use, "Use %s?", mode == USE_CONFIRM && pending_object->kind == RETURN_SURFACE ? "Dive to surface" : action_name[pending_action]);
+		Text caption = mode == SAVE_CONFIRM ? "Save and replace any old save?" : mode == LOAD_CONFIRM ? "Load and lose unsaved progress?"
+				: mode == ESCAPE_CONFIRM															  ? "Use one Escape Rope?"
+																									  : use;
+		center(bottom, 160, 72, caption, 1, GOLD, 46);
+		panel(bottom, 12, 122, 142, 44, INK);
+		center(bottom, 83, 140, "B Cancel", 1, WHITE, 18);
+		panel(bottom, 166, 122, 142, 44, MINT);
+		center(bottom, 237, 140, "A Confirm", 1, NIGHT, 18);
+		return;
+	}
+	center(bottom, 160, 12, mode == FIELD_MENU ? "Menu" : "Registered items", 2, MINT, 22);
+	int n = mode == FIELD_MENU ? 6 : shortcut_count;
+	for (int i = 0; i < n; i++) {
+		int y = 34 + i * 28;
+		panel(bottom, 12, y, 296, 25, menu_cursor == i ? MINT : INK);
+		center(bottom, 160, y + 9, mode == FIELD_MENU ? field_options[i] : action_name[shortcuts[i]], 1, menu_cursor == i ? NIGHT : WHITE, 40);
+	}
+	center(bottom, 160, 216, "A Select     B Back", 1, WHITE, 36);
+}
 static void nav(void) {
 	const Map *m = maps + game.map;
 	char s[64];
@@ -2072,8 +2158,8 @@ static void nav(void) {
 	}
 	button(0, "L Party", MINT);
 	button(1, "R Bag", GOLD);
-	button(2, "X Save", INK);
-	button(3, "Y Load", INK);
+	button(2, "X Menu", INK);
+	button(3, "Y Items", INK);
 }
 static void atlas(void) {
 	const Map *m = maps + destination;
@@ -2372,7 +2458,7 @@ static void inventory(void) {
 		snprintf(s, sizeof s, "Holding  %s", held ? items[held - 1].name : "Nothing");
 		center(bottom, 160, 203, s, 1, GOLD, 48);
 	}
-	center(bottom, 160, 222, mode == BAG ? "A Use   X Give / Take   B Close" : "Up / Down    A Select    B Close", 1, WHITE, 48);
+	center(bottom, 160, 222, mode == BAG ? "A Use   X Hold   Y Register   B Close" : "Up / Down    A Select    B Close", 1, WHITE, 48);
 }
 int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	static int loaded;
@@ -2403,6 +2489,14 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	frame++;
 	motion_clock = svcGetSystemTick() * 30;
 	clock_ms = motion_clock / (30ull * SYSCLOCK_ARM11 / 1000);
+	if (search.active) {
+		uint32_t elapsed = clock_ms - search.started;
+		if (elapsed >= 100000) {
+			reset_search(true);
+		} else {
+			search.steps = 40 - elapsed / 2500;
+		}
+	}
 	rng += held;
 	int previous_mode = mode;
 	input(held, tx, ty);
@@ -2458,7 +2552,9 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	} else {
 		field();
 		nav();
-		if (mode == SCANNER) {
+		if (mode >= FIELD_MENU && mode <= CASCADE) {
+			field_menu_page();
+		} else if (mode == SCANNER) {
 			scanner_page();
 		} else if (mode == SHORE) {
 			shore_menu();

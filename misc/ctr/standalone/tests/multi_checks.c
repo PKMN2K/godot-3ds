@@ -97,6 +97,8 @@ static void exercise_generation(void) {
 	species[1] = old[1];
 }
 static void exercise_scanner(void) {
+	access_rules[USE_SURF] = access_rules[USE_OLD] = access_rules[USE_SUPER] = -1;
+	game.seen[0] = 5;
 	int x = game.x, y = game.y;
 	open_scanner();
 	REQUIRE(mode == SCANNER && search.count == 4);
@@ -132,6 +134,7 @@ static void exercise_scanner(void) {
 	game.x = search.x;
 	game.y = search.y;
 	int level = search_level[0];
+	walk.sneaking = true;
 	REQUIRE(track_step() && mode == BATTLE && fight.foes == 1 && search.hidden);
 	REQUIRE(!memcmp(&search.pending, &unit_at(2)->p, sizeof(Partner)));
 	REQUIRE(unit_at(FOES)->gender == search.gender && unit_at(FOES)->held == search.held);

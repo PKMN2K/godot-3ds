@@ -226,7 +226,11 @@ func _glb(relative: String, rig = null, preview := "", painted := false) -> Dict
 		for j in [0,5,10]:
 			for k in 3:
 				points[i+j+k] -= low[k]
-	return {"name":"GLB","ink":ink,"actions":actions,"player_clips":Motion.player_clips(titles),"low":low,"size":high-low,"faces":points,"tex":tex}
+	var player_duplicates := {}
+	var npc_duplicates := {}
+	var hero := Motion.player_clips(titles,false,player_duplicates)
+	var npc := Motion.player_clips(titles,true,npc_duplicates)
+	return {"name":"GLB","ink":ink,"actions":actions,"player_clips":hero,"npc_clips":npc,"player_duplicates":player_duplicates,"npc_duplicates":npc_duplicates,"low":low,"size":high-low,"faces":points,"tex":tex}
 
 func _collect(node: Node, parent: Transform3D, list: Array) -> void:
 	if node is Node3D:

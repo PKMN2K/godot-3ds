@@ -15,7 +15,26 @@ func check(condition: bool, reason: String) -> void:
 func _initialize() -> void:
 	_run.call_deferred()
 
+func check_field_settings() -> void:
+	var field := preload("res://mte/field_actions.gd").new()
+	var info := {"assets":{},"field":{"maps":{"pier":[["bridge_ns",1,0,2]]},"rules":{"fly":"allow","cut":"deny"}}}
+	var maps := {"pier":{}}
+	var items := {"balance_badge":{},"old_rod":{}}
+	check(field.setup(info,{"sharpedo":{}},items,maps).is_empty(),"Valid field bindings")
+	check(field.rules[0]==1 and field.rules[1]==-1 and field.rules[2]==0 and field.rules[9]==2,"Badge, exception, locked and rod gates")
+	check(field.mounts.sharpedo[0]==2 and not field.mounts.sharpedo[1],"Sharpedo uses its rider pose and disables casting")
+	var cells := PackedByteArray([1,0,0,0,5,0,1,1,1,0,0,0,5,0,1,1])
+	check(field.paint("pier",cells,2,2,maps).is_empty() and cells[6]==0 and cells[7]==3 and cells[15]==3,"Elevated path preserves water")
+	cells[7] = 0
+	check(not field.paint("pier",cells,2,2,maps).is_empty(),"Reject a bridge on dry ground")
+	info.field.rules.surf = "missing"
+	check(not field.setup(info,{},items,maps).is_empty(),"Reject unknown override")
+	var native := preload("res://mte/native_program.gd")
+	check(native.image(PackedByteArray([1,2,3])).is_empty(),"Reject non-ELF launchers")
+	check(native.expand(PackedByteArray([1,2,3,4,5,6,7,8]),8).is_empty(),"Reject invalid compressed code")
+
 func _run() -> void:
+	check_field_settings()
 	var base := ProjectSettings.globalize_path("user://standalone "+Crypto.new().generate_random_bytes(10).hex_encode())
 	DirAccess.make_dir_recursive_absolute(base)
 	var studio = Studio.instantiate()

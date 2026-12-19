@@ -145,6 +145,9 @@ static bool read_page(Map *m, bool modern) {
 	for (int j = 0; j < m->w * m->h; j++) {
 		const Cell *c = m->cells + j;
 		bool track = rail(c->detail) || slope(c->detail);
+		if (c->reserved > 3 || (c->reserved > 1 && (ground_kind[c->ground] != 5 || c->wall))) {
+			return false;
+		}
 		if (track && (c->wall || c->reserved || ground_kind[c->ground] == 5 || !(m->flags & BIKE_OK) || j == m->y * m->w + m->x)) {
 			return 0;
 		}
@@ -174,9 +177,12 @@ static bool read_page(Map *m, bool modern) {
 		v->dx = bounded(0, 999999);
 		v->dy = bounded(0, 255);
 		v->art = bounded(0, art_count);
-		v->sx = bounded(-1, 1);
-		v->sy = bounded(-1, 1);
-		v->range = bounded(0, 256);
+		v->sx = bounded(-1, v->kind == WARP ? 65535 : 1);
+		v->sy = bounded(-1, v->kind == WARP ? 65535 : 1);
+		v->range = bounded(0, v->kind == WARP ? 257 : 768);
+		if (v->kind == WARP && v->range == 257 && ((v->sx & 255) > (v->sx >> 8) || (v->sy & 255) > (v->sy >> 8) || v->sx >> 8 >= m->w || v->sy >> 8 >= m->h)) {
+			return false;
+		}
 		v->name = text();
 		v->text = text();
 		if (failures || cell(m, v->x, v->y)->detail >= SLIP_E || (v->kind == WARP && paged_world && !in_map(v->ref, v->dx, v->dy))) {

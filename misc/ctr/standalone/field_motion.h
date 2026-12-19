@@ -55,13 +55,14 @@ typedef struct {
 	// Course follows the input more quickly than the visible rider.
 	float course, speed, lean;
 	float start_x, start_z, start_angle;
-	int trick;
+	int trick, wheelie;
 	bool crossing, slipping, repel_expired, slow_water;
 	int dx, dz, turn, align;
 	bool moving, sneaking;
 } Walker;
 static Walker walk;
 static void arrive(void);
+static bool press_boulder(int dx, int dy);
 static bool along_rail(int tag, int dx, int dz) {
 	return tag == RAIL_NS ? !dx && dz : tag == RAIL_EW ? !dz && dx
 													   : true;
@@ -114,7 +115,11 @@ static void face_direction(float dx, float dz) {
 	walk.heading = atan2f(dx, dz);
 	face = fabsf(dx) > fabsf(dz) ? (dx > 0 ? 1 : 3) : (dz > 0 ? 0 : 2);
 }
+static void travel_noise(void);
 static void set_travel(int next, bool acro) {
+	if (next != travel) {
+		travel_noise();
+	}
 	int before = travel;
 	travel = next;
 	if (next != 4) {
@@ -123,6 +128,7 @@ static void set_travel(int next, bool acro) {
 	acro_bike = travel == 3 && acro;
 	walk.speed = walk.lean = 0;
 	walk.slow_water = false;
+	walk.wheelie = 0;
 	walk.course = walk.heading;
 	walk.turn = 0;
 	running = false;
@@ -142,28 +148,16 @@ static void cross_bank(int dx, int dz) {
 	step = stepTicks = 12;
 }
 static const int face_dx[] = { 0, 1, 0, -1 }, face_dz[] = { 1, 0, -1, 0 };
-// Preserve the map permission fallback for projects without Surf in the
-// party. When present, offer the actual users of move 57 in party order.
 static int shore_slot;
 static int next_surfer(int from, int delta) {
-	int n = team_size();
-	for (int i = 1; i <= n; ++i) {
-		int slot = (from + i * delta + n) % n;
-		const Partner *p = &roster.team[slot];
-		for (int j = 0; j < slots(p); ++j) {
-			if (technique(p, j)->serial == 57) {
-				return slot;
-			}
-		}
-	}
-	return n ? (from + delta + n) % n : 0;
+	return field_user(USE_SURF, from, delta);
 }
 static bool can_board(void) {
 	int x = game.x + face_dx[face], z = game.y + face_dz[face];
-	return !step && travel != 4 && terrain_here() < SLIP_E && can_enter(x, z, true) && cell(maps + game.map, x, z)->reserved;
+	return !step && travel != 4 && next_surfer(-1, 1) >= 0 && cell(maps + game.map, game.x, game.y)->reserved < 2 && terrain_here() < SLIP_E && can_enter(x, z, true) && cell(maps + game.map, x, z)->reserved == 1;
 }
 static void board(int slot) {
-	if (can_board()) {
+	if (eligible(USE_SURF, slot) && can_board()) {
 		surf_rider = roster.team[slot].id;
 		set_travel(4, false);
 		cross_bank(face_dx[face], face_dz[face]);
@@ -173,10 +167,10 @@ static void event_travel(int command) {
 	const Map *m = maps + game.map;
 	if (command == 12) {
 		board(next_surfer(-1, 1));
-	} else if (!step && terrain_here() < SLIP_E && !cell(m, game.x, game.y)->reserved) {
+	} else if (!step && terrain_here() < SLIP_E && travel != 4) {
 		if (command == 13) {
 			set_travel(0, false);
-		} else if (m->flags & BIKE_OK) {
+		} else if ((m->flags & BIKE_OK) && unlocked(USE_MACH)) {
 			set_travel(3, false);
 		}
 	}
@@ -186,11 +180,11 @@ static void slide(float dx, float dz, bool steer) {
 	float x = walk.x + dx, z = walk.z + dz;
 	int i = floorf(x + .5f), j = floorf(z + .5f);
 	// Test both edges before a diagonal change. Slide along a clear edge.
-	if (i != game.x && (!can_walk(i, game.y) || !along_rail(terrain_at(i, game.y), i - game.x, 0))) {
+	if (i != game.x && ((!can_walk(i, game.y) && !(j == game.y && press_boulder(i - game.x, 0))) || !along_rail(terrain_at(i, game.y), i - game.x, 0))) {
 		i = game.x;
 		x = walk.x;
 	}
-	if (j != game.y && (!can_walk(game.x, j) || !along_rail(terrain_at(game.x, j), 0, j - game.y))) {
+	if (j != game.y && ((!can_walk(game.x, j) && !(i == game.x && press_boulder(0, j - game.y))) || !along_rail(terrain_at(game.x, j), 0, j - game.y))) {
 		j = game.y;
 		z = walk.z;
 	}
@@ -433,6 +427,9 @@ static void advance_step(int tag) {
 static void field_tick(uint32_t held, circlePosition pad) {
 	bool continuous = walk.moving;
 	walk.moving = walk.sneaking = false;
+	if (!(held & KEY_B) && !walk.trick) {
+		walk.wheelie = 0;
+	}
 	if (walk.trick) {
 		acro_tick();
 		return;
@@ -457,7 +454,14 @@ static void field_tick(uint32_t held, circlePosition pad) {
 				return;
 			}
 			if (travel) {
-				if (acro_bike && (held & KEY_B)) {
+				if (!acro_bike || !(held & KEY_B)) {
+					walk.wheelie = 0;
+				} else if (walk.wheelie < 16) {
+					walk.wheelie++;
+				}
+				float forward = u * face_dx[face] + v * face_dz[face];
+				bool lateral = (u || v) && forward < .7f * sqrtf(u * u + v * v);
+				if (walk.wheelie && (walk.wheelie >= 16 || lateral)) {
 					acro_start(u, v);
 					acro_tick();
 				} else {
@@ -508,7 +512,7 @@ static void field_tick(uint32_t held, circlePosition pad) {
 			--walk.turn;
 			return;
 		}
-		if (!can_walk(game.x + dx, game.y + dz)) {
+		if (!can_walk(game.x + dx, game.y + dz) && !press_boulder(dx, dz)) {
 			return;
 		}
 		running = dash;

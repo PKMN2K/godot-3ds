@@ -108,6 +108,7 @@ static void defeat(void) {
 	rest_team();
 	travel = 0;
 	game.map = home;
+	reset_features();
 	game.x = maps[home].x;
 	game.y = maps[home].y;
 	locate();

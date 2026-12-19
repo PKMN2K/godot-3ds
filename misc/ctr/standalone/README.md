@@ -122,6 +122,26 @@ MTE6 stores a type count followed by each display name and a row of half-unit mu
 
 To build the battle test, run `godot --headless --path misc/ctr/fieldkit --script res://tests/battle_database_test.gd -- /tmp/battle.cia` from the repository root. In Azahar, press L to check the starter's Sound type, Driven nature, Resonance ability, the Attack boost and Defense penalty. Talk to the Scout and use Nudge. The opposing ability blocks the attack despite a 2× chart entry.
 
+### Standalone field actions
+
+See [field controls and project rules](../fieldkit/mte/README.md#field-actions-in-standalone-games) for badges, equipment IDs, scripts, travel surfaces and mount setup. The builder writes optional field metadata after trainer actions and before audio. It uses the existing map and event indices. A warp with range 257 packs its inclusive local tile bounds into its two unused sight words. The two upper path tags in the water byte select an east-west or north-south deck. Player slots 16–18 cover the Acro tricks and 19–25 cover rider variants. NPC slot 4 holds Walk.
+
+Both CIA builders start from the standalone C program linked with the ARM toolchain, libctru and citro3d. After packaging, the builder opens the final ExeFS, allows only the program, icon and banner, expands the compressed program and compares every byte with the page-aligned load segments of the local mte.elf. This checks the packaged program against the installed runtime. Build that runtime from trusted source. Imported graphics and sound remain separate project data.
+
+To run the field regression harness, use `make parity-checks` and point MTE_CTR_HOME at build/parity-checks with makerom and bannertool available there. Use gameplay-check on a disposable private project and install each CIA into its own Azahar profile. It writes a test save and displays the failing source line or the number of checks passed. The production build excludes this harness.
+
+The fixture uses the private Lantern Quay map order with home, garden, courtyard and a fourth deep water map. Keep the original art, terrain, props, events and UI. Bind each default equipment ID and badge with one in stock. The first two species learn the first move and then Surf at level 3. Give the second home encounter row the Old Rod method and the starter species. Enable flight, landing and escape to the garden from home. Enable landing in the garden. Widen the garden return zone to [11,12,14,13]. Bind a custom Surf model to the starter with seat height 0.53. Use these local field objects in the test copy.
+
+~~~json
+{
+  "start": [
+    ["bridge_ew",3,6,4], ["cut",14,4], ["rock_smash",15,4],
+    ["strength",17,4], ["waterfall",2,15,11], ["dive",3,12,"deep",1,1]
+  ],
+  "deep": [["surface",1,1,"start",3,12]]
+}
+~~~
+
 ### Field motion and battle framing
 
 The standalone runtime implements the following behavior in C. The reference was an English Omega Ruby Rev 2 image (CTR-P-ECRA). Module offsets are relative to the unmodified RomFS file. Executable offsets are relative to the start of the decompressed ExeFS .code. Only public packaging and editor checks use sample data. Use the private gameplay procedure above for emulator runs.
@@ -167,7 +187,7 @@ The Acro-only entry rule, centering, one-cell hop targets, climb input, 9-unit s
 
 MTEC and MTEB are optional prefixes before the world version, in that order. The compiler omits each prefix when all species use its default. For each active prefix a word follows the species name in the same order. MTEC encodes Standard, Slow, Swift or Fast as 0 through 3. MTEB encodes Small, Medium or Large as 0 through 2. Old worlds use Standard and Small. The player animation slots 5 through 8 are Mach Bike, Acro Bike, Surf and Acro hop. Existing slots and NPCs retain their indices.
 
-The saved cell determines whether the player is on water. Field save version 1 covers walking and Surf. Versions 2 and 3 record Mach and Acro bikes in the same checksummed layout. Version 4 plus the zero-based species index identifies a non-lead Surf user on water. Loading validates party membership and the terrain, resets fractional offsets and speed, and honors current map permissions. A rail requires a valid Acro Bike save.
+The saved cell and rider select the occupied surface. The high half of the version word stores the registered item mask. A checksummed puzzle tail records removed obstacles, pushed boulders and Strength for the current area. Older saves remain readable. Field save version 1 covers walking and Surf. Versions 2 and 3 record Mach and Acro bikes in the same checksummed layout. Version 4 plus the zero-based species index identifies a non-lead Surf user or a rider under a bridge. Loading validates party membership and the terrain, resets fractional offsets and speed, and honors current map permissions. A rail requires a valid Acro Bike save.
 
 The runtime does not execute retail map scripts, replicate every horde camera condition or reproduce every battle animation. Encounter, battle and capture calculations are independent implementations.
 
@@ -236,7 +256,7 @@ Run the local measurement with Unicorn 2 and the same revision as the travel che
 python3 misc/ctr/standalone/tests/fishing_reference.py /path/to/decompressed.code /path/to/DllField.cro /path/to/DllFieldEventFishing.cro /path/to/a/0/1/3
 ~~~
 
-Standalone maps offer rods based on their encounter rows. The float uses two open water tiles ahead or one in shallow water. Blocked or dry cardinal neighbors stand in for the original terrain queries. The 12-tick cast, lower-screen prompts, 3D prop placement and player action slots 9–11 are local choices. The timers use a 30 Hz field clock starting the response window at the visible cue. Extra shiny checks use the existing 1-in-4096 generator on the primary encounter. Changing rods and fleeing preserve the chain. Leaving the tile, starting a trainer battle, canceling, missing or reloading resets it. The chain is temporary.
+Standalone maps offer owned rods with matching encounter rows when the selected mount permits fishing. The float uses two open water tiles ahead or one in shallow water. Blocked or dry cardinal neighbors stand in for the original terrain queries. The 12-tick cast, lower-screen prompts, 3D prop placement and player action slots 9–11 are local choices. The timers use a 30 Hz field clock starting the response window at the visible cue. Extra shiny checks use the existing 1-in-4096 generator on the primary encounter. Changing rods and fleeing preserve the chain. Leaving the tile, starting a trainer battle, canceling, missing or reloading resets it. The chain is temporary.
 
 For a playable fishing test pass `--fishing` after the two output paths to `field_battle_test.gd` with the production runtime. At Reedwater Pier, press A then X and pick a rod. The lead ability and the rock at the starting spot guarantee a bite. Hook a Good Rod encounter, catch it or run, then try a Super Rod from the same position. Check the chain counter, early and late inputs and fishing while surfing.
 

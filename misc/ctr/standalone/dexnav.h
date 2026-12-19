@@ -36,6 +36,8 @@
 typedef struct {
 	int row[128], count, selected, x, y, steps, chain, stars, held, gender;
 	bool active, hidden;
+	uint32_t started;
+	int last_distance;
 	Partner pending;
 } Search;
 static Search search;
@@ -63,6 +65,10 @@ static void open_scanner(void) {
 	search.count = 0;
 	search.selected = 0;
 	for (int j = 0; j < m->ne; j++) {
+		int method = habitat(m, j);
+		if ((method == SURF && !unlocked(USE_SURF)) || (method >= FISH && !unlocked(USE_OLD + method - FISH))) {
+			continue;
+		}
 		bool duplicate = false;
 		for (int i = 0; i < search.count; i++) {
 			int k = search.row[i];
@@ -102,11 +108,11 @@ static bool target_cell(int method) {
 			}
 			bool door = false;
 			for (int k = 0; k < m->n; k++) {
-				if (m->events[k].x == x && m->events[k].y == y && m->events[k].kind == WARP) {
+				if (warp_at(m->events + k, x, y)) {
 					door = true;
 				}
 			}
-			if (door) {
+			if (door || (method == SURF && !cell(m, x, y)->reserved)) {
 				continue;
 			}
 			q[count++] = v * WIDTH + u;
@@ -198,13 +204,16 @@ static void search_for(int index) {
 		mode = FIELD;
 		return;
 	}
-	if (!sighted(e->id)) {
-		say("DexNav", "Encounter this species first.", SCANNER);
+	if (!game.seen[e->id]) {
+		say("DexNav", "Catch this species before searching.", SCANNER);
 		return;
 	}
 	if (method >= FISH) {
-		say(rod_name(method), "Face open water and use this rod to find the species.", SCANNER);
-		return;
+		if (!unlocked(USE_OLD + method - FISH)) {
+			say("DexNav", "Obtain the matching rod first.", SCANNER);
+			return;
+		}
+		method = SURF;
 	}
 	if (method == SURF && travel != 4) {
 		say("DexNav", "Start surfing before searching the water.", SCANNER);
@@ -260,6 +269,9 @@ static void search_for(int index) {
 	}
 	search.active = true;
 	search.steps = 40;
+	search.started = clock_ms;
+	int dx = game.x - search.x, dy = game.y - search.y;
+	search.last_distance = dx * dx + dy * dy;
 	mode = FIELD;
 }
 // A party member that knows Sweet Scent can lure a horde from a matching
@@ -312,12 +324,29 @@ static void scanner_input(uint32_t down, int x, int y) {
 		search_for(search.row[search.selected]);
 	}
 }
+static int target_distance(void) {
+	int x = game.x - search.x, y = game.y - search.y;
+	return x * x + y * y;
+}
+static bool quiet_step(void) {
+	return travel == 4 ? walk.slow_water && !walk.crossing : !travel && !running && walk.sneaking;
+}
+static void travel_noise(void) {
+	if (search.active && target_distance() <= 16) {
+		reset_search(true);
+	}
+}
 static bool track_step(void) {
 	if (!search.active) {
 		return false;
 	}
 	int dx = abs(game.x - search.x), dy = abs(game.y - search.y);
-	if (!--search.steps || ((running || travel == 3) && max2(dx, dy) <= 4)) {
+	int distance = dx * dx + dy * dy;
+	// The four axial boundary tiles are safe to enter. Leaving one
+	// without sneaking, even away from the target, loses the signal.
+	bool startled = !quiet_step() && (distance < 16 || search.last_distance == 16);
+	search.last_distance = distance;
+	if (distance >= 576 || startled || clock_ms - search.started >= 100000) {
 		reset_search(true);
 		say("DexNav", "The hidden creature fled.", FIELD);
 		return true;

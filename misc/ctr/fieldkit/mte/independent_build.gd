@@ -24,6 +24,7 @@ const CONDITIONS := ["","sleep","paralysis","freeze","burn","poison"]
 const FieldRules = preload("field_rules.gd")
 const STAGES := FieldRules.STAGES
 var field_rules := false
+var field_actions := preload("field_actions.gd").new()
 const Profiles=preload("move_profiles.gd")
 var multi:=false
 var item_keys:=[]
@@ -366,6 +367,8 @@ func _map_cost(row: Dictionary, cells: PackedByteArray, bytes: int) -> void:
 	if ruby_terrain:
 		# Battle scenery can use brushes absent from the current field page.
 		for id in range(1,1+Project.TERRAIN.length()): selected[id]=true
+	for key in field_actions.mounts:
+		if asset_ids.has("mount:"+key): selected[asset_ids["mount:"+key]]=true
 	for slot in ["hero","hit:physical","hit:special"]:
 		if asset_ids.has(slot): selected[asset_ids[slot]]=true
 	for event in row.events:
@@ -460,6 +463,8 @@ func _map(row: Dictionary, species: Array, items: Array, trainers: Array, key: S
 		var problem := Scenery.validate(row)
 		if problem: return _fail(row.name+" • "+problem)
 		objects = _objects(row,cells,w)
+	var field_issue := field_actions.paint(key,cells,w,h,all_maps)
+	if field_issue: return _fail(field_issue)
 	if cells[(spawn.y*w+spawn.x)*4+2]:
 		return _fail(row.name + " needs a walkable starting tile.")
 	if large:
@@ -497,7 +502,20 @@ func _map(row: Dictionary, species: Array, items: Array, trainers: Array, key: S
 		var sight: Array = event.get("sight",[0,0])
 		if not Project.is_integer(event.get("range",0),256) or not Project.is_integer(abs(sight[0]),1) or not Project.is_integer(abs(sight[1]),1) or abs(sight[0])+abs(sight[1])>1:
 			return _fail("Use a cardinal sight direction and a range of 0 to 256 for " + event.id)
-		for value in [kind,pos.x,pos.y,ref,dest.x,dest.y,asset_ids.get("actor:"+str(event.get("actor","")),0),sight[0],sight[1],event.get("range",0)]:
+		var radius := int(event.get("range",0))
+		# Reuse the unused sight words. Keep the directory and event ordinals stable.
+		if event.kind=="warp" and event.has("zone"):
+			var zone: Array = event.zone
+			var low := Vector2i((Vector2(zone[0],zone[1])-origin-Vector2(.5,.5)).ceil())
+			var high := Vector2i((Vector2(zone[2],zone[3])-origin-Vector2(.5,.5)).ceil())-Vector2i.ONE
+			low = low.max(Vector2i.ZERO)
+			high = high.min(Vector2i(w-1,h-1))
+			if low.x>high.x or low.y>high.y: return _fail("Empty warp area for "+event.id)
+			if low!=pos or high!=pos:
+				sight = [low.x+256*high.x,low.y+256*high.y]
+				radius = 257
+		if event.get("proximity",false)==true and event.kind!="warp": radius |= 512
+		for value in [kind,pos.x,pos.y,ref,dest.x,dest.y,asset_ids.get("actor:"+str(event.get("actor","")),0),sight[0],sight[1],radius]:
 			_word(value)
 		_text(event.get("name",event.kind.capitalize()))
 		_text(event.get("text",""))
@@ -634,7 +652,7 @@ func _evolutions(species: Dictionary, moves: Dictionary, items: Dictionary, maps
 
 func _animations(data: Dictionary, files: PackedStringArray, defaults: Dictionary) -> bool:
 	var groups := {}
-	if not defaults.is_empty(): groups.hero = []
+	for role in defaults: groups[role] = []
 	for path in files:
 		var slot := Motion.parse_path(path)
 		if not asset_ids.has(slot.art):
@@ -648,7 +666,7 @@ func _animations(data: Dictionary, files: PackedStringArray, defaults: Dictionar
 	_word(groups.size())
 	for slot in groups:
 		var rig := Rig.new()
-		if slot=="hero": rig.player_defaults = defaults
+		rig.player_defaults = defaults.get(slot,{})
 		var model := rig.load_model(data.assets[slot],"",slot.begins_with("species:"))
 		if large: actor_cost[asset_ids[slot]]=rig.influences.size()
 		if model.is_empty() or not rig.write(buffer,model,asset_ids[slot],groups[slot],large):
@@ -698,6 +716,8 @@ func _compile_world(stream: Large) -> bool:
 	var moves := Context.read_table("moves")
 	var items := Context.read_table("items")
 	var trainers := Context.read_table("trainers")
+	var field_issue := field_actions.setup(data,species,items,maps)
+	if field_issue: return _fail(field_issue)
 	if species.size()>512 or moves.size()>1024 or items.size()>128 or trainers.size()>512:
 		return _fail("Native limits are 512 species, 1,024 moves, 128 items and 512 trainers.")
 	map_indices.clear()
@@ -705,10 +725,14 @@ func _compile_world(stream: Large) -> bool:
 	battle = Battle.local(cfg,species)
 	var clips := Motion.files(Context.root)
 	var defaults := {}
-	if data.assets.has("hero") and data.assets.hero.file.ends_with(".glb") and data.assets.hero.get("field_clips",true):
-		var hero := art.resolve(data.assets.hero,"hero")
-		if hero.is_empty(): return _fail("hero • "+art.error)
-		defaults = Motion.player_defaults(Context.root,data.assets.hero,hero)
+	for role in data.assets:
+		if role!="hero" and not role.begins_with("actor:"): continue
+		var ref: Dictionary = data.assets[role]
+		if not ref.file.ends_with(".glb") or not ref.get("field_clips",true): continue
+		var entry := art.resolve(ref,role)
+		if entry.is_empty(): return _fail(role+" • "+art.error)
+		var actions := Motion.player_defaults(Context.root,ref,entry,role)
+		if not actions.is_empty(): defaults[role] = actions
 	var has_motion: bool = not defaults.is_empty() or not clips.is_empty() or (not large and data.assets.values().any(func(ref): return ref.get("animated",false)))
 	audio = preload("audio_bank.gd").new()
 	var sound_table := StreamPeerBuffer.new()
@@ -849,6 +873,8 @@ func _compile_world(stream: Large) -> bool:
 	if has_motion and not _animations(data,clips,defaults):
 		return false
 	_account("Trainer action index")
+	field_actions.write(buffer,asset_ids,species.keys(),maps.keys())
+	_account("Field actions")
 	if sound_table.get_size(): buffer.put_data(sound_table.data_array)
 	_account("Audio cues")
 	if large:
@@ -945,6 +971,8 @@ func _package(folder: String, target: String, big: bool, report: Callable) -> bo
 	if file.get_buffer(10).get_string_from_ascii() != Project.product(data.uid):
 		return _fail("The packaged product code differs from the project.")
 	if not home.verify(file,content,folder): return _fail(home.error)
+	if not preload("native_program.gd").verify(file,content,elf):
+		return _fail("The packaged program differs from the standalone ARM runtime. Reinstall the editor and rebuild.")
 	file.close()
 	digest = FileAccess.get_sha256(result)
 	if digest.is_empty() or FileAccess.file_exists(target) or DirAccess.dir_exists_absolute(target) or DirAccess.rename_absolute(result,target) != OK:

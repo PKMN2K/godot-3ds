@@ -287,6 +287,8 @@ EDITOR_FILES = {
     "mte/map_panel.gd",
     "mte/database.gd",
     "mte/field_rules.gd",
+    "mte/field_actions.gd",
+    "mte/native_program.gd",
     "mte/move_profiles.gd",
     "mte/ability_rules.gd",
     "mte/ability_editor.gd",

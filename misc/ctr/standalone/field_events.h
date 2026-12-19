@@ -1,0 +1,149 @@
+/**************************************************************************/
+/*  field_events.h                                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#ifndef FIELD_EVENTS_H
+#define FIELD_EVENTS_H
+static void enter_map(int id, int x, int y, bool first);
+static Feature *pending_object;
+static int pending_action;
+static bool press_boulder(int dx, int dy) {
+	if (!strength_on || travel || field_user(USE_STRENGTH, -1, 1) < 0) {
+		return false;
+	}
+	Feature *f = object_at(game.x + dx, game.y + dy);
+	if (!f || f->kind != BOULDER) {
+		return false;
+	}
+	int x = f->x + dx, y = f->y + dy;
+	if (!can_enter(x, y, false) || cell(maps + game.map, x, y)->reserved || terrain_at(x, y) >= SLIP_E || object_at(x, y)) {
+		return false;
+	}
+	const Map *m = maps + game.map;
+	for (int i = 0; i < m->n; i++) {
+		if (warp_at(m->events + i, x, y)) {
+			return false;
+		}
+	}
+	f->x = x;
+	f->y = y;
+	return true;
+}
+static int cascade_end;
+static void begin_cascade(int y) {
+	cascade_end = y;
+	mode = CASCADE;
+	face_direction(0, y - game.y);
+	walk.x = game.x;
+	walk.z = game.y;
+	walk.speed = 0;
+}
+static void cascade_tick(void) {
+	float delta = cascade_end - walk.z;
+	walk.z += fminf(.15f, fmaxf(-.15f, delta));
+	walk.moving = true;
+	follow_player();
+	if (fabsf(delta) <= .15f) {
+		game.y = cascade_end;
+		mode = FIELD;
+		locate_walker();
+		arrive();
+	}
+}
+static bool ask_field_move(void) {
+	Feature *f = object_at(game.x, game.y);
+	if (!f || f->kind < DEEP) {
+		f = object_at(game.x + face_dx[face], game.y + face_dz[face]);
+	}
+	if (!f || (f->kind >= FALLS) != (travel == 4)) {
+		return false;
+	}
+	if (f->kind == FALLS && (game.x != f->x || (game.y != f->y && game.y != f->to) || (game.y == f->y ? face != 2 : face != 0))) {
+		return false;
+	}
+	if (f->kind == FALLS && game.y == f->to && face == 0) {
+		begin_cascade(f->y);
+		return true;
+	}
+	pending_action = USE_CUT + min2(f->kind, DEEP);
+	if (field_user(pending_action, -1, 1) < 0) {
+		say(action_name[pending_action], "Unlock this field move and bring a partner that knows it.", FIELD);
+		return true;
+	}
+	pending_object = f;
+	mode = USE_CONFIRM;
+	return true;
+}
+static void perform_field_move(void) {
+	Feature *f = pending_object;
+	mode = FIELD;
+	if (!f || field_user(pending_action, -1, 1) < 0) {
+		return;
+	}
+	if (f->kind == TREE || f->kind == ROCK) {
+		f->kind = -1;
+		say(action_name[pending_action], "The path is clear.", FIELD);
+	} else if (f->kind == BOULDER) {
+		strength_on = true;
+		say("Strength", "Walk into a boulder to push it.", FIELD);
+	} else if (f->kind == FALLS) {
+		begin_cascade(f->to);
+	} else {
+		if (!fetch_map(f->to) || !(maps[f->to].flags & SURF_OK) || !cell(maps + f->to, f->dx, f->dy)->reserved) {
+			say("Dive", "There is no open water at the destination.", FIELD);
+			return;
+		}
+		enter_map(f->to, f->dx, f->dy, false);
+	}
+}
+// Keep the authored position intact. Use this offset only for the alert,
+// approach and pre-battle dialogue, even if the page stays resident.
+static int alert_event = -1, approach_cells;
+static uint64_t alert_start;
+static float approach_offset(void) {
+	float ticks = (float)(motion_clock - alert_start) / SYSCLOCK_ARM11;
+	return fminf(approach_cells, fmaxf(0, (ticks - 24) / 7));
+}
+static void alert_trainer(int j, int distance) {
+	alert_event = j;
+	approach_cells = distance - 1;
+	alert_start = motion_clock;
+	mode = APPROACH;
+	event_audio(j);
+}
+static void approach_tick(void) {
+	if (motion_clock - alert_start < (uint64_t)(24 + 7 * approach_cells) * SYSCLOCK_ARM11) {
+		return;
+	}
+	const Event *v = maps[game.map].events + alert_event;
+	face_direction(-v->sx, -v->sy);
+	walk.course = walk.heading;
+	start_trainer(v->ref, alert_event);
+}
+#endif // FIELD_EVENTS_H
