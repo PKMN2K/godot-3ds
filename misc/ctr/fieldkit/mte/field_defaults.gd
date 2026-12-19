@@ -3,6 +3,11 @@ extends RefCounted
 const FLAGS := ["protect_hms","switch","blackout","repel_prompt","scent_fallback","spontaneous","mobile","surface_rescue"]
 const BADGES := ["stone_badge","knuckle_badge","dynamo_badge","heat_badge","balance_badge","feather_badge","mind_badge","rain_badge"]
 const Context = preload("context.gd")
+# Project IDs in draw order. A missing item occupies its original slot.
+const ROCK_IDS := ["star_piece","heart_scale","soft_sand","hard_stone","ether","revive","max_ether","pearl","max_revive","big_pearl","normal_gem","old_amber","dome_fossil","armor_fossil","plume_fossil"]
+const REGULAR := [18,37,41,75,80,100,101,106,130]
+const FOSSILS := [189,201,204,465,466,508,509,512,514]
+var rewards := PackedInt32Array()
 var mask := 0
 var gates := PackedInt32Array()
 var zones := {}
@@ -22,6 +27,8 @@ func setup(script: Dictionary, items: Dictionary, maps: Dictionary, submerged: D
 	var defaults: Dictionary = script.get("defaults",{})
 	zones = script.get("zones",{})
 	mask = 0
+	rewards.clear()
+	for id in ROCK_IDS: rewards.append(items.keys().find(id))
 	gates.clear()
 	encoded.clear()
 	visited.clear()
@@ -49,13 +56,26 @@ func setup(script: Dictionary, items: Dictionary, maps: Dictionary, submerged: D
 					if not z[k] is bool: return "Expected a boolean for "+k
 				"rock_chance","item_chance","hidden_chance":
 					if typeof(z[k]) not in [TYPE_INT,TYPE_FLOAT] or z[k]!=int(z[k]) or z[k]<0 or z[k]>100: return "Check percent for "+k
+				"rock_table","rock_zone":
+					var limit := 2 if k=="rock_table" else 535
+					if typeof(z[k]) not in [TYPE_INT,TYPE_FLOAT] or z[k]!=int(z[k]) or z[k]<0 or z[k]>limit: return "Check "+k
 				"seaweed","sand","rock_items":
 					if not z[k] is Array: return "Expected an array for "+k
 				_: return "Unknown field zone option "+str(k)
 		var drops: Array = z.get("rock_items",[])
 		if drops.size()>128: return "Use up to 128 Rock Smash item entries."
 		var bits := int(z.get("dark",false)) | (int(z.get("set",false))<<1) | (int(z.get("no_blackout",false))<<2)
-		var words := PackedInt32Array([bits,z.get("rock_chance",30),z.get("item_chance",20),z.get("hidden_chance",3),drops.size()])
+		if z.has("rock_table") and z.has("rock_zone"): return "Choose either rock_table or rock_zone."
+		var table := int(z.get("rock_table",1))
+		if z.has("rock_zone"):
+			var source := int(z.rock_zone)
+			table = 2 if source in FOSSILS else int(source in REGULAR)
+		if z.has("rock_chance") or z.has("item_chance"): bits |= 8
+		if z.has("hidden_chance"): bits |= 16
+		if table==2: bits |= 32
+		if table==0: bits |= 64
+		if z.has("rock_items"): bits |= 128
+		var words := PackedInt32Array([bits,z.get("rock_chance",30),z.get("item_chance",20),z.get("hidden_chance",50),drops.size()])
 		for id in drops:
 			if not items.has(id): return "Unknown Rock Smash item "+str(id)
 			words.append(items.keys().find(id))
@@ -65,13 +85,14 @@ func setup(script: Dictionary, items: Dictionary, maps: Dictionary, submerged: D
 	return ""
 
 func empty() -> bool:
-	return mask==0 and encoded.is_empty() and gates==PackedInt32Array([0,-1,-1,0,0,0,0,0,0,0,0])
+	return mask==0 and rewards.count(-1)==rewards.size() and encoded.is_empty() and gates==PackedInt32Array([0,-1,-1,0,0,0,0,0,0,0,0])
 
 func write(buffer: StreamPeerBuffer, maps: Array) -> void:
 	if empty(): return
-	buffer.put_u32(0x3241464d)
+	buffer.put_u32(0x3341464d)
 	buffer.put_u32(mask)
 	for value in gates: buffer.put_32(value)
+	for value in rewards: buffer.put_32(value)
 	buffer.put_u32(encoded.size())
 	for key in encoded:
 		buffer.put_u32(maps.find(key))

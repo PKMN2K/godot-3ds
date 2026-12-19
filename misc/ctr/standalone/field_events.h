@@ -30,6 +30,46 @@
 
 #ifndef FIELD_EVENTS_H
 #define FIELD_EVENTS_H
+
+enum class SmashResult { Battle,
+	Item,
+	Clear };
+
+template <typename Draw>
+static SmashResult smash_result(const ZoneRules &rules, bool encounters, Draw draw) {
+	if (rules.flags & ZoneRules::QUIET_ROCK) {
+		return SmashResult::Clear;
+	}
+	if (rules.flags & ZoneRules::SCRIPTED_ROCK) {
+		// Preserve conditional percentages in explicitly scripted projects.
+		if (encounters && draw(100) < rules.battle) {
+			return SmashResult::Battle;
+		}
+		if ((rules.count || !(rules.flags & ZoneRules::CUSTOM_DROPS)) && draw(100) < rules.item) {
+			return SmashResult::Item;
+		}
+		return SmashResult::Clear;
+	}
+	const int ticket = draw(3);
+	if (ticket == 0 && encounters) {
+		return SmashResult::Battle;
+	}
+	return ticket == 1 ? SmashResult::Item : SmashResult::Clear;
+}
+template <typename Draw>
+static int smash_item(const ZoneRules &rules, Draw draw) {
+	if (rules.flags & ZoneRules::CUSTOM_DROPS) {
+		return rules.count ? rules.drops[draw(rules.count)] : -1;
+	}
+	if (rules.flags & ZoneRules::FOSSILS) {
+		return rock_items[11 + draw(4)];
+	}
+	const int tier = draw(100);
+	if (tier < 60) {
+		return rock_items[draw(5)];
+	}
+	return rock_items[(tier < 90 ? 5 : 8) + draw(3)];
+}
 static void enter_map(int id, int x, int y, bool first);
 static Feature *pending_object;
 static int pending_action;
@@ -127,14 +167,15 @@ static void perform_field_move(void) {
 		if (rock) {
 			const auto &rules = zone_rules[game.map];
 			const auto *m = maps + game.map;
-			if (encounter_weight(m, SMASH_ROCK) && roll(100) < rules.battle) {
+			const auto result = smash_result(rules, encounter_weight(m, SMASH_ROCK) != 0, field_draw);
+			if (result == SmashResult::Battle) {
 				int traits = wild_traits();
 				begin_wild(pool_row(m, SMASH_ROCK, ALL_ROWS, traits), traits, false, true);
 				return;
 			}
-			if (rules.count && roll(100) < rules.item) {
-				int item = rules.drops[roll(rules.count)];
-				if (game.stock[item] < 9999) {
+			if (result == SmashResult::Item) {
+				int item = smash_item(rules, field_draw);
+				if (item >= 0 && game.stock[item] < 9999) {
 					++game.stock[item];
 					share_available();
 					char found[96];

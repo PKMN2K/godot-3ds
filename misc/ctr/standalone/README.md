@@ -150,7 +150,9 @@ Build `make defaults-checks` here. Use the same private gameplay procedure with 
 
 Start from the Lantern Quay fixture above. Keep the map and event order. Give the first trainer two partners. Use Nudge, Surf, Dive, Sweet Scent, Rock Smash, Dig, Teleport and Flash in move table order, with Dive in the third learned slot. Supply two 100-step Repels, an unowned `exp_share` and seven badges. Use the home map with escape to the garden, a normal grass table, an ordinary Surf table and a Rock Smash table. Enable darkness and set all three zone chances to 100 with one available item drop. Mark tiles (2,1) to (5,1) on the deep map as seaweed and provide that encounter table. See [the authoring options](../fieldkit/mte/README.md#standalone-field-and-battle-defaults).
 
-The optional MFA2 block follows the MFA1 field records. It carries project overrides, eleven progression conditions and sparse per-map settings. The loader keeps the defaults when absent. The lower ten bits of an event's range keep the old range and proximity data. Two bits select its layer and bit 12 opts a healer out of checkpoint updates. Existing save sizes stay fixed. The extended field version and Repel counter hold the new state, with zero reserved for legacy values.
+The optional MFA3 block follows the MFA1 field records. It carries project overrides, eleven progression conditions, fifteen item slots (−1 for missing items) and sparse per-map settings. Explicit chance and drop-list flags distinguish scripted zeros from omitted keys. The runtime also reads MFA2 records as explicit overrides. Rebuilding the source project lets omitted settings inherit the new defaults. The loader keeps the defaults when no policy block is present. The lower ten bits of an event's range keep the old range and proximity data. Two bits select its layer and bit 12 opts a healer out of checkpoint updates. Existing save sizes stay fixed. The extended field version and Repel counter hold the new state, with zero reserved for legacy values.
+
+The checks also exhaust all three Rock Smash outcomes through the field confirmation, test the puzzle bypass and missing rewards, enumerate 1,500 weighted item tickets and check all four fossils. They exercise manual search on steps 49 and 50, immediate recharge after a win, passive checks, animation expiry, both extremes of the movement delay and contact during a submerged interval.
 
 ### Field motion and battle framing
 
@@ -243,6 +245,28 @@ python3 misc/ctr/standalone/tests/generation_reference.py /path/to/decompressed.
 | Decompressed .code 0x302590 and 0x302600 | Counter rollover, fifth encounter and 4% bonus for ordinary searches |
 | DllField.cro 0x7d864, 0xe5680, 0xe5734, 0xe577c | Target levels, chain increments, hidden ability, independent perfect IV rolls from three to one, egg move and item overrides |
 | DllField.cro 0xe5874 | Fractional shiny threshold per 10,000, four extra draws for a bonus and five or ten extra on encounters 50 or 100 |
+
+#### DexNav clocks and Rock Smash
+
+Run this optional comparison with Python, Unicorn 2, a host C++20 compiler and your unmodified local files. It checks input hashes, executes isolated ARM decisions, reads the shared event branches and measures effect tracks. The only code compiled by the host comparison is the standalone timing header and its small test driver.
+
+~~~sh
+python3 misc/ctr/standalone/tests/dexnav_reference.py /path/to/decompressed.code \
+    "$ROMFS/DllField.cro" "$ROMFS/DllFieldEventContactEncount.cro" \
+    "$ROMFS/a/0/1/3" "$ROMFS/a/0/2/9" "$ROMFS/a/2/6/7" "$ROMFS/a/2/6/8"
+~~~
+
+| File-relative measurement | Decision |
+| --- | --- |
+| .code 0x13470, 0x30230c, 0x3e4758 and 0x30251c | Walk 50 steps to recharge. Each 20 steps without a signal, a draw below 50 out of 100 passes the passive gate. A matching request spends the charge before placement. |
+| DllFieldEventContactEncount.cro 0x504 and 0x5d4, .code 0x30253c | Encounter results 1 and 5 advance the chain and restore the charge. |
+| DllField.cro 0x7bc40, 0x7c4d0, 0x7b648 and 0xf1028 | Stationary signals use 7, 6, 5, 4 or 3 cycles at chain lengths 0, 1, 2, 3 or 4 and above. The last animation request of the last cycle ends tracking. |
+| DllField.cro 0x7b204 and 0x7b580, .code 0x3025c8 | Moving signals use 6, 5, 4, 3 or 2 cycles. Dwell lasts 91, 81, 71, 61 or 21 field updates. Entry and departure animations take additional time. The hidden interval lasts 31 through 60 updates. Both comparisons are strict. |
+| a/2/6/7 and a/2/6/8 | The first match for each national number defines the timing. The C++ profiles group species by total cycle lengths, entry and final animation lengths, stops per route and ripple frequency. The comparison checks numbers 0 through 9999. |
+| DllField.cro 0x5bb88 and 0x4cc40, a/0/2/9 member 46 | A single three-way choice leads to a battle, an item or neither. Regular rewards split at 60 and 90 out of 100. Version 27 selects the four Omega Ruby fossils. |
+| a/0/1/3, encounter record byte 4 | Nine zones select regular rewards and nine select fossils. All others use no rewards when explicitly mapped. |
+
+The game advances tracking on the existing 30 Hz field clock. The editor maps project Pokédex numbers to the measured timings. On custom terrain, movement uses the game's reachable cells and the closest matching effect timings for grass, soil, sand and water. The comparison covers the counters and effect lengths. Exact frame synchronization with the original renderer, matching movement coordinates and scripted story encounters are outside this check. See [Rock Smash rewards](../fieldkit/mte/README.md#rock-smash-rewards) for the item IDs and zone options.
 
 Standalone keeps its own random generator, editable species defaults, map habitats, double formations and search controls. A DexNav target available only as a horde primary can still be searched in standalone. The project does not simulate every external field modifier, special search state or personality-generation step. The probes compare specific decisions and distributions. They do not reproduce an entire cartridge RNG stream.
 

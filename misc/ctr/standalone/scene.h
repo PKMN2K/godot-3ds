@@ -1679,7 +1679,7 @@ static void world_view(void) {
 	scenery(m);
 	vertexLimit = CAPACITY - reserve;
 	event_shapes(m, x, z);
-	if (search.active) {
+	if (search.active && search.timer.visible()) {
 		// An NPC draw leaves its local transform bound. The marker uses map coordinates.
 		transform(0, 0, 0, 0, 1);
 		int start = cursor3d;

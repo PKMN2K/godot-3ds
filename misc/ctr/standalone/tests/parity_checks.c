@@ -242,7 +242,7 @@ static void check_detector(void) {
 	walk.slow_water = false;
 	CHECK(track_step() && !search.active);
 	at_tile(home, 12, 9, 0, 0);
-	search = (Search){ .x = 12, .y = 5, .active = true, .started = clock_ms, .last_distance = 25 };
+	search = (Search){ .x = 12, .y = 5, .active = true, .last_distance = 25 };
 	CHECK(track_step() && search.active);
 	game.y = 8;
 	CHECK(track_step() && !search.active);

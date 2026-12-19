@@ -223,7 +223,8 @@ Both CIA sizes read the same settings. Use **Field rules, mounts and crossings**
 {
   "defaults": { "exp_share": "won/scout" },
   "zones": {
-    "cavern": { "dark": true, "rock_chance": 30, "item_chance": 20, "rock_items": ["tonic"] },
+    "cavern": { "dark": true, "rock_items": ["tonic"] },
+    "islet": { "rock_table": 2 },
     "channel": { "seaweed": [[2, 1], [3, 1]] }
   }
 }
@@ -236,8 +237,25 @@ Both CIA sizes read the same settings. Use **Field rules, mounts and crossings**
 - Healing events set the recovery map by default. Clear the checkpoint option for a one-time healer. Defeat returns the team to the last recovery map’s spawn, initially home. The loss depends on the highest party level and badge count and cannot exceed the available money. Set `no_blackout` on a zone to return home without a charge.
 - Eligible trainer singles offer a free switch before the next opponent. Use `set` on a zone to skip this prompt. Forced replacements and doubles skip it automatically.
 - Exp. Share turns on when the player obtains `exp_share`. Use the Bag or press X in Party to toggle it. If the project lacks that item, supply a different condition to grant it. When Repel expires the game offers to reuse the same kind if any remain. Saving preserves the direction, checkpoint, active Repel, light and Exp. Share preference.
-- Choose **Underwater seaweed**, **Deep sand** or **Rock Smash** in the encounter table. Use `seaweed` for submerged water and `sand` for clear land, each with local tile coordinates. Unmarked underwater tiles have no Surf encounters. A rock rolls for an encounter first, then an item on a miss. Empty tables skip that roll. Use `["rock_smash",15,4,"puzzle"]` for a rock with no rewards.
-- Hidden targets may appear during exploration. Water, cave and deep sand targets can move up to twice at 4.5-second intervals. The default tuning uses `hidden_chance` 3, `rock_chance` 30 and `item_chance` 20. Each is a per-zone percentage from 0 through 100. A rock drop is a uniform draw from `rock_items`.
+- Choose **Underwater seaweed**, **Deep sand** or **Rock Smash** in the encounter table. Use `seaweed` for submerged water and `sand` for clear land, each with local tile coordinates. Unmarked underwater tiles have no Surf encounters.
+- A normal rock draws one of three equally likely outcomes. A battle uses the map’s Rock Smash encounters, an item uses the selected drop table, and an empty result leaves the path clear. Missing encounters, unassigned items and a full stack give no reward. The game never rolls a second outcome. Use `["rock_smash",15,4,"puzzle"]` for a rock that always clears quietly.
+- Hidden targets get a 50% appearance check every 20 eligible steps without a signal. A valid manual request uses a charge before looking for an accessible tile. Walking 50 steps restores it, including steps while tracking. Winning or catching the hidden target restores the charge immediately. Losing the signal keeps the steps already earned. Search is ready on a fresh standalone launch.
+- To override the passive check, set `hidden_chance` to a per-step percentage from 0 through 100. Setting either `rock_chance` or `item_chance` selects the older scripted sequence. The battle roll comes first when encounters exist. The item percentage applies only when no battle starts. Omitted scripted percentages use 30 for battles and 20 for items.
+
+#### Rock Smash rewards
+
+Use `rock_table` 1 for regular rewards (default), 2 for fossils, or 0 for no rewards. To follow an original Omega Ruby zone, set `rock_zone` to its number from 0 to 535 instead. Standalone map order is independent of the original zone numbers. The two keys are mutually exclusive.
+
+| Table | Share of item results | Project IDs, equally weighted within the row |
+| --- | ---: | --- |
+| Regular | 60% | `star_piece`, `heart_scale`, `soft_sand`, `hard_stone`, `ether` |
+| Regular | 30% | `revive`, `max_ether`, `pearl` |
+| Regular | 10% | `max_revive`, `big_pearl`, `normal_gem` |
+| Fossil | 100% | `old_amber`, `dome_fossil`, `armor_fossil`, `plume_fossil` |
+
+An item must exist under its project ID to be awarded. Each fossil has a 1 in 12 chance per eligible break. Set `rock_items` to a custom list for a uniform draw from those entries, or to `[]` to disable item grants. Both choices keep the battle probability intact.
+
+#### Field overrides
 
 To override project behavior, set any of `protect_hms`, `switch`, `blackout`, `repel_prompt`, `scent_fallback`, `spontaneous`, `mobile` and `surface_rescue` to false in `defaults`. The `exp_share`, `detector` and `mobile_gate` conditions accept an item ID, `won/trainer_id`, `allow` or `deny`. Spontaneous appearances check `dexnav` and mobile habitats also check `balance_badge` when those items exist. A custom `badges` array supplies up to eight conditions for calculating the loss.
 
@@ -644,7 +662,7 @@ Use **Growth & breeding** for the species’ experience curve, EV yields and pos
 | Give a map an encounter table and paint reachable habitat. Define egg moves, hidden abilities and wild held items in the species records. | Stand still and press Select or tap **DexNav**. Pick a previously owned species with A. Lightly tilt the Circle Pad to sneak up to the marker. On water, avoid making a wake. Fight or catch the target to increase the chain. A party member with Sweet Scent unlocks X on this screen to lure a local horde. |
 | In **Database → Pokémon**, choose a separate **Battle form** under **Mega Evolution**. Set a held stone, a required move or both. A key item in the Bag is optional. Assign a model and the form's stats, types and primary ability to the new record. | Give the lead its stone with X in the Bag. In **Fight**, toggle Mega Evolution with Y or the touch button, then choose a move. Each side can transform once per battle. The form survives a switch and reverts when battle ends. Opposing trainers use their first eligible partner automatically. |
 
-Search levels are saved per species. A trail lasts up to 100 seconds. Search from Surf for a previously owned fishing species with its rod unlocked. A quiet approach within four tiles reveals the level, then the first move at search level 2, ability or held item at 3 and potential at 5. An ordinary step inside the circle scares the target away. You may enter an axial boundary tile four spaces away, then sneak to continue. A search isolates one creature even on a group row.
+Search levels are saved per species. The duration depends on the species’ Pokédex number, search bonus, habitat and chain. An unlisted number uses the generic timing profile. Water, cave and deep sand signals move in cycles. Wait while the signal is moving, then approach the new marker. Menus pause the field clock. Search from Surf for a previously owned fishing species with its rod unlocked. A quiet approach within four tiles reveals the level, then the first move at search level 2, ability or held item at 3 and potential at 5. An ordinary step inside the circle scares the target away. You may enter an axial boundary tile four spaces away, then sneak to continue. A search isolates one creature even on a group row.
 
 ### Move effects
 

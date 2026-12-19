@@ -530,6 +530,7 @@ static void walk_input(uint32_t held, circlePosition pad) {
 	}
 	while (motion_clock - walk.stamp >= tick && mode == FIELD) {
 		walk.stamp += tick;
+		tick_signal();
 		field_tick(held, pad);
 		follow_player();
 	}

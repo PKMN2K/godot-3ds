@@ -146,7 +146,7 @@ static int pool_row(const Map *m, int method, int pool, int traits) {
 			}
 		}
 		if (count) {
-			int ticket = roll(count);
+			int ticket = method == SMASH_ROCK ? field_draw(count) : roll(count);
 			for (int i = 0; i < m->ne; i++) {
 				if (in_pool(m, i, method, pool) && (ticket -= matching_members(m, i, type)) < 0) {
 					return i;
@@ -155,7 +155,11 @@ static int pool_row(const Map *m, int method, int pool, int traits) {
 		}
 	}
 	int total = pool_weight(m, method, pool);
-	return total ? pick_row(m, method, pool, roll(total)) : -1;
+	if (!total) {
+		return -1;
+	}
+	int ticket = method == SMASH_ROCK ? field_draw(total) : roll(total);
+	return pick_row(m, method, pool, ticket);
 }
 static int wild_row(const Map *m, int method, int traits) {
 	int pool = ALL_ROWS;

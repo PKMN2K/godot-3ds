@@ -266,7 +266,134 @@ static void check_actions() {
 		menu_input(KEY_A, -1, -1);
 		CHECK(mode == MESSAGE && game.stock[drop] == before + 1 && !object_at(15, 4));
 	}
+	// Exercise all native outcomes using the real confirmation path.
+	// Bind the fixture's inventory item to each potential reward slot.
+	auto scripted = zone_rules[0];
+	zone_rules[0] = {};
+	int saved[15];
+	memcpy(saved, rock_items, sizeof saved);
+	for (int &item : rock_items) {
+		item = drop;
+	}
+	for (int outcome = 0; outcome < 4; ++outcome) {
+		place(0, 15, 5, 2);
+		if (outcome == 3) {
+			zone_rules[0].flags = ZoneRules::FOSSILS;
+		}
+		int stock = game.stock[drop];
+		interact();
+		CHECK(mode == USE_CONFIRM);
+		uint32_t seed = 0;
+		do {
+			rng = ++seed;
+		} while (field_draw(3) != (outcome == 3 ? 1 : outcome) && seed < 100);
+		rng = seed;
+		menu_input(KEY_A, -1, -1);
+		CHECK(!object_at(15, 4) && mode == (outcome == 0 ? BATTLE : MESSAGE));
+		CHECK(game.stock[drop] == stock + (outcome == 1 || outcome == 3));
+	}
+	memcpy(rock_items, saved, sizeof saved);
+	zone_rules[0] = scripted;
 	lead = old;
+}
+static void check_smash_tables() {
+	ZoneRules zone{};
+	int calls = 0;
+	for (int ticket = 0; ticket < 3; ++ticket) {
+		auto draw = [&](int limit) { ++calls; return limit==3 ? ticket : -1; };
+		CHECK(smash_result(zone, true, draw) == static_cast<SmashResult>(ticket));
+		CHECK(smash_result(zone, false, draw) == (ticket == 1 ? SmashResult::Item : SmashResult::Clear));
+	}
+	zone.flags = ZoneRules::QUIET_ROCK;
+	CHECK(smash_result(zone, true, [&](int) { ++calls; return 0; }) == SmashResult::Clear && calls == 6);
+	int save[15];
+	for (int i = 0; i < 15; ++i) {
+		save[i] = rock_items[i];
+		rock_items[i] = i;
+	}
+	zone.flags = 0;
+	// Fifteen equiprobable tickets split evenly among both 5- and 3-item tiers.
+	int counts[15] = {};
+	bool valid = true;
+	for (int tier = 0; tier < 100; ++tier) {
+		for (int slot = 0; slot < 15; ++slot) {
+			int draws = 0;
+			int item = smash_item(zone, [&](int limit) {
+				++draws;
+				valid &= limit == (draws == 1 ? 100 : (tier < 60 ? 5 : 3));
+				return draws == 1 ? tier : slot % limit;
+			});
+			valid &= draws == 2 && item >= 0 && item < 11;
+			if (item >= 0 && item < 11) {
+				++counts[item];
+			}
+		}
+	}
+	CHECK(valid);
+	for (int i = 0; i < 11; ++i) {
+		CHECK(counts[i] == (i < 5 ? 180 : i < 8 ? 150
+												: 50));
+	}
+	zone.flags = ZoneRules::FOSSILS;
+	for (int i = 0; i < 4; ++i) {
+		CHECK(smash_item(zone, [&](int n) { return n == 4 ? i : 0; }) == 11 + i);
+	}
+	rock_items[11] = -1;
+	calls = 0;
+	CHECK(smash_item(zone, [&](int) {++calls;return 0; }) == -1 && calls == 1);
+	memcpy(rock_items, save, sizeof save);
+}
+static void check_signal_timing() {
+	SearchCadence counter{};
+	bool exact = true;
+	for (int i = 1; i <= 49; ++i) {
+		exact &= counter.step(false) == (i % 20 == 0) && !counter.request();
+	}
+	CHECK(exact && counter.walked == 49 && counter.idle == 9);
+	CHECK(!counter.step(true) && counter.idle == 9 && counter.request() && !counter.request());
+	for (int i = 0; i < 60; ++i) {
+		counter.step(true);
+	}
+	CHECK(counter.walked == 50 && counter.idle == 9);
+	SignalTimer timer{};
+	constexpr int delays[] = { 91, 81, 71, 61, 21, 21 };
+	constexpr int cycles[] = { 6, 5, 4, 3, 2, 2 };
+	for (int chain = 0; chain < 6; ++chain) {
+		for (int gap = 0; gap <= 29; gap += 29) {
+			timer.start(25, chain, false, true, true);
+			int calls = 0;
+			auto draw = [&](int n) { ++calls; return n==30 ? gap : -1; };
+			const int visible = 16 + delays[chain] + 16;
+			const int period = visible + 31 + gap;
+			const int total = cycles[chain] * 2;
+			exact = true;
+			for (int i = 1; i <= period * total; ++i) {
+				auto event = timer.tick(draw);
+				const auto expected = i == period * total ? SignalTimer::End : i % period == 0 ? SignalTimer::Move
+																							   : SignalTimer::None;
+				exact &= event == expected;
+				if (event != SignalTimer::End) {
+					exact &= timer.visible() == (i % period < visible);
+				}
+			}
+			CHECK(exact && calls == total);
+		}
+		timer.start(25, chain, true, false, false);
+		int ticks = 0;
+		do {
+			++ticks;
+		} while (timer.tick([](int) { return 0; }) != SignalTimer::End && ticks < 5000);
+		CHECK(ticks == 6 + 384 * (cycles[chain] + 1) - 16);
+	}
+	timer.start(0, 0, false, false, false);
+	CHECK(timer.duration == 2678);
+	timer.start(319, 2, true, false, false);
+	CHECK(timer.duration == 6 + 348 * 5 - 20);
+	timer.start(129, 4, false, true, true);
+	for (int i = 0; i < 84; ++i) {
+		timer.tick([](int) { return 0; });
+	}
+	CHECK(timer.phase == SignalTimer::Ripple && timer.remaining == 21);
 }
 static void check_detector_defaults() {
 	place(0, 12, 9);
@@ -286,24 +413,56 @@ static void check_detector_defaults() {
 	CHECK(mode == BATTLE && !wild_group);
 	place(0, 5, 8, 2, 4);
 	policy.overrides |= AUTO_SEARCH;
-	CHECK(!spontaneous_search());
+	CHECK(!spontaneous_search(true));
 	policy.overrides &= ~AUTO_SEARCH;
-	CHECK(spontaneous_search() && search.method == SURF);
+	const auto original = zone_rules[0];
+	zone_rules[0].flags &= ~ZoneRules::PER_STEP;
+	CHECK(!spontaneous_search(false));
+	zone_rules[0] = original;
+	cadence.walked = 13;
+	CHECK(spontaneous_search(false) && search.method == SURF && cadence.walked == 13);
 	if (!search.active) {
 		return;
 	}
 	int x = search.x, y = search.y;
-	search.moved = clock_ms - 5000;
 	search.x = search.anchor_x = 5;
 	search.y = search.anchor_y = 5;
-	move_signal();
-	CHECK(search.hops == 1 && (search.x != 5 || search.y != 5));
-	search.method = GRASS;
-	search.moved = clock_ms - 5000;
-	move_signal();
-	CHECK(search.hops == 1);
+	for (int i = 0; i < 123; ++i) {
+		tick_signal();
+	}
+	CHECK(search.active && !search.timer.visible() && !search.hops);
+	game.y = 5;
+	CHECK(track_step() && !search.hidden && search.active && mode == FIELD);
+	game.y = 8;
+	int gap = search.timer.remaining;
+	for (int i = 1; i < gap; ++i) {
+		tick_signal();
+	}
+	CHECK(search.active && !search.timer.visible() && !search.hops && gap >= 31 && gap <= 60);
+	tick_signal();
+	CHECK(search.active && search.timer.visible() && search.hops == 1 && (search.x != 5 || search.y != 5));
 	search.x = x;
 	search.y = y;
+	reset_search(true);
+	int row = pick_row(m, SURF, ORDINARY_ROWS, 0);
+	CHECK(row >= 0);
+	if (row < 0) {
+		return;
+	}
+	int id = m->wild[row].id;
+	auto previous = game.seen[id];
+	game.seen[id] = 1;
+	cadence.walked = 49;
+	search_for(row);
+	CHECK(mode == MESSAGE && !search.active && cadence.walked == 49);
+	cadence.step(false);
+	search_for(row);
+	CHECK(mode == FIELD && search.active && !cadence.ready());
+	search.active = false;
+	search.hidden = true;
+	finish_search(true);
+	CHECK(cadence.ready() && search.chain == 1);
+	game.seen[id] = previous;
 	reset_search(true);
 }
 static void check_singles() {
@@ -352,6 +511,8 @@ extern "C" int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 			check_bridge();
 			check_diving();
 			check_actions();
+			check_smash_tables();
+			check_signal_timing();
 			check_detector_defaults();
 			check_singles();
 		}

@@ -63,9 +63,18 @@ static void scanner_page(void) {
 	panel(bottom, 9, 199, 72, 32, INK);
 	center(bottom, 45, 211, "B Back", 1, WHITE, 10);
 	panel(bottom, 88, 199, 224, 32, search.active ? PEACH : MINT);
-	center(bottom, 200, 211, search.active ? "A   Stop tracking" : "A   Search nearby", 1, NIGHT, 32);
+	if (search.active || cadence.ready()) {
+		center(bottom, 200, 211, search.active ? "A   Stop tracking" : "A   Search nearby", 1, NIGHT, 32);
+	} else {
+		snprintf(line, sizeof line, "Steps to recharge   %d", SearchCadence::charge - cadence.walked);
+		center(bottom, 200, 211, line, 1, NIGHT, 32);
+	}
 }
 static void scanner_marker(int mag, int left, int up, int sx, int sy, int w, int h) {
+	if (!search.timer.visible()) {
+		center(bottom, 81, 164, "Signal moving", 1, GOLD, 22);
+		return;
+	}
 	int x = bound(search.x * mag + mag / 2 - sx, 0, w - 1), y = bound(search.y * mag + mag / 2 - sy, 0, h - 1);
 	oval(bottom, left + x, up + y, 5, 5, NIGHT);
 	oval(bottom, left + x, up + y, 3, 3, GOLD);
@@ -81,7 +90,10 @@ static void tracking_panel(void) {
 	snprintf(line, sizeof line, "Search Lv %d", level);
 	center(bottom, 239, 42, line, 1, MINT, 22);
 	center(bottom, 239, 59, species[p->id].types, 1, WHITE, 22);
-	if (target_distance() <= 16) {
+	if (!search.timer.visible()) {
+		center(bottom, 239, 96, "Wait for it", 1, GOLD, 22);
+		center(bottom, 239, 115, "to resurface", 1, WHITE, 22);
+	} else if (target_distance() <= 16) {
 		snprintf(line, sizeof line, "%s Lv %d", species[p->id].name, p->level);
 		center(bottom, 239, 77, line, 1, GOLD, 22);
 		if (level >= 2) {
@@ -100,7 +112,7 @@ static void tracking_panel(void) {
 		center(bottom, 239, 105, "the Circle Pad", 1, GOLD, 22);
 		center(bottom, 239, 128, travel == 4 ? "Avoid a wake" : "Sneak closer", 1, WHITE, 22);
 	}
-	meter(bottom, 180, 167, 117, search.steps, 40);
+	meter(bottom, 180, 167, 117, search.timer.meter(), 40);
 }
 
 #endif // DEXNAV_UI_H

@@ -45,7 +45,12 @@ enum FieldOverride : unsigned {
 struct ZoneRules {
 	enum : unsigned { DARK = 1,
 		SET_BATTLE = 2,
-		SAFE_LOSS = 4 };
+		SAFE_LOSS = 4,
+		SCRIPTED_ROCK = 8,
+		PER_STEP = 16,
+		FOSSILS = 32,
+		QUIET_ROCK = 64,
+		CUSTOM_DROPS = 128 };
 	uint8_t flags, battle, item, spawn;
 	int count;
 	const int *drops;
@@ -58,6 +63,7 @@ struct FieldPolicy {
 	}
 };
 static FieldPolicy policy;
+static int rock_items[15];
 static ZoneRules zone_rules[MAX_MAPS];
 static int checkpoint, repel_item;
 static bool illuminated, had_share;
@@ -74,16 +80,20 @@ static bool dark_cave() {
 	return zone_rules[game.map].flags & ZoneRules::DARK;
 }
 static bool read_defaults() {
+	for (int &slot : rock_items) {
+		slot = -1;
+	}
 	policy = FieldPolicy{ 0, 0, -1, -1, {} };
 	for (int i = 0; i < num_maps; ++i) {
-		zone_rules[i] = ZoneRules{ 0, 30, 20, 3, 0, nullptr };
+		zone_rules[i] = ZoneRules{ 0, 30, 20, 50, 0, nullptr };
 	}
 	uint32_t tag;
 	if (end_data - cursor < 4) {
 		return true;
 	}
 	memcpy(&tag, cursor, 4);
-	if (tag != 0x3241464d) {
+	bool legacy = tag == 0x3241464d;
+	if (!legacy && tag != 0x3341464d) {
 		return true;
 	}
 	word();
@@ -101,10 +111,18 @@ static bool read_defaults() {
 	for (int &code : policy.badges) {
 		code = gate();
 	}
+	if (!legacy) {
+		for (int &slot : rock_items) {
+			slot = bounded(-1, num_items - 1);
+		}
+	}
 	int n = bounded(0, num_maps);
 	while (n--) {
 		auto &r = zone_rules[bounded(0, num_maps - 1)];
-		r.flags = bounded(0, 7);
+		r.flags = bounded(0, legacy ? 7 : 255);
+		if (legacy) {
+			r.flags |= ZoneRules::SCRIPTED_ROCK | ZoneRules::PER_STEP | ZoneRules::CUSTOM_DROPS;
+		}
 		r.battle = bounded(0, 100);
 		r.item = bounded(0, 100);
 		r.spawn = bounded(0, 100);

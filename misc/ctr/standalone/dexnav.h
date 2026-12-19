@@ -31,18 +31,21 @@
 #ifndef DEXNAV_H
 #define DEXNAV_H
 
+#include "dexnav_timing.h"
+
 // The scanner searches the actual map. Use a bounded flood fill so a target
 // cannot be chosen behind a wall, NPC or door.
 typedef struct {
-	int row[128], count, selected, x, y, steps, chain, stars, held, gender;
+	int row[128], count, selected, x, y, chain, stars, held, gender;
 	bool active, hidden;
-	uint32_t started;
+	SignalTimer timer;
 	int last_distance, method, anchor_x, anchor_y, hops;
-	uint32_t moved;
+
 	Partner pending;
 } Search;
 static Search search;
 static void reset_search(bool chain) {
+	cadence.idle = 0;
 	search.active = search.hidden = false;
 	if (chain) {
 		search.chain = 0;
@@ -50,6 +53,7 @@ static void reset_search(bool chain) {
 }
 static void finish_search(bool success) {
 	if (search.hidden && success) {
+		cadence.walked = SearchCadence::charge;
 		// The 100th encounter receives its bonus before the counter wraps.
 		search.chain = (search.chain + 1) % 100;
 	} else {
@@ -84,6 +88,9 @@ static void open_scanner(void) {
 	if (search.count) {
 		mode = SCANNER;
 	}
+}
+static bool mobile_habitat(int method) {
+	return method == CAVE || method == SURF || method == DEEP_SAND;
 }
 static bool target_cell(int method, bool moving = false) {
 	const Map *m = maps + game.map;
@@ -226,6 +233,14 @@ static void search_for(int index, bool spontaneous = false) {
 		say("DexNav", "Start surfing before searching the water.", SCANNER);
 		return;
 	}
+	// Consume a charged request after matching the species and method,
+	// even when the map has no accessible tile. Passive scans are free.
+	if (!spontaneous && !cadence.request()) {
+		char message[80];
+		snprintf(message, sizeof message, "Walk %d more step%s to search again.", SearchCadence::charge - cadence.walked, cadence.walked + 1 == SearchCadence::charge ? "" : "s");
+		say("DexNav", message, SCANNER);
+		return;
+	}
 	if (!target_cell(method)) {
 		if (!spontaneous) {
 			say("DexNav", "No reachable habitat close by.", SCANNER);
@@ -277,8 +292,8 @@ static void search_for(int index, bool spontaneous = false) {
 		}
 	}
 	search.active = true;
-	search.steps = 40;
-	search.started = search.moved = clock_ms;
+	cadence.idle = 0;
+	search.timer.start(s->number, search.chain, boost, policy.enabled(MOBILE_TARGET) && mobile_habitat(method), method == SURF);
 	search.method = method;
 	search.hops = 0;
 	search.anchor_x = search.x;
@@ -345,15 +360,16 @@ static int target_distance(void) {
 	int x = game.x - search.x, y = game.y - search.y;
 	return x * x + y * y;
 }
-static bool mobile_habitat(int method) {
-	return method == CAVE || method == SURF || method == DEEP_SAND;
-}
-static bool spontaneous_search() {
+static bool spontaneous_search(bool due) {
 	if (search.active || !policy.enabled(AUTO_SEARCH) || !condition_met(policy.detector) || travel == 3) {
 		return false;
 	}
 	const Map *m = maps + game.map;
-	int rate = zone_rules[game.map].spawn;
+	const auto &zone = zone_rules[game.map];
+	if (!(zone.flags & ZoneRules::PER_STEP) && !due) {
+		return false;
+	}
+	int rate = zone.spawn;
 	if (!rate || !m->ne) {
 		return false;
 	}
@@ -365,7 +381,7 @@ static bool spontaneous_search() {
 	if (method < 0 || (mobile_habitat(method) && !condition_met(policy.mobile))) {
 		return false;
 	}
-	if (!pool_weight(m, method, ORDINARY_ROWS) || roll(100) >= rate) {
+	if (!pool_weight(m, method, ORDINARY_ROWS) || field_draw(100) >= rate) {
 		return false;
 	}
 	int row = pool_row(m, method, ORDINARY_ROWS, 0);
@@ -375,25 +391,30 @@ static bool spontaneous_search() {
 	search_for(row, true);
 	return search.active;
 }
-static void move_signal() {
-	if (!policy.enabled(MOBILE_TARGET) || !mobile_habitat(search.method) || search.hops >= 2 || clock_ms - search.moved < 4500 || target_distance() <= 1) {
+static void tick_signal() {
+	if (!search.active) {
 		return;
 	}
-	search.moved = clock_ms;
-	if (target_cell(search.method, true)) {
-		++search.hops;
-		search.last_distance = target_distance();
-		int sound = cry[search.pending.id];
-		if (sound) {
-			play_clip(&call, sound, false);
-		}
+	const auto change = search.timer.tick(field_draw);
+	if (change == SignalTimer::None) {
+		return;
+	}
+	if (change == SignalTimer::End || !target_cell(search.method, true)) {
+		reset_search(true);
+		return;
+	}
+	++search.hops;
+	search.last_distance = target_distance();
+	int sound = cry[search.pending.id];
+	if (sound && !search.timer.index) {
+		play_clip(&call, sound, false);
 	}
 }
 static bool quiet_step(void) {
 	return travel == 4 ? walk.slow_water && !walk.crossing : !travel && !running && walk.sneaking;
 }
 static void travel_noise(void) {
-	if (search.active && target_distance() <= 16) {
+	if (search.active && search.timer.visible() && target_distance() <= 16) {
 		reset_search(true);
 	}
 }
@@ -407,12 +428,12 @@ static bool track_step(void) {
 	// without sneaking, even away from the target, loses the signal.
 	bool startled = !quiet_step() && (distance < 16 || search.last_distance == 16);
 	search.last_distance = distance;
-	if (distance >= 576 || startled || clock_ms - search.started >= 100000) {
+	if (distance >= 576 || (search.timer.visible() && startled)) {
 		reset_search(true);
 		say("DexNav", "The hidden creature fled.", FIELD);
 		return true;
 	}
-	if (!dx && !dy) {
+	if (search.timer.visible() && !dx && !dy) {
 		search.active = false;
 		search.hidden = true;
 		wild_kind = battle_habitat(ground_method(cell(maps + game.map, game.x, game.y)));

@@ -107,7 +107,7 @@ static void exercise_scanner(void) {
 	REQUIRE(((route->methods[3] >> 2) & 3) == 1 && encounter_weight(route, FISH) == 2 && encounter_weight(route, SUPER_ROD) == 1);
 	REQUIRE(pick_row(route, SUPER_ROD, ALL_ROWS, 0) == 3 && pick_row(route, GOOD_ROD, ALL_ROWS, 0) == -1);
 	scanner_input(KEY_A, -1, -1);
-	REQUIRE(mode == FIELD && search.active && search.steps == 40);
+	REQUIRE(mode == FIELD && search.active && search.timer.meter() == 40);
 	REQUIRE(ground_method(cell(maps + game.map, search.x, search.y)) == GRASS);
 	game.x = search.x;
 	game.y = search.y;
@@ -117,6 +117,9 @@ static void exercise_scanner(void) {
 	game.y = y;
 	running = false;
 	open_scanner();
+	for (int i = 0; i < 50; ++i) {
+		cadence.step(false);
+	}
 	search.chain = 4;
 	static const uint8_t rule[] = { AE_WILD, 100, 0, 0, 33, 0, 3, 0, AA_SYNC, 0, 0, 0, AA_ATTRACT, 4, 0, 0, AA_CHARM, 0, 0, 0 };
 	Ability *a = abilities + species[lead.id].abilities[lead.slot];

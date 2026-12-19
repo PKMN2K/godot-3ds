@@ -1145,6 +1145,16 @@ static int roll(int limit) {
 	rng = rng * 1664525u + 1013904223u;
 	return (int)((rng >> 8) % (uint32_t)limit);
 }
+// Sample a complete set of equal buckets from the existing 24-bit draw.
+// Discard the incomplete last bucket (one value for a three-way draw).
+static int field_draw(int limit) {
+	constexpr int domain = 1 << 24;
+	int ticket;
+	do {
+		ticket = roll(domain);
+	} while (ticket >= domain - domain % limit);
+	return ticket % limit;
+}
 static void say(Text who, Text line, int next) {
 	snprintf(heading, sizeof heading, "%s", who);
 	snprintf(note, sizeof note, "%s", line);
@@ -1211,6 +1221,7 @@ static int can_enter(int x, int y, bool afloat) {
 static int can_walk(int x, int y) {
 	return can_enter(x, y, travel == 4);
 }
+static void tick_signal();
 #include "field_motion.h"
 enum { COMMAND,
 	MOVES,
@@ -1620,10 +1631,11 @@ static void arrive(void) {
 			}
 		}
 	}
+	const bool due = cadence.step(search.active);
 	if (track_step()) {
 		return;
 	}
-	if (!grace && !expired && !spontaneous_search()) {
+	if (!grace && !expired && !spontaneous_search(due)) {
 		check_wild(repelling);
 	}
 	if (mode == FIELD && expired) {
@@ -2550,17 +2562,6 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	frame++;
 	motion_clock = svcGetSystemTick() * 30;
 	clock_ms = motion_clock / (30ull * SYSCLOCK_ARM11 / 1000);
-	if (search.active) {
-		uint32_t elapsed = clock_ms - search.started;
-		if (elapsed >= 100000) {
-			reset_search(true);
-		} else {
-			search.steps = 40 - elapsed / 2500;
-			if (mode == FIELD && !step) {
-				move_signal();
-			}
-		}
-	}
 	rng += held;
 	int previous_mode = mode;
 	if (mode == FIELD && expired_repel && !step) {

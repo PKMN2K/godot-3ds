@@ -58,6 +58,18 @@ func check_field_settings() -> void:
 	check(field.setup(dive,{},items,pair).is_empty() and field.pages.pond[1][3]==1,"Puzzle rocks skip map rewards")
 	dive.field.zones.floor={"rock_items":["missing"]}
 	check(not field.setup(dive,{},items,pair).is_empty(),"Reject invalid rock drops")
+	items.heart_scale = {}
+	items.plume_fossil = {}
+	for zone in [18, 189, 0]:
+		dive.field.zones.floor = {"rock_zone":zone}
+		var flag := 0 if zone==18 else (32 if zone==189 else 64)
+		check(field.setup(dive,{},items,pair).is_empty() and field.options.encoded.floor[0]==flag and field.options.encoded.floor[3]==50,"Select rock table by source zone")
+	check(field.options.rewards[0]==-1 and field.options.rewards[1]==2 and field.options.rewards[14]==3,"Keep missing item slots and map named drops")
+	for bad in [{"rock_zone":536},{"rock_table":-1},{"rock_table":1.5},{"rock_table":0,"rock_zone":18}]:
+		dive.field.zones.floor=bad
+		check(not field.setup(dive,{},items,pair).is_empty(),"Reject ambiguous or invalid rock table")
+	dive.field.zones.floor={"hidden_chance":0,"rock_chance":100,"rock_items":[]}
+	check(field.setup(dive,{},items,pair).is_empty() and field.options.encoded.floor==PackedInt32Array([152,100,20,0,0]),"Keep explicit percentages and an empty drop list")
 	var native := preload("res://mte/native_program.gd")
 	check(native.image(PackedByteArray([1,2,3])).is_empty(),"Reject non-ELF launchers")
 	check(native.expand(PackedByteArray([1,2,3,4,5,6,7,8]),8).is_empty(),"Reject invalid compressed code")
