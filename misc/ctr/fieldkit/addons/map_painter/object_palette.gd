@@ -2,6 +2,7 @@
 extends ConfirmationDialog
 ## The browser loads just the selected preview. Only Apply edits a project or map.
 const Scenery = preload("scenery.gd")
+const CollisionMask = preload("collision_mask.gd")
 const Art = preload("res://mte/independent_art.gd")
 signal applied(palette: Dictionary)
 
@@ -20,6 +21,8 @@ var feedback := Label.new()
 var width_field := SpinBox.new()
 var depth_field := SpinBox.new()
 var solid := CheckBox.new()
+var edit_mask := Button.new()
+var map_row := {}
 var toggle := Button.new()
 var current := CheckBox.new()
 var syncing := false
@@ -35,6 +38,7 @@ func open_library(assets: Dictionary, maps: Dictionary) -> void:
 	_open()
 
 func open_map(models: Dictionary, row: Dictionary) -> void:
+	map_row = row
 	choices = models
 	picked = row.get("scenery_palette",{}).duplicate(true)
 	locked = Scenery.used(row)
@@ -73,8 +77,10 @@ func _open() -> void:
 		sizes.add_child(control)
 		control.value_changed.connect(func(_value): _record())
 	solid.text = "Block full footprint"
-	solid.toggled.connect(func(_v): _record())
+	solid.toggled.connect(func(_v): _record(true))
 	options.add_child(solid)
+	edit_mask.pressed.connect(_edit_mask)
+	options.add_child(edit_mask)
 	toggle.pressed.connect(_toggle)
 	options.add_child(toggle)
 	current.text = "Show only this map’s palette"
@@ -118,6 +124,7 @@ func _refresh() -> void:
 		width_field.editable = false
 		depth_field.editable = false
 		solid.disabled = true
+		edit_mask.disabled = true
 		feedback.text = "Import models in Game artwork and save settings first." if not choices else "No matching objects."
 
 func _select(index: int) -> void:
@@ -129,17 +136,19 @@ func _select(index: int) -> void:
 	if enabled: dim = picked[selected].footprint if library else picked[selected]
 	width_field.value = dim[0]
 	depth_field.value = dim[1]
-	solid.button_pressed = dim[2]
+	solid.button_pressed = dim.size()==3 and dim[2]
 	var editable := enabled and (library or not locked.has(selected))
 	width_field.editable = editable
 	depth_field.editable = editable
-	solid.disabled = not editable
+	solid.disabled = not editable or dim.size()==4
+	edit_mask.disabled = not enabled
+	edit_mask.text = "Edit collision…  %d blocked" % dim[3].count("#") if dim.size()==4 else "Edit collision…"
 	label.text = ref.label
 	toggle.disabled = locked.has(selected) or (not library and not enabled and picked.size()>=Scenery.MAX_PALETTE)
 	toggle.text = ("Remove from library" if enabled else "Keep in library") if library else ("Remove from map" if enabled else "Add to map")
 	feedback.text = "Library defaults apply when adding an object to a map." if library else "Choose the footprint in tiles before placing this model."
 	if locked.has(selected):
-		feedback.text = "In a map palette. Existing footprints are preserved." if library else "Erase all placements of this model before editing or removing it."
+		feedback.text = "In a map palette. Existing footprints are preserved." if library else "Collision applies to every copy here. Erase placements before resizing or removing this model."
 	elif toggle.disabled: feedback.text = "Remove an unused model to free a palette slot."
 	art.cache.clear()
 	art.kits.clear()
@@ -149,11 +158,40 @@ func _select(index: int) -> void:
 	else: feedback.text = art.error
 	syncing = false
 
-func _record() -> void:
-	if syncing or selected=="" or not picked.has(selected): return
-	var dim := [int(width_field.value),int(depth_field.value),solid.button_pressed]
+func _dim() -> Array:
+	return picked[selected].footprint if library else picked[selected]
+
+func _store(dim: Array) -> void:
 	if library: picked[selected].footprint = dim
 	else: picked[selected] = dim
+
+func _record(uniform := false) -> void:
+	if syncing or selected=="" or not picked.has(selected): return
+	var w := int(width_field.value)
+	var d := int(depth_field.value)
+	var dim := [w,d,solid.button_pressed] if uniform else Scenery.resized(_dim(),w,d)
+	_store(dim)
+	syncing = true
+	solid.button_pressed = dim.size()==3 and dim[2]
+	solid.disabled = dim.size()==4 or (not library and locked.has(selected))
+	edit_mask.text = "Edit collision…  %d blocked" % dim[3].count("#") if dim.size()==4 else "Edit collision…"
+	syncing = false
+
+func _mask_issue(dim: Array) -> String:
+	if library or not locked.has(selected): return ""
+	var trial := map_row.duplicate()
+	trial.scenery_palette = picked.duplicate()
+	trial.scenery_palette[selected] = dim
+	return Scenery.validate(trial,choices)
+
+func _edit_mask() -> void:
+	if edit_mask.disabled or not picked.has(selected): return
+	var mask := CollisionMask.new()
+	add_child(mask)
+	mask.applied.connect(func(dim):
+		_store(dim)
+		_refresh())
+	mask.open_mask(choices[selected].label,_dim(),art.resolve(choices[selected],selected),_mask_issue)
 
 func _toggle() -> void:
 	if selected=="" or toggle.disabled: return

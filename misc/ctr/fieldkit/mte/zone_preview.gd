@@ -233,11 +233,14 @@ func _build(row: Dictionary) -> void:
 		var dim: Array = row.scenery_palette[slot]
 		var x := int(item[0])-bounds.position.x
 		var y := int(item[1])-bounds.position.y
-		var kind := Brush.Terrain.base(layers.ground[y][x]) if layers.has("ground") else "g"
+		# The game samples the ground at the model center, including even widths.
+		var center_tile := Vector2i(x+floori(dim[0]*0.5),y+floori(dim[1]*0.5))
+		var kind := Brush.Terrain.base(layers.ground[center_tile.y][center_tile.x]) if layers.has("ground") else "g"
 		var p := Vector3(x+dim[0]*0.5,-0.33 if kind=="w" else (0.05 if kind=="b" else 0.0),y+dim[1]*0.5)
 		_add(slot,p)
-		if dim[2]:
-			_add("wall",p+Vector3.UP*0.24,Vector3(dim[0]-0.09,0.48,dim[1]-0.09))
+		for wall in Scenery.walls(dim):
+			var center := Vector2(wall.position)+0.5*Vector2(wall.size)
+			_add("wall",Vector3(x+center.x,p.y+0.24,y+center.y),Vector3(wall.size.x-0.09,0.48,wall.size.y-0.09))
 	for event in row.events:
 		var pt := Vector3(event.at[0]-bounds.position.x,0,event.at[1]-bounds.position.y)
 		var key := "actor:"+str(event.get("actor",""))

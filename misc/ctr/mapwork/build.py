@@ -312,6 +312,7 @@ for addon, files in {
         "terrain.gd",
         "scenery.gd",
         "object_palette.gd",
+        "collision_mask.gd",
         "road_masks.txt",
         "document.gd",
         "painter.gd",

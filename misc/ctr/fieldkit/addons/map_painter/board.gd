@@ -394,7 +394,9 @@ func _draw() -> void:
 		var r := _rect(footprint.position)
 		r.size *= Vector2(footprint.size)
 		Tiles.paint(self,slot,r)
-		if blocks and dim[2]: draw_rect(r, Color("ef486867"))
+		if blocks:
+			for wall in Scenery.walls(dim):
+				draw_rect(Rect2(r.position+Vector2(wall.position)*cell,Vector2(wall.size)*cell),Color("ef486867"))
 		if code.begins_with("prop:"): draw_rect(r, Color("10243980"),false,1)
 	if blocks:
 		for box in map.get("barriers", []):

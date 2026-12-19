@@ -335,7 +335,12 @@ func _objects(row: Dictionary, cells: PackedByteArray, w: int) -> PackedByteArra
 	records.put_u32(row.get("scenery",[]).size())
 	for slot in used:
 		var dim: Array = row.scenery_palette[slot]
-		records.put_u32(object_ids[slot] | ((int(dim[0])-1)<<12) | ((int(dim[1])-1)<<16) | (int(dim[2])<<20))
+		# Keep the original low nibbles and solid bit. Bits 21–24 extend each
+		# dimension to six bits. Custom collision is baked into the cell grid.
+		var dx := int(dim[0])-1
+		var dz := int(dim[1])-1
+		var flags := (1<<25) if dim.size()==4 else (int(dim[2])<<20)
+		records.put_u32(object_ids[slot] | ((dx&15)<<12) | ((dz&15)<<16) | flags | ((dx>>4)<<21) | ((dz>>4)<<23))
 		records.put_float(Scenery.scale_for(object_sizes[slot],dim))
 	var order := PackedInt32Array()
 	for item in row.get("scenery",[]):
@@ -345,9 +350,9 @@ func _objects(row: Dictionary, cells: PackedByteArray, w: int) -> PackedByteArra
 		var top := int(item[1]-row.bounds[1])
 		# Row order lets the renderer skip off-camera bands without reading their instances.
 		order.append((top<<16) | (left<<8) | int(used[slot]))
-		if dim[2]:
-			for y in range(top,top+int(dim[1])):
-				for x in range(left,left+int(dim[0])):
+		for wall in Scenery.walls(dim):
+			for y in range(top+wall.position.y,top+wall.end.y):
+				for x in range(left+wall.position.x,left+wall.end.x):
 					var at := 4*(y*w+x)
 					cells[at+2] = 1
 					cells[at+3] = 0

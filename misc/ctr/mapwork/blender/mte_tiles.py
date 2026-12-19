@@ -53,7 +53,7 @@ def matches(text, choices):
     return any(" " + term + " " in text for term in choices)
 
 
-def classify(obj, ext, unit):
+def classify(obj, ext, unit, max_side=16):
     role = str(obj.get("mte_role", "AUTO")).upper()
     if role not in ("AUTO", "TERRAIN", "OBJECT", "PROP"):
         raise ValueError(f"{obj.name} has an unknown mte_role")
@@ -91,8 +91,10 @@ def classify(obj, ext, unit):
             for attr, size in (("mte_width", ext.x), ("mte_depth", ext.y))
         )
     )
-    if not (1 <= width <= 16 and 1 <= depth <= 16):
-        raise ValueError(f"{obj.name} needs a 1–16 tile footprint. Set the scene's mte_tile_size in Blender units.")
+    if not (1 <= width <= max_side and 1 <= depth <= max_side):
+        raise ValueError(
+            f"{obj.name} needs a 1–{max_side} tile footprint. Set the scene's mte_tile_size in Blender units."
+        )
     solid = not is_tile and bool(obj.get("mte_solid", not matches(name, ("flower", "decoration", "decal"))))
     return KINDS.index(kind), width, depth, solid
 
@@ -170,7 +172,7 @@ def meshes(scene):
     return groups
 
 
-def convert(scene):
+def convert(scene, max_side=16):
     from mathutils import Vector
 
     unit = float(scene.get("mte_tile_size", 1.0))
@@ -231,7 +233,7 @@ def convert(scene):
             raise ValueError(f"{name} has no usable triangles")
         low, high = [Vector(fn(p[i] for tri in tris for p in tri[0]) for i in range(3)) for fn in (min, max)]
         ext = high - low
-        kind, w, d, solid = classify(root, ext, unit)
+        kind, w, d, solid = classify(root, ext, unit, max_side)
         if min(ext.x, ext.y) < unit * 1e-6 and kind:
             raise ValueError(f"{name} needs a horizontal surface")
         scale = min(1 / unit, w / max(ext.x, 1e-10), d / max(ext.y, 1e-10))
@@ -283,6 +285,10 @@ def convert(scene):
 if __name__ == "__main__":
     args = sys.argv[sys.argv.index("--") + 1 :]
     destination = Path(args[0])
+    # The source-backed map workshop still uses its original footprint format.
+    standalone = args[1:2] == ["--standalone"]
+    if standalone:
+        del args[1]
     try:
         if len(args) > 1:
             source = Path(args[1])
@@ -308,7 +314,7 @@ if __name__ == "__main__":
             bpy.ops.wm.obj_import(
                 filepath=str(source), use_split_objects=True, use_split_groups=objects < 2, validate_meshes=True
             )
-        data = convert(bpy.context.scene)
+        data = convert(bpy.context.scene, 64 if standalone else 16)
         with destination.open("xb") as f:
             f.write(data)
     except Exception as exc:

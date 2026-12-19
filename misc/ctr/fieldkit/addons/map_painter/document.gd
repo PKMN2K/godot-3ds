@@ -153,7 +153,12 @@ static func free_at(map: Dictionary, point: Vector2) -> bool:
 		return false
 	for item in map.get("scenery",[]):
 		var dim: Array = map.scenery_palette[Scenery.key(int(item[2]))]
-		if dim[2] and _touches(point,Rect2(Scenery.rect(item,dim))): return false
+		var footprint := Scenery.rect(item,dim)
+		if not _touches(point,Rect2(footprint)): continue
+		var relative := point-Vector2(footprint.position)
+		for z in range(maxi(0,floori(relative.y-RADIUS)),mini(footprint.size.y,floori(relative.y+RADIUS)+1)):
+			for x in range(maxi(0,floori(relative.x-RADIUS)),mini(footprint.size.x,floori(relative.x+RADIUS)+1)):
+				if Scenery.blocked(dim,x,z) and _touches(relative,Rect2(x,z,1,1)): return false
 	for wall in map.get("barriers", []):
 		if _touches(point, _box(wall)):
 			return false

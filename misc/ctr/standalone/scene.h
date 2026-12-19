@@ -166,7 +166,7 @@ static int graphics_init(void) {
 	if (!C3D_Init(0x80000)) {
 		return 0;
 	}
-	screen = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24);
+	screen = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, object_format ? GPU_RB_DEPTH24_STENCIL8 : GPU_RB_DEPTH24);
 	if (!screen) {
 		return 0;
 	}
@@ -1222,7 +1222,7 @@ static const float propWidth[] = { 0, 0, 0, 0, 0, 0, 0, .65f, .26f, .93f, .2f, .
 static void draw_objects(const Map *m, int left, int right, int back, int front) {
 	// Binary search for the first anchor whose footprint can reach the view.
 	int first = 0, end = m->placement_count;
-	unsigned start_row = max2(0, back - 15);
+	unsigned start_row = max2(0, back - m->max_depth + 1);
 	while (first < end) {
 		int mid = (first + end) / 2;
 		if ((m->placements[mid] >> 16) < start_row) {
@@ -1245,13 +1245,17 @@ static void draw_objects(const Map *m, int left, int right, int back, int front)
 		int id = model_slot[local];
 		float x = col + (w - 1) * .5f, z = row + (d - 1) * .5f;
 		float width = meshes[id].radius * brush->scale, height = meshes[id].height * brush->scale;
-		if (visible(x, z, fmaxf(width, height)) && !obstructs(x, z, width, height)) {
+		// An extended footprint can cover the camera while its center is far
+		// outside the frustum. Use its intersecting rectangle and keep the
+		// player's actual silhouette visible instead of hiding the building.
+		if (extended_object(brush->descriptor) || (visible(x, z, fmaxf(width, height)) && !obstructs(x, z, width, height))) {
 			place_mesh(id, x, height_at(m, x, z), z, 0, brush->scale);
 		}
 	}
 }
+enum { FIELD_RADIUS = 21 };
 static void scenery(const Map *m) {
-	enum { RADIUS = 21,
+	enum { RADIUS = FIELD_RADIUS,
 		SIDE = RADIUS * 2 + 1 };
 	int left = max2(0, (int)camX - RADIUS), right = min2(m->w - 1, (int)camX + RADIUS);
 	int back = max2(0, (int)camZ - RADIUS), front = min2(m->h - 1, (int)camZ + RADIUS);
@@ -1368,7 +1372,20 @@ static void scenery(const Map *m) {
 			}
 		}
 	}
-	draw_objects(m, left, right, back, front);
+	if (!m->protect_player) {
+		draw_objects(m, left, right, back, front);
+	}
+	transform(0, 0, 0, 0, 1);
+}
+static void finish_footprints(const Map *m) {
+	if (!m->protect_player) {
+		return;
+	}
+	C3D_StencilTest(true, GPU_NOTEQUAL, 1, 0xff, 0);
+	C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_KEEP);
+	draw_objects(m, max2(0, (int)camX - FIELD_RADIUS), min2(m->w - 1, (int)camX + FIELD_RADIUS),
+			max2(0, (int)camZ - FIELD_RADIUS), min2(m->h - 1, (int)camZ + FIELD_RADIUS));
+	C3D_StencilTest(false, GPU_ALWAYS, 0, 0xff, 0xff);
 	transform(0, 0, 0, 0, 1);
 }
 static void event_shapes(const Map *m, float player_x, float player_z) {
@@ -1536,6 +1553,11 @@ static void world_view(void) {
 		sendBatch(start, &paper);
 	}
 	vertexLimit = CAPACITY - 6;
+	if (m->protect_player) {
+		// Only fragments that pass alpha and depth mark the cleared stencil.
+		C3D_StencilTest(true, GPU_ALWAYS, 1, 0xff, 0xff);
+		C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_REPLACE);
+	}
 	if (travel == 4) {
 		if (walk.crossing) {
 			height += .36f * sinf((float)step * TAU * .5f / stepTicks);
@@ -1554,6 +1576,7 @@ static void world_view(void) {
 		bike_transform(x, height, z, walk.heading, 1, 0);
 		sendBatch(start, &paper);
 		if (!player) {
+			finish_footprints(m);
 			return;
 		}
 	}
@@ -1562,6 +1585,7 @@ static void world_view(void) {
 	}
 	float stride = !travel && walk.moving ? sinf(walk.cycle * TAU * .5f) : 0;
 	draw_person(player, 0, x, height, z, walk.heading, stride, fabsf(stride), false);
+	finish_footprints(m);
 }
 
 static float unit(float t) {

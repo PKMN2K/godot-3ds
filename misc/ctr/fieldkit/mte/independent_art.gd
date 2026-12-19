@@ -23,7 +23,7 @@ func convert(path: String, blender: String) -> Dictionary:
 	var obj := path.get_extension().to_lower() == "obj"
 	if not obj:
 		args.append(path)
-	args.append_array(["--python-exit-code","1","--python",converter,"--",temp])
+	args.append_array(["--python-exit-code","1","--python",converter,"--",temp,"--standalone"])
 	if obj:
 		args.append(path)
 	var output := []
@@ -76,7 +76,7 @@ func kit(relative: String) -> Dictionary:
 		var solid := src.get_u8()
 		var n := src.get_u16()
 		total += n
-		if n < 1 or n > 4096 or total > 32768 or src.get_available_bytes() < n*64+32 or mini(w,d) < 1 or maxi(w,d) > 16 or role > 8 or solid > 1:
+		if n < 1 or n > 4096 or total > 32768 or src.get_available_bytes() < n*64+32 or mini(w,d) < 1 or maxi(w,d) > (Project.Scenery.MAX_SIDE if role in [0,7] else 16) or role > 8 or solid > 1:
 			return _fail("Invalid brush geometry.")
 		var points := PackedFloat32Array()
 		var height := 0.0

@@ -441,9 +441,10 @@ In **New from 3DS**, open **Design map → Blender / OBJ…** and select your li
 Both **Build .cia** and **Build large .cia** support a library of 4,096 scenery models per project, a palette of 256 models per map and 1,024 interactive events per map. Place the same model as many times as there is room for its footprint. A 256 × 256 map has room for 65,536 single-tile placements before allowing for play space.
 
 1. Open **Assets → Game artwork → Import objects…**. Choose a static GLB or import the scenery brushes from a .mtetiles, .blend or .obj library. Use **Add selected object** to add one library brush. Set defaults in **Manage object library…**, then choose **Save settings**.
-2. Open **World → Maps & terrain → Objects → Choose objects…**. Add models to this map, choose a width and depth from 1 to 16 tiles each and set **Block full footprint** for solid scenery. Apply changes. The map retains its own settings when you change library defaults.
-3. Click or drag to place from the upper-left tile. Alt-click samples a model. Right-click any part of a footprint to erase it. Undo reverses one drag. Use **F3** for the 3D view. Terrain, existing details and events remain independent. Changing the underlying ground still changes travel rules.
-4. Keep footprints inside the map and clear of other footprints. Keep solid objects off spawns, events, warp landings and bike tracks. For a building, put the door event on open ground at the entrance. Erase all copies on a map before changing its footprint or removing it from that palette. Remove the model from all palettes before deleting it from the library.
+2. Open **World → Maps & terrain → Objects → Choose objects…**. Add a model to this map. Set its width and depth independently from **1 to 64 tiles**. Use **Block full footprint** for solid scenery. Each map keeps its settings when you change library defaults.
+3. For an arch or courtyard, choose **Edit collision…**. Start with **Open all** and drag to paint red walls. Right-drag to open a doorway. Green cells keep the travel rules of the ground underneath, including water. Choose **Use mask**, then apply the palette. Editing collision affects every copy of that model on this map. You can also set a default mask in the library.
+4. Click or drag to place from the upper-left tile. Alt-click samples a model. Right-click any part of a footprint to erase it. Undo reverses one drag. Use **F3** for the 3D view. Terrain, existing details and events remain independent. Changing the underlying ground still changes travel rules.
+5. Keep the full rectangle inside the map and clear of other scenery footprints. Keep blocked cells off spawns, events, warp landings and bike tracks. A door event can sit on an open cell within the footprint. Erase all copies on a map before resizing a model or removing it from the palette. Remove the model from all palettes before deleting it from the library.
 5. Choose **Check map**, save, then open **Build → Memory Usage Monitor…**. Only placed models are packed. The active map reuses matching textures. Scenery uses its own model slots, separate from the 255 field and title graphics. Maps with scenery allow 16 MiB of active textures including battle partners. The 100,000-triangle and 20 MiB resident budgets still apply.
 
 ## Make a tileset from a Blender scene or OBJ
@@ -465,7 +466,7 @@ Blender properties take priority. Next come explicit name prefixes, collection n
 | mte_role | Root object | AUTO, TERRAIN or OBJECT |
 | mte_behavior | Root object | GRASS, PATH, TALL_GRASS, SAND, WATER, WALKWAY, ROCK, INDOOR or OBJECT |
 | mte_solid | Root object | Boolean that blocks or allows passage through a prop |
-| mte_width, mte_depth | Root object | Integer footprint dimensions from 1 to 16 cells |
+| mte_width, mte_depth | Root object | Integer footprint dimensions from 1 to 64 cells for standalone scenery or 1 to 16 for New from 3DS |
 | mte_name, mte_ignore | Object | Custom label or Boolean exclusion flag |
 
 The native compiler batches the geometry into one mesh and material per used tileset per region, with a limit of 20,000 imported triangles from a set in each 40 × 40 region. It preserves the selected movement type and the underlying walkable surface. Small terrain relief is cosmetic. Use the height, stairs and event tools for functional changes. Place props on level ground entirely inside one region. Keep the doorway and its approach free. Use the original water brush if you want the game's animated texture.

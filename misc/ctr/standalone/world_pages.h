@@ -77,11 +77,17 @@ static bool map_directory(int id, bool modern) {
 	return !failures;
 }
 
+// The original 4-bit dimensions stay in place for old MTEO pages.
+enum { SOLID_FOOTPRINT = 1u << 20,
+	MASKED_FOOTPRINT = 1u << 25 };
 static int object_width(unsigned descriptor) {
-	return 1 + ((descriptor >> 12) & 15);
+	return 1 + ((descriptor >> 12) & 15) + (((descriptor >> 21) & 3) << 4);
 }
 static int object_depth(unsigned descriptor) {
-	return 1 + ((descriptor >> 16) & 15);
+	return 1 + ((descriptor >> 16) & 15) + (((descriptor >> 23) & 3) << 4);
+}
+static bool extended_object(unsigned descriptor) {
+	return (descriptor & MASKED_FOOTPRINT) || object_width(descriptor) > 16 || object_depth(descriptor) > 16;
 }
 static bool read_objects(Map *m) {
 	m->model_count = bounded(0, MAP_MODELS);
@@ -91,9 +97,16 @@ static bool read_objects(Map *m) {
 	if (!m->palette || !m->placements || failures || m->model_count > m->placement_count) {
 		return false;
 	}
+	m->max_depth = 1;
+	m->protect_player = false;
 	for (int i = 0; i < m->model_count; i++) {
 		const ObjectBrush *b = m->palette + i;
-		if ((b->descriptor & 4095) >= (unsigned)object_count || b->descriptor >> 21 || !(b->scale > 0 && b->scale <= 24)) {
+		unsigned d = b->descriptor;
+		m->protect_player |= extended_object(d);
+		if (object_depth(d) > m->max_depth) {
+			m->max_depth = object_depth(d);
+		}
+		if ((d & 4095) >= (unsigned)object_count || d >> 26 || ((d & MASKED_FOOTPRINT) && (d & SOLID_FOOTPRINT)) || !(b->scale > 0 && b->scale <= 64)) {
 			return false;
 		}
 	}
@@ -116,7 +129,7 @@ static bool read_objects(Map *m) {
 				int at = row * m->w + col;
 				uint32_t bit = 1u << (at % 32);
 				const Cell *cell_at = m->cells + at;
-				if ((occupied[at / 32] & bit) || ((d & (1u << 20)) && (!cell_at->wall || cell_at->reserved))) {
+				if ((occupied[at / 32] & bit) || ((d & SOLID_FOOTPRINT) && (!cell_at->wall || cell_at->reserved))) {
 					return false;
 				}
 				occupied[at / 32] |= bit;

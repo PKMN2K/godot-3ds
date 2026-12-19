@@ -68,10 +68,9 @@ func show_map(row: Dictionary, standalone: Dictionary, center: bool) -> void:
 					img.set_pixel(x,y,Color("f0cd93") if g in "psb" else OPEN)
 		for item in standalone.get("scenery",[]):
 			var dim: Array = standalone.scenery_palette[Scenery.key(int(item[2]))]
-			if dim[2]:
-				var box: Rect2i = Scenery.rect(item,dim)
-				box.position -= offset
-				img.fill_rect(box,CLOSED)
+			for wall in Scenery.walls(dim):
+				wall.position += Scenery.rect(item,dim).position-offset
+				img.fill_rect(wall,CLOSED)
 	else:
 		img.fill(OPEN)
 	texture = ImageTexture.create_from_image(img)

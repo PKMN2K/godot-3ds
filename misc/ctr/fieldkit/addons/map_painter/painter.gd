@@ -457,7 +457,7 @@ func _bind_objects() -> void:
 		art.cache.clear()
 		if art.kits.size()>2: art.kits.clear()
 		var label: String = model.label
-		var hint := "%s  /  #%04d  /  %d × %d  /  %s" % [label,key.right(4).to_int(),dim[0],dim[1],"Solid" if dim[2] else "Walkable"]
+		var hint := "%s  /  #%04d  /  %d × %d  /  %s" % [label,key.right(4).to_int(),dim[0],dim[1],"Custom collision" if dim.size()==4 else ("Solid" if dim[2] else "Walkable")]
 		var b := _toggle(tile_grid,"",false,_pick.bind(key),hint)
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(85,58)

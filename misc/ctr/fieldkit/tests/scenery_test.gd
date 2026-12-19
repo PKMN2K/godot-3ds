@@ -6,6 +6,7 @@ const Store = preload("res://mte/project_store.gd")
 const Build = preload("res://mte/independent_build.gd")
 const Brush = preload("res://addons/map_painter/brush.gd")
 const Scenery = preload("res://addons/map_painter/scenery.gd")
+const Document = preload("res://addons/map_painter/document.gd")
 const Palette = preload("res://addons/map_painter/object_palette.gd")
 const TerrainTest = preload("res://tests/terrain_test.gd")
 var failures := 0
@@ -58,8 +59,61 @@ func boundaries() -> void:
 	row.scenery = [[50,50,4095],[51,51,4094]]
 	check(Scenery.validate(row)!="","Reject overlapping footprints")
 
+func footprints() -> void:
+	var row := {"bounds":[-4,-2,60,62],"events":[],"spawn":[28.5,61.5],"scenery_palette":{},"scenery":[[-4,-2,4095]]}
+	var slot := Scenery.key(4095)
+	var build := Build.new()
+	build.object_ids[slot] = 4095
+	build.object_sizes[slot] = Vector3.ONE
+	for w in [1,15,16,17,32,33,48,49,63,64]:
+		for d in [1,16,17,32,33,48,49,64]:
+			row.scenery_palette[slot] = [w,d,false]
+			var encoded := build._objects(row,PackedByteArray(),64)
+			var bits := encoded.decode_u32(8)
+			check((bits&4095)==4095 and 1+((bits>>12)&15)+16*((bits>>21)&3)==w and 1+((bits>>16)&15)+16*((bits>>23)&3)==d,"Independent six-bit dimensions")
+			if w<=16 and d<=16: check(bits==(4095|((w-1)<<12)|((d-1)<<16)),"Legacy brush encoding")
+	var mask := ("#".repeat(32)+"."+"#".repeat(31)).repeat(64)
+	var dim := [64,64,true,mask]
+	row.scenery_palette[slot] = dim
+	check(Scenery.validate(row)=="","Open entrance on the last row")
+	check(Scenery.walls(dim)==[Rect2i(0,0,32,64),Rect2i(33,0,31,64)],"Merge wall sections")
+	check(Scenery.hit(row,Vector2i(28,61),true)==-1 and Scenery.hit(row,Vector2i(28,61))==0,"Open tile is still part of this object")
+	check(Document.free_at(row,Vector2(28.5,61.5)) and not Document.free_at(row,Vector2(29.5,61.5)),"Door and adjacent wall with negative origin")
+	row.events = [{"at":[28.5,50.5]}]
+	check(Scenery.validate(row)=="","Allow event in opening")
+	row.events[0].at[0] += 1
+	check(Scenery.validate(row)!="","Reject event in wall")
+	row.events.clear()
+	var cells := PackedByteArray()
+	cells.resize(4*64*64)
+	var offset := 4*(63*64+32)
+	cells[offset+2] = 1
+	cells[offset+3] = 1
+	var encoded := build._objects(row,cells,64)
+	check(encoded.decode_float(12)==64 and (encoded.decode_u32(8)>>25)==1,"Large mesh scale and mask bit")
+	check(cells[offset+2]==1 and cells[offset+3]==1 and cells[offset-2]==1 and cells[offset+6]==1,"Keep water in openings, block both sides")
+	check(cells[offset-256+2]==0,"Walkable passage")
+	for bad in [[65,10,true],[1,65,false],[0,4,true],[2,1,true,"."],[1,1,true,"x"],[1,1,false,8]]:
+		check(not Scenery.valid_size(bad),"Reject malformed footprint")
+	check(Scenery.resized([2,2,true,".###"],3,2)==[3,2,true,".#####"],"Keep the upper left corner when resizing")
+
+func drag(mask, start: Vector2i, end: Vector2i) -> void:
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_RIGHT
+	down.position = (Vector2(start)+Vector2.ONE*0.5)*mask.step
+	down.pressed = true
+	mask._input_grid(down)
+	var motion := InputEventMouseMotion.new()
+	motion.position = (Vector2(end)+Vector2.ONE*0.5)*mask.step
+	motion.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	mask._input_grid(motion)
+	down.position = motion.position
+	down.pressed = false
+	mask._input_grid(down)
+
 func run() -> void:
 	boundaries()
+	footprints()
 	var base := ProjectSettings.globalize_path("user://objects-"+Crypto.new().generate_random_bytes(8).hex_encode())
 	DirAccess.make_dir_recursive_absolute(base)
 	var source := base.path_join("objects.mtetiles")
@@ -89,6 +143,24 @@ func run() -> void:
 	var picker = painter.get_child(-1)
 	check(picker is Palette and picker.selected==slot,"Object browser")
 	picker._toggle()
+	picker.width_field.value = 64
+	picker.depth_field.value = 64
+	picker.solid.button_pressed = true
+	picker._edit_mask()
+	var grid = picker.get_child(-1)
+	await process_frame
+	drag(grid,Vector2i(32,0),Vector2i(32,63))
+	grid._commit()
+	await process_frame
+	check(picker.picked[slot].size()==4 and Scenery.walls(picker.picked[slot]).size()==2,"64 × 64 collision painter")
+	picker.depth_field.value = 33
+	picker._edit_mask()
+	grid = picker.get_child(-1)
+	await process_frame
+	check(grid.shape==Vector2i(64,33) and grid.model_size.is_equal_approx(Vector2(33,33)),"Fit a square mesh within a rectangular mask")
+	grid._reset()
+	grid._commit()
+	await process_frame
 	picker.width_field.value = 2
 	picker.depth_field.value = 3
 	picker.solid.button_pressed = true
@@ -119,8 +191,19 @@ func run() -> void:
 	painter._choose_objects()
 	picker = painter.get_child(-1)
 	check(picker.toggle.disabled and not picker.width_field.editable,"Protect placed objects")
+	picker._edit_mask()
+	grid = picker.get_child(-1)
+	await process_frame
+	drag(grid,Vector2i(1,0),Vector2i(1,1))
+	grid._commit()
+	await process_frame
 	picker.hide()
-	picker.queue_free()
+	picker._commit()
+	check(painter.doc.free_at(board.map,Vector2(1.5,1.5)) and not painter.doc.free_at(board.map,Vector2(1.5,2.5)),"Open the first two tiles of one column")
+	painter._history(false)
+	check(not painter.doc.free_at(board.map,Vector2(1.5,1.5)),"Undo mask edit")
+	painter._history(true)
+	check(painter.doc.free_at(board.map,Vector2(1.5,1.5)),"Redo mask edit")
 	painter._preview()
 	await process_frame
 	check(painter.preview.groups.has(slot) and painter.preview.models.has(slot),"Object in 3D preview")
@@ -128,7 +211,7 @@ func run() -> void:
 	painter._save()
 	check(not painter.doc.dirty(),"Save "+painter.status.text)
 	var saved: Dictionary = Context.read_table("maps").start
-	check(saved.has("scenery") and int(saved.scenery[0][2])==0 and saved.scenery_palette[slot][2],"Saved placements and solid footprints")
+	check(saved.has("scenery") and int(saved.scenery[0][2])==0 and saved.scenery_palette[slot][3]=="#.#.##","Saved placements and custom footprints")
 	studio.free()
 	var store := Store.new()
 	var pack := base.path_join("scenery.mtepack")
@@ -144,6 +227,6 @@ func run() -> void:
 		var cells := PackedByteArray()
 		cells.resize(4*16*16)
 		build._objects(saved,cells,16)
-		check(cells[2]==1 and cells[4*33+2]==1 and cells[4*34+2]==0,"Full 2 × 3 collision mask")
+		check(cells[2]==1 and cells[4*33+2]==1 and cells[4*34+2]==0 and cells[6]==0 and cells[4*17+2]==0,"Custom 2 × 3 collision mask")
 	print("Scenery, map palette, event capacity and both streamed builds: ",failures," failures")
 	quit(int(failures>0))

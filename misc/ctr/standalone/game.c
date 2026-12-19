@@ -167,6 +167,8 @@ typedef struct {
 	uint8_t curves[3], horde_rate;
 	const Cell *cells;
 	int model_count, placement_count;
+	int max_depth;
+	bool protect_player;
 	const ObjectBrush *palette;
 	const uint32_t *placements; // row, column, palette index
 
