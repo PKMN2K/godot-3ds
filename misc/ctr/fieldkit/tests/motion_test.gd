@@ -191,6 +191,49 @@ func test_partners(dir: String) -> void:
 		var bad := Rig.new()
 		check(bad.load_model({"file":asset.path},"",true).is_empty() and "Idle" in bad.error,"Reject missing or ambiguous idle")
 
+func test_player_defaults(dir: String) -> void:
+	var match_set := Motion.player_clips(PackedStringArray(["A001  Stand","A003  Walk","A005 Run","Mach_Bike","Bicycle","Acro hop","Battle 009","Faint","A003f Fatigued walk"]))
+	check(match_set=={1:"A001  Stand",2:"A003  Walk",3:"A005 Run",5:"Mach_Bike",6:"Bicycle",8:"Acro hop"},"Specific bike wins and battle names cannot fill walking slots")
+	check(Motion.player_clips(PackedStringArray(["Walk","Walking","Catch","Idle A"])).is_empty(),"Ambiguous and unrelated actions stay unassigned")
+	var file := dir.path_join("player.glb")
+	triangle(file,["Idle","Walk","Run","Bike"])
+	var added := Project.add_asset(file)
+	if not check(added.has("path"),str(added)): return
+	var panel := Artwork.new()
+	root.add_child(panel)
+	for i in panel.slot.item_count:
+		if panel.slot.get_item_metadata(i)=="hero": panel.slot.select(i)
+	var ref := {"file":added.path}
+	panel._bind(ref)
+	check(panel.animate.visible and panel.animate.button_pressed and "Idle and Walk ready" in panel.assigned.text,"Enable player actions by default")
+	check(panel._save(),panel.status.text)
+	var build := Build.new()
+	if not check(build.compile_world(),build.error):
+		panel.free()
+		return
+	var original := build.buffer.data_array
+	check(original.decode_u32(0)==0x3845544d and Motion.files(Context.root).is_empty(),"Embedded actions compile without adding project files")
+	check(build.measure() and build.usage.motion>0,"Account for automatic player poses in streamed builds")
+	var entry := panel.art.resolve(ref,"hero")
+	var defaults := Motion.player_defaults(Context.root,ref,entry)
+	check(defaults.size()==5 and defaults[5]=="Bike" and defaults[6]=="Bike","Share one pedal cycle across both bikes")
+	panel.animate.button_pressed = false
+	check(ref.get("field_clips",true)==false and panel._save() and build.compile_world() and build.buffer.data_array.size()<original.size(),"Player opt-out restores the static path")
+	panel.animate.button_pressed = true
+	check(not ref.has("field_clips") and panel._save(),"Restore automatic motion")
+	var rig := Rig.new()
+	var temp := dir.path_join("override")
+	DirAccess.make_dir_absolute(temp)
+	check(not rig.load_model(ref,temp).is_empty(),rig.error)
+	var path := Context.root.path_join(Motion.FOLDER+"/hero-2.p3a")
+	check(store._write(path,FileAccess.get_file_as_bytes(temp.path_join("rest.p3a"))),"Assign an explicit walk override")
+	defaults = Motion.player_defaults(Context.root,ref,entry)
+	check(not defaults.has(2) and defaults.size()==4 and build.compile_world() and build.buffer.data_array!=original,"Only override the named field slot")
+	check(DirAccess.remove_absolute(path)==OK and build.compile_world() and build.buffer.data_array==original,"Clearing the override restores the embedded action")
+	panel._reset_slot()
+	check(panel._save(),panel.status.text)
+	panel.free()
+
 func test_model(dir: String, args: PackedStringArray) -> void:
 	var sample := not args.is_empty()
 	var model := dir.path_join("test.glb") if not sample else args[0]
@@ -224,7 +267,7 @@ func test_model(dir: String, args: PackedStringArray) -> void:
 	check(store._write(path,FileAccess.get_file_as_bytes(rest)),"Save project clip")
 	check(Motion.player_walk_status(Context.root)=="No Walk, uses Idle","Expose the idle fallback")
 	check(store._write(walk,FileAccess.get_file_as_bytes(rest)),"Save walking slot")
-	check(Motion.player_walk_status(Context.root)=="Idle and Walk assigned","Show both on-foot assignments")
+	check(Motion.player_walk_status(Context.root)=="Idle and Walk ready","Show both on-foot assignments")
 	check(DirAccess.remove_absolute(walk)==OK,"Clear walking slot")
 	var build := Build.new()
 	check(build.compile_world(),build.error)
@@ -325,7 +368,9 @@ func run() -> void:
 	panel.close_requested.emit()
 	await process_frame
 	ui.free()
-	if args.is_empty(): test_partners(dir)
+	if args.is_empty():
+		test_partners(dir)
+		test_player_defaults(dir)
 	test_model(dir,args)
 	if args.is_empty(): store._clean(dir)
 	print("Trainer motion tests • failures = ",failures)

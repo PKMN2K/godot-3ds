@@ -180,6 +180,12 @@ func _load_form() -> void:
 	right.add_child(animate)
 	animate.toggled.connect(func(on):
 		var current: Dictionary = cfg.standalone.assets.get(_key(),{})
+		if _key()=="hero":
+			if on: current.erase("field_clips")
+			else: current.field_clips = false
+			_preview()
+			status.text = "Save settings to keep the player animation change."
+			return
 		if on: current.animated = true
 		else: current.erase("animated")
 		status.text = "Save settings to keep the battle animation change.")
@@ -392,8 +398,21 @@ func _preview() -> void:
 				animate.tooltip_text = "\n".join(titles)
 			assigned.text = entry.get("name",current.file.get_file().left(12)+"."+current.file.get_extension())
 			if _key()=="hero" and current.file.ends_with(".glb"):
-				assigned.text = "GLB  ·  "+Art.Motion.player_walk_status(Context.root)
-				assigned.tooltip_text = "Use Characters → Trainer animations to assign Idle and Walk to the rigged player. Keep riding poses in the bike slots."
+				var defaults := Art.Motion.player_defaults(Context.root,current,entry)
+				assigned.text = "GLB  ·  "+Art.Motion.player_walk_status(Context.root,defaults)
+				assigned.tooltip_text = "Characters → Trainer animations overrides individual actions. A static export keeps the pose saved in Blender."
+				if not entry.player_clips.is_empty():
+					var list := PackedStringArray(["Assigned project actions take priority."])
+					for id in entry.player_clips:
+						var source: String = entry.player_clips[id]
+						if FileAccess.file_exists(Context.root.path_join(Art.Motion.FOLDER+"/hero-%d.p3a"%id)):
+							source = "Project assignment"
+						list.append(Art.Motion.PLAYER[id-1]+"  ·  "+source)
+					animate.show()
+					animate.disabled = false
+					animate.text = "Use GLB field actions (%d)"%entry.player_clips.size()
+					animate.set_pressed_no_signal(current.get("field_clips",true))
+					animate.tooltip_text = "\n".join(list)
 		else:
 			assigned.text = art.error
 		if current.file.ends_with(".mtetiles"):
@@ -408,6 +427,8 @@ func _bind(binding: Dictionary) -> void:
 	var prior: Dictionary = cfg.standalone.assets.get(_key(),{})
 	if Project.character_glb(_key(),binding.file) and prior.has("watercolor") and not binding.has("watercolor"):
 		binding.watercolor = prior.watercolor
+	if _key()=="hero" and binding.file.ends_with(".glb") and prior.has("field_clips") and not binding.has("field_clips"):
+		binding.field_clips = prior.field_clips
 	var entry := art.resolve(binding,_key())
 	if entry.is_empty():
 		status.text = art.error

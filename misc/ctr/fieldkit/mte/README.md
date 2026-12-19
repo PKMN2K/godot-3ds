@@ -91,7 +91,9 @@ Build a fresh .3ds. The builder combines assignments from both trainer archives 
 
 In **Assets → Game artwork**, assign a self-contained skinned GLB to the player or an NPC role and save. For an NPC, choose the same actor on the map event. In **Characters → Trainer animations**, select that role and open the studio. You can create a motion directly from the bind pose, select **GLB clips** for actions embedded in the model, or import another file. **GLB clips** appears when the model has eligible actions.
 
-The player GLB label shows which Idle and Walk slots are assigned. For an animated player, export the rig and its actions and assign Idle and Walk separately. A static export keeps the pose selected in Blender, even if the selected action was a pedal cycle. Reserve riding actions for Mach Bike and Acro Bike. The game draws the bicycle when you mount it.
+Both standalone builders use matching skeletal clips in the player GLB by default. Export the rig and its actions. A static export keeps the pose selected in Blender, even if it was a pedal cycle. In **Game artwork**, the player label shows whether Idle and Walk are ready. Hover over **Use GLB field actions** to see the matches or turn it off to use only project assignments.
+
+Use the player slot names below. For example, name clips `Idle`, `Walk`, `Run`, `Mach Bike`, `Acro Bike` and `Acro hop`. A single `Bike` or `Bicycle` clip fills both riding slots unless a bike has a more specific clip. `Stand`, `Walking`, `Running` and `A003 Walk` are recognized too. Ambiguous matches are skipped. Use **Characters → Trainer animations** to override one slot without changing the others. Clearing that slot restores its embedded default. Movement determines which clip plays and when the bicycle appears. A clip name alone never mounts a bicycle.
 
 | Character | Slots and playback |
 | --- | --- |

@@ -48,7 +48,11 @@ func run(args: PackedStringArray) -> String:
 	if error: return error
 	var hero: Dictionary=Context.read_table("adventure").standalone.assets.hero
 	if hero.file.ends_with(".glb"):
-		print("Player on foot • ",Builder.Motion.player_walk_status(Context.root))
+		var player:=Builder.Art.new().resolve(hero,"hero")
+		var defaults:=Builder.Motion.player_defaults(Context.root,hero,player)
+		print("Player on foot • ",Builder.Motion.player_walk_status(Context.root,defaults))
+		for id in defaults:
+			print("Player GLB • ",Builder.Motion.PLAYER[id-1]," • ",defaults[id])
 	var dest:=args[1].simplify_path()
 	if not dest.is_absolute_path() or dest.begins_with(Context.root+"/") or DirAccess.make_dir_absolute(dest)!=OK:
 		return "Use a new absolute output folder outside the project."

@@ -632,8 +632,9 @@ func _evolutions(species: Dictionary, moves: Dictionary, items: Dictionary, maps
 				_evo_clause(int(c[0]),c[1],refs)
 	return error.is_empty()
 
-func _animations(data: Dictionary, files: PackedStringArray) -> bool:
+func _animations(data: Dictionary, files: PackedStringArray, defaults: Dictionary) -> bool:
 	var groups := {}
+	if not defaults.is_empty(): groups.hero = []
 	for path in files:
 		var slot := Motion.parse_path(path)
 		if not asset_ids.has(slot.art):
@@ -647,6 +648,7 @@ func _animations(data: Dictionary, files: PackedStringArray) -> bool:
 	_word(groups.size())
 	for slot in groups:
 		var rig := Rig.new()
+		if slot=="hero": rig.player_defaults = defaults
 		var model := rig.load_model(data.assets[slot],"",slot.begins_with("species:"))
 		if large: actor_cost[asset_ids[slot]]=rig.influences.size()
 		if model.is_empty() or not rig.write(buffer,model,asset_ids[slot],groups[slot],large):
@@ -702,7 +704,12 @@ func _compile_world(stream: Large) -> bool:
 	for key in maps: map_indices[key] = map_indices.size()
 	battle = Battle.local(cfg,species)
 	var clips := Motion.files(Context.root)
-	var has_motion: bool = not clips.is_empty() or (not large and data.assets.values().any(func(ref): return ref.get("animated",false)))
+	var defaults := {}
+	if data.assets.has("hero") and data.assets.hero.file.ends_with(".glb") and data.assets.hero.get("field_clips",true):
+		var hero := art.resolve(data.assets.hero,"hero")
+		if hero.is_empty(): return _fail("hero • "+art.error)
+		defaults = Motion.player_defaults(Context.root,data.assets.hero,hero)
+	var has_motion: bool = not defaults.is_empty() or not clips.is_empty() or (not large and data.assets.values().any(func(ref): return ref.get("animated",false)))
 	audio = preload("audio_bank.gd").new()
 	var sound_table := StreamPeerBuffer.new()
 	if not audio.open(Context.root) or not audio.compile(sound_table,species,maps,trainers,large!=null and not large.inline_data):
@@ -839,7 +846,7 @@ func _compile_world(stream: Large) -> bool:
 	_account("Evolutions and conditions")
 	var before := large.size if large else 0
 	if field_rules: _word(int(has_motion))
-	if has_motion and not _animations(data,clips):
+	if has_motion and not _animations(data,clips,defaults):
 		return false
 	_account("Trainer action index")
 	if sound_table.get_size(): buffer.put_data(sound_table.data_array)

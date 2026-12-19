@@ -46,13 +46,45 @@ static func parse_path(path: String) -> Dictionary:
 		return {"card":false,"key":who,"art":who.replace("-",":"),"id":id,"label":title+"  /  "+(PLAYER if who=="hero" else NPC)[id-1]}
 	return {}
 
-# The game uses the project's assigned slots, even if the GLB includes
-# other clips. A bike assignment alone cannot animate a walking player.
-static func player_walk_status(root: String) -> String:
+# Match field names, never raw battle numbers or arbitrary substrings. An
+# unqualified pedal cycle can serve both bikes unless a specific one exists.
+static func player_clips(titles: PackedStringArray) -> Dictionary:
+	var found := {}
+	var ambiguous := {}
+	var aliases := {"stand":1,"walking":2,"running":3,"mach bike pedal":5,"acro bike pedal":6,
+		"bike":0,"biking":0,"bicycle":0,"cycle":0,"ride bike":0,"bike pedal":0,"pedal":0}
+	for i in PLAYER.size(): aliases[PLAYER[i].to_lower()] = i+1
+	for title in titles:
+		var words := title.to_lower().replace("_"," ").replace("-"," ").split(" ",false)
+		if words.size()>1 and words[0].length()==4 and words[0][0]=="a" and words[0].substr(1).is_valid_int():
+			words.remove_at(0)
+		var label := " ".join(words)
+		if not aliases.has(label): continue
+		var id: int = aliases[label]
+		if found.has(id): ambiguous[id] = true
+		found[id] = title
+	if found.has(0) and not ambiguous.has(0):
+		for id in [5,6]:
+			if not found.has(id): found[id] = found[0]
+	found.erase(0)
+	for id in ambiguous: found.erase(id)
+	return found
+
+# Explicit project clips take priority one slot at a time. Never create or
+# overwrite assignment files while previewing or compiling the project.
+static func player_defaults(root: String, ref: Dictionary, entry: Dictionary) -> Dictionary:
+	if not ref.get("field_clips",true): return {}
+	var result: Dictionary = entry.get("player_clips",{}).duplicate()
+	for id in result.keys():
+		if FileAccess.file_exists(root.path_join(FOLDER).path_join("hero-%d.p3a"%id)):
+			result.erase(id)
+	return result
+
+static func player_walk_status(root: String, defaults := {}) -> String:
 	var folder := root.path_join(FOLDER)
-	var idle := FileAccess.file_exists(folder.path_join("hero-1.p3a"))
-	var walk := FileAccess.file_exists(folder.path_join("hero-2.p3a"))
-	if walk: return "Idle and Walk assigned" if idle else "Walk assigned, no Idle"
+	var idle := defaults.has(1) or FileAccess.file_exists(folder.path_join("hero-1.p3a"))
+	var walk := defaults.has(2) or FileAccess.file_exists(folder.path_join("hero-2.p3a"))
+	if walk: return "Idle and Walk ready" if idle else "Walk ready, no Idle"
 	return "No Walk, uses Idle" if idle else "Static pose, no Idle or Walk"
 
 static func files(root: String) -> PackedStringArray:

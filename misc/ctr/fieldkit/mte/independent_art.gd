@@ -143,9 +143,11 @@ func _glb(relative: String, rig = null, preview := "", painted := false) -> Dict
 		node.free()
 		return _fail(rig.error)
 	var actions := {}
+	var titles := PackedStringArray()
 	if node is Skeleton3D or not node.find_children("*","Skeleton3D",true,false).is_empty():
 		for player in node.find_children("*","AnimationPlayer",true,false):
 			for title in player.get_animation_list():
+				titles.append(title)
 				var slot := Motion.battle_slot(title)
 				if slot: actions[slot] = title
 	node.free()
@@ -224,7 +226,7 @@ func _glb(relative: String, rig = null, preview := "", painted := false) -> Dict
 		for j in [0,5,10]:
 			for k in 3:
 				points[i+j+k] -= low[k]
-	return {"name":"GLB","ink":ink,"actions":actions,"low":low,"size":high-low,"faces":points,"tex":tex}
+	return {"name":"GLB","ink":ink,"actions":actions,"player_clips":Motion.player_clips(titles),"low":low,"size":high-low,"faces":points,"tex":tex}
 
 func _collect(node: Node, parent: Transform3D, list: Array) -> void:
 	if node is Node3D:

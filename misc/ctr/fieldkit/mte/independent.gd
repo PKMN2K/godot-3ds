@@ -178,6 +178,8 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 			library_slots[rel][index] = ground
 		if ref.has("watercolor") and (not ref.watercolor is bool or not character_glb(slot,rel)):
 			return "Watercolor and ink requires a character GLB."
+		if ref.has("field_clips") and (not ref.field_clips is bool or slot!="hero" or not rel.ends_with(".glb")):
+			return "Only player GLBs can use embedded field actions."
 		if ref.has("animated") and (not ref.animated is bool or not slot.begins_with("species:") or not rel.ends_with(".glb")):
 			return "Only partner GLBs support embedded battle animations."
 		if image_only(slot) and not Sequence.valid_path(rel):

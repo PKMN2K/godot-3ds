@@ -17,6 +17,7 @@ var inverse := {}
 var influences := PackedByteArray()
 var battle := false
 var actions := {}
+var player_defaults := {}
 
 func _fail(message: String) -> bool:
 	error = message
@@ -95,19 +96,27 @@ func capture(node: Node3D, parts: Array, folder: String) -> bool:
 		rest.append(rig.get_bone_rest(i))
 	for part in parts:
 		if not _bind(part,rig): return false
-	if battle:
+	if battle or not player_defaults.is_empty():
 		for player in node.find_children("*","AnimationPlayer",true,false):
 			for title in player.get_animation_list():
-				var slot := Motion.battle_slot(title)
-				if not slot: continue
-				if actions.has(slot): return _fail("Duplicate "+Motion.BATTLE[slot]+" action. Check "+title+".")
+				var slots := []
+				if battle:
+					var number := Motion.battle_slot(title)
+					if number: slots.append(number)
+				else:
+					for id in player_defaults:
+						if player_defaults[id]==title: slots.append(id)
+				if slots.is_empty(): continue
 				var anim: Animation = player.get_animation(title)
 				if not is_finite(anim.length) or anim.length<=0 or anim.length>10.0001:
-					return _fail("Use a battle action up to 10 seconds long for "+title+".")
+					return _fail("Use an action up to 10 seconds long for "+title+".")
 				var tracks := _tracks(anim)
 				if tracks.is_empty(): return _fail("No matching skeletal tracks in "+title+".")
-				actions[slot] = {"animation":anim,"tracks":tracks,"title":title}
-		if not actions.has(1): return _fail("Include 01 Idle in the GLB or disable battle animations.")
+				for slot in slots:
+					if actions.has(slot): return _fail("Duplicate action. Check "+title+".")
+					actions[slot] = {"animation":anim,"tracks":tracks,"title":title}
+		if battle and not actions.has(1): return _fail("Include 01 Idle in the GLB or disable battle animations.")
+		if not battle and actions.size()!=player_defaults.size(): return _fail("Missing player GLB action.")
 	elif not folder.is_empty(): return _studio(node,folder)
 	return true
 
@@ -178,10 +187,9 @@ func write(buffer: StreamPeerBuffer, model: Dictionary, id: int, files: Array, s
 	if influences.size()!=model.faces.size()/16*24: return _fail("Skin and mesh vertex order differ.")
 	buffer.put_u32(id)
 	buffer.put_u32(names.size())
-	var assignments := files
-	if battle:
-		assignments = actions.keys()
-		assignments.sort()
+	var assignments := actions.keys()
+	assignments.sort()
+	if not battle: assignments.append_array(files)
 	buffer.put_u32(assignments.size())
 	if stream:
 		if not stream.append(influences): return _fail(stream.error)
@@ -205,7 +213,7 @@ func write(buffer: StreamPeerBuffer, model: Dictionary, id: int, files: Array, s
 		var clip: Array
 		var anim: Animation
 		var tracks: Dictionary
-		if battle:
+		if assignment is int:
 			id_slot = assignment
 			var action: Dictionary = actions[id_slot]
 			anim = action.animation
@@ -227,10 +235,10 @@ func write(buffer: StreamPeerBuffer, model: Dictionary, id: int, files: Array, s
 		var frames := StreamPeerBuffer.new() if stream else buffer
 		var grips := PackedVector3Array()
 		for frame in samples:
-			var t := anim.length*frame/(samples-1) if battle else 0.0
+			var t := anim.length*frame/(samples-1) if anim else 0.0
 			for j in names.size():
 				var base := skeleton_world if parents[j]<0 else global[parents[j]]
-				global[j] = base*(_sample(anim,tracks,j,t) if battle else clip[frame*names.size()+j])
+				global[j] = base*(_sample(anim,tracks,j,t) if anim else clip[frame*names.size()+j])
 			var shift := Vector3.ZERO
 			if bike:
 				var hands := (global[left].origin+global[right].origin)*0.5
