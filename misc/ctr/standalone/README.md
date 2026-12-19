@@ -17,14 +17,22 @@ godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- cia /
 
 ### Private UI gameplay checks
 
+Standalone gameplay tests use actual Omega Ruby Rev 2 field materials and props by default. This applies to the field, trainer introductions and battle stages. An ordinary project build and a new empty project keep the author’s settings.
+
 Use a private copy of your standalone trainer battle project with your own custom or Omega Ruby artwork. Assign images or models to the hero, trainers and their parties, and starters. Use a new output directory outside the project. Set `MTE_CTR_HOME` to the rebuilt tools above and `MTE_MAP_HOME` to MapWorkshop when reading a game image.
 
 ```sh
-godot --headless --path misc/ctr/fieldkit --script res://tests/ui_gameplay_test.gd -- \
+godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- gameplay-check \
   "$PROJECT/project.mteproj" "$OUTPUT" "$RUBY_IMAGE"
 ```
 
-The last argument is optional for a custom theme with the required slots assigned. The test restores a private checkpoint into the output folder, fills missing base slots from the supplied image, checks prior edits and rejects unmodified editor guides. It reopens the saved theme and verifies the digests of both standard.cia and large.cia. Keep this entire directory private.
+Supply an unmodified, readable 2 GiB Omega Ruby Rev 2 image or set `MTE_OR_RUBY_IMAGE`. The test restores the checkpoint into `$OUTPUT/test` before changing anything. It fills missing UI base slots from the image, preserves prior edits, rejects unmodified editor guides, and saves the terrain to the copied project. For future runs pass the copied project with a fresh output directory and omit the image. The copy must have all eleven verified brushes and the required UI. The compatibility script `res://tests/ui_gameplay_test.gd` runs the same code. Keep the output directory private, including both CIAs.
+
+MapWorkshop reads the AD texture packs and GR field models from AREA_DATA and FIELD_DATA. The importer uses the original lawn, soil, sand, paving, water and bridge textures over the painted ground. It keeps the native tree crown and trunk together, and selects rock, fence, flower and tall grass geometry from the field meshes. These are field assets on the project's own grid and battle stage. The test preserves event positions, collision rules, encounters and battle cameras. Special bike tracks, overlays and lighting still use the standalone renderer.
+
+The test and both compilers check each slot against the imported MTB1 file digest. The native reader accepts terrain tag 4 only on the complete set of eleven slots. It uses the existing RGB565 mesh layout. The memory monitor and both streaming modes keep the full set available when a battle uses scenery absent from the active page.
+
+For a private regression check, run again without a source image using the saved test copy, then swap the lawn and path bindings on a disposable copy. Both builds must reject the swap. Check for green grass, textured rock tops, flowers above their leaves and tree trunks below their crowns. Check the ground and scenery during the trainer introduction, camera orbit and attacks.
 
 Boot each output in a separate Azahar profile. Check Party, its gauges and trainer card, the Pokédex title, Bag, dialog, then a trainer battle. Check command taps, move PP, the HP change after a hit and both displays. Save lossless native 400 × 480 captures of the idle single battle with Fight selected, the 320 × 240 screen centered below and no screen gap. For the original Ruby battle PNGs, run the following comparison.
 
@@ -98,7 +106,7 @@ To build the battle test, run `godot --headless --path misc/ctr/fieldkit --scrip
 
 ### Field motion and battle framing
 
-The standalone runtime implements the following behavior in C. The reference was an English Omega Ruby Rev 2 image (CTR-P-ECRA). Module offsets are relative to the unmodified RomFS file. Executable offsets are relative to the start of the decompressed ExeFS .code. The tests and packages use original sample characters and scenery.
+The standalone runtime implements the following behavior in C. The reference was an English Omega Ruby Rev 2 image (CTR-P-ECRA). Module offsets are relative to the unmodified RomFS file. Executable offsets are relative to the start of the decompressed ExeFS .code. Only public packaging and editor checks use sample data. Use the private gameplay procedure above for emulator runs.
 
 | Behavior | Reference | Standalone implementation |
 | --- | --- | --- |

@@ -81,6 +81,7 @@ var error := ""
 var digest := ""
 var audio := preload("audio_bank.gd").new()
 var art := Art.new()
+var ruby_terrain := false
 var buffer := StreamPeerBuffer.new()
 var asset_ids := {}
 var world_triangles := 0
@@ -107,7 +108,7 @@ func _text(s) -> void:
 static func rgb565(c: Color) -> int:
 	return ((c.r8>>3)<<11) | ((c.g8>>2)<<5) | (c.b8>>3)
 
-func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact := -1) -> bool:
+func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact := -1, ruby_brush := false) -> bool:
 	var tex: Image = entry.tex
 	var mesh := entry.has("faces")
 	if not mesh:
@@ -130,7 +131,8 @@ func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact 
 	_word(height)
 	_word(count)
 	# Preserve partial opacity for particle textures. Tags 0 and 1 keep RGB565.
-	_word(2+impact if impact>=0 else int(custom))
+	# Tag 4 identifies the complete Ruby terrain set in the 11 reserved slots.
+	_word(4 if ruby_brush else (2+impact if impact>=0 else int(custom)))
 	var pixels := PackedByteArray()
 	pixels.resize((total*2+3)&~3)
 	for y in height:
@@ -240,7 +242,7 @@ func _art(data: Dictionary,species: Dictionary) -> bool:
 		if large:
 			buffer = StreamPeerBuffer.new()
 			world_triangles = 0
-		var ok := _sprite(entry,ground,slot=="cover",data.assets.has(slot),Project.IMPACTS.find(slot))
+		var ok := _sprite(entry,ground,slot=="cover",data.assets.has(slot),Project.IMPACTS.find(slot),ruby_terrain and slot.begins_with("tile:"))
 		if not ok:
 			buffer = saved
 			return false
@@ -260,6 +262,9 @@ func _art(data: Dictionary,species: Dictionary) -> bool:
 # Limit simultaneous draws, not the sum of artwork across unrelated areas.
 func _map_cost(row: Dictionary, cells: PackedByteArray, bytes: int) -> void:
 	var selected := {5:true} # Water supplies the off-map surface.
+	if ruby_terrain:
+		# Battle scenery can use brushes absent from the current field page.
+		for id in range(1,1+Project.TERRAIN.length()): selected[id]=true
 	for slot in ["hero","hit:physical","hit:special"]:
 		if asset_ids.has(slot): selected[asset_ids[slot]]=true
 	for event in row.events:
@@ -553,6 +558,10 @@ func _compile_world(stream: Large) -> bool:
 	art = Art.new()
 	var cfg := Context.read_table("adventure")
 	var data: Dictionary = cfg.standalone
+	ruby_terrain = data.get("ruby_terrain",false)==true
+	if ruby_terrain:
+		var issue:=preload("ruby_terrain.gd").verify(data)
+		if issue: return _fail(issue)
 	var maps := Context.read_table("maps")
 	var species := Context.read_table("species")
 	var moves := Context.read_table("moves")

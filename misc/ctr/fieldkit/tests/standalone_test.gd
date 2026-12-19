@@ -50,6 +50,27 @@ func _run() -> void:
 	check(payload.decode_s16(offset+12)==256 and payload.decode_u16(offset+16)==15,"Elevation or UV lost")
 	mesh.world_triangles = 100000
 	check(not mesh._sprite(slope,true,false,true),"Accepted oversized mesh library")
+	# Format checks only. Never boot a fixture as gameplay evidence.
+	var terrain := preload("res://mte/ruby_terrain.gd")
+	check(terrain.DIGESTS.size()==Project.TERRAIN.length(),"Incomplete Ruby terrain manifest")
+	for code in Project.TERRAIN:
+		check(terrain.DIGESTS.get(code,"").length()==64,"Missing terrain digest "+code)
+	check(not before.standalone.has("ruby_terrain"),"New authored games opted into private test terrain")
+	check(not terrain.verify(before.standalone).is_empty(),"Accepted sample terrain as Ruby terrain")
+	var private_cfg := before.duplicate(true)
+	private_cfg.standalone.ruby_terrain=true
+	check(store.save_independent(private_cfg,before),store.error)
+	var private_build := Build.new()
+	check(not private_build.measure() and private_build.error.contains("Omega Ruby Lawn"),"Fell back to sample brushes")
+	check(store.save_independent(before,private_cfg),store.error)
+	var tagged := Build.new()
+	check(tagged._sprite(slope,true,false,true,-1,true),tagged.error)
+	check(tagged.buffer.data_array.decode_u32(12)==4,"Lost terrain tag")
+	tagged.ruby_terrain=true
+	tagged.usage={"pages":0,"maps":[]}
+	for id in range(1,12): tagged.field_cost[id]={"bytes":4,"tex":2,"tri":1}
+	tagged._map_cost({"name":"Sparse map","events":[]},PackedByteArray([1,0,0,0]),4)
+	check(tagged.usage.maps[0].tri==11 and tagged.usage.maps[0].tex==22,"Streaming budget omitted terrain used by battles")
 	var particle := Build.new()
 	var stamp := Image.create(1,1,false,Image.FORMAT_RGBA8)
 	stamp.fill(Color("ee448877"))

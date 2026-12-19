@@ -276,7 +276,12 @@ public final class MteMaps {
 		int rc = 0;
 		try {
 			String result;
-			if ("ui-index".equals(args[0]) || "ui-build".equals(args[0])) {
+			if ("ruby-terrain".equals(args[0])) {
+				try (MapCard card = new MapCard(Path.of(args[2]), false)) {
+					RubyTerrain.run(card, Path.of(args[3]));
+				}
+				result = "Ruby terrain ready.";
+			} else if ("ui-index".equals(args[0]) || "ui-build".equals(args[0])) {
 				boolean edit = "ui-build".equals(args[0]);
 				try (MapCard card = new MapCard(Path.of(args[2]), edit)) {
 					result = UiCard.run(card, Path.of(args[3]), edit);

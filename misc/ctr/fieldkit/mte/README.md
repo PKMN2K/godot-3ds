@@ -227,6 +227,18 @@ To enable tactical switching in a simple singles project, select a specific prof
 
 Choose HP or status medicine in **Bag slot 1** through **Bag slot 4**. Slots become available with at most 6, 4, 2 and 1 healthy or injured team members left, respectively. Fainted members do not count. The trainer considers HP medicine when the active partner has a quarter of its HP or less. A status cure must match the condition. Each slot supplies one use per battle. The two active members in a double battle share those slots. Held items and your starting inventory are separate.
 
+### Test standalone gameplay with Omega Ruby terrain
+
+The private gameplay check builds both standalone CIAs in a new folder. It uses all eleven Omega Ruby terrain slots and brings the field materials into battle. It keeps your map, events, character models and existing UI assignments. It fills missing UI images from your own game. Your original project and image stay untouched.
+
+Start with a standalone trainer battle project with artwork assigned for the hero, trainers, starters and teams. From the extracted MTE-OR folder in Command Prompt, run the following command with your full paths.
+
+```bat
+Godot-CTR.console.exe --headless --path fieldkit --script res://mte/ctr_cli.gd -- gameplay-check "D:\Game\project.mteproj" "D:\Private\Run1" "D:\Games\Ruby.3ds"
+```
+
+Use a readable 2 GiB Omega Ruby Rev 2 image. You can also set `MTE_OR_RUBY_IMAGE`. The new folder contains a private test project plus `standard.cia` and `large.cia`. Boot each CIA in a separate Azahar profile and check both displays. Keep all these files private. To reuse the verified art without the image, leave the variable unset and run the command with `D:\Private\Run1\test\project.mteproj` and a new output folder. A missing or changed terrain brush stops the test. Normal authoring builds keep your own choices.
+
 ### Test battle artwork
 
 Open **Assets → Game artwork**. Assign a self-contained textured GLB to a partner and set its **Battle size** under **Database → Pokémon → Stats & abilities**. Check its entrance and position in both singles and doubles. Long tails and raised ears can change the framing.

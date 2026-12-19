@@ -190,6 +190,7 @@ static Item items[MAX_ITEMS];
 static int art_count, num_maps, num_items, num_species, num_trainers, num_moves, home, player, cover;
 static Text title, player_name, intro;
 static Progress game;
+static bool ruby_terrain;
 static int failures;
 static const uint8_t *cursor, *end_data;
 static const void *take(size_t n) {
@@ -450,7 +451,16 @@ static int load_world(void) {
 		a->w = bounded(1, 512);
 		a->h = bounded(1, 512);
 		a->count = bounded(0, 8192);
-		a->custom = bounded(0, 3);
+		// Ruby brushes use the existing RGB565 layout. The entire fixed
+		// terrain range must opt in together, including on streamed maps.
+		int tag = bounded(0, 4);
+		if (i == 1) {
+			ruby_terrain = tag == 4;
+		}
+		if ((tag == 4) != (ruby_terrain && i <= 11) || (tag == 4 && !a->count)) {
+			return 0;
+		}
+		a->custom = tag == 4 ? 1 : tag;
 		if (a->custom >= 2) {
 			int category = a->custom - 2;
 			if (a->count || i <= 11 || impact_art[category]) {

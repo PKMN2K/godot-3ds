@@ -370,6 +370,12 @@ static int prepare_meshes(void) {
 		const Map *map = &maps[game.map];
 		used[player] = true;
 		used[5] = true; // The out-of-bounds water surface.
+		if (ruby_terrain) {
+			// Battle scenery may need brushes absent from this field page.
+			for (int id = 1; id <= 11; id++) {
+				used[id] = true;
+			}
+		}
 		used[impact_art[0]] = used[impact_art[1]] = true;
 		for (int i = 0; i < map->w * map->h; i++) {
 			const Cell *c = map->cells + i;
@@ -923,6 +929,11 @@ static void track_shape(int tag, float x, float y, float z) {
 static void shore(int x, int z, int dx, int dz, int id) {
 	float cx = x + dx * .5f, cz = z + dz * .5f;
 	float ax = cx - dz * .5f, az = cz + dx * .5f, bx = cx + dz * .5f, bz = cz - dx * .5f;
+	if (ruby_terrain) {
+		// Expose the rock material between the field and water planes.
+		textured(pt(ax, -.43f, az), pt(bx, -.43f, bz), pt(bx, base_y(id), bz), pt(ax, base_y(id), az), 1, .55f, 0xffffffff);
+		return;
+	}
 	float brightness = .86f - .14f * dx + .08f * dz;
 	if (id != 6) {
 		uint32_t lip = id == 3 ? 0xffda91 : id == 1 ? 0x94d252
@@ -938,6 +949,20 @@ static void shore(int x, int z, int dx, int dz, int id) {
 		taper(cx, .172f, cz, .068f, .068f, .03f, .068f, 0xfce6ae);
 	}
 }
+static void shore_edges(const Map *m, int x, int z, int id) {
+	if (land(m, x - 1, z) == 5) {
+		shore(x, z, -1, 0, id);
+	}
+	if (land(m, x + 1, z) == 5) {
+		shore(x, z, 1, 0, id);
+	}
+	if (land(m, x, z - 1) == 5) {
+		shore(x, z, 0, -1, id);
+	}
+	if (land(m, x, z + 1) == 5) {
+		shore(x, z, 0, 1, id);
+	}
+}
 static void tile(int id, int x, int z) {
 	Mesh *m = meshes + id;
 	float y = base_y(id);
@@ -947,6 +972,12 @@ static void tile(int id, int x, int z) {
 		}
 		for (int i = m->start; i < m->start + m->n; i++) {
 			WorldVertex v = stream[i];
+			if (ruby_terrain && id != 6) {
+				// Sample a continuous patch across neighboring painted cells.
+				int period = id == 3 ? 2 : 4;
+				v.u = (v.u + x % period) / period;
+				v.v = (v.v + period - 1 - z % period) / period;
+			}
 			v.p.x += x;
 			v.p.y += y;
 			v.p.z += z;
@@ -980,7 +1011,7 @@ static void sky(void) {
 		}
 		prev = p;
 	}
-	for (int i = 0; i < 15; i++) {
+	for (int i = 0; !ruby_terrain && i < 15; i++) {
 		float angle = i * TAU / 15.f + .23f;
 		float h = (i * 7 % 12) * .29f + 1.23f;
 		float x = camX + 25.5f * sinf(angle), z = camZ + 25.5f * cosf(angle);
@@ -1005,7 +1036,23 @@ static void sky(void) {
 	}
 	sendBatch(start, &paper);
 }
+// Repeat the selected native ground sheet beyond the field or battle camera.
+static void ruby_surface(int id, float cx, float cz, float y, int radius) {
+	int start = cursor3d;
+	transform(0, 0, 0, 0, 1);
+	for (int z = -radius; z < radius; z++) {
+		for (int x = -radius; x < radius; x++) {
+			float px = cx + 4 * x, pz = cz + 4 * z;
+			textured(pt(px, y, pz + 4), pt(px + 4, y, pz + 4), pt(px + 4, y, pz), pt(px, y, pz), 1, 1, 0xffffffff);
+		}
+	}
+	sendBatch(start, meshes[id].tex);
+}
 static void ocean(void) {
+	if (ruby_terrain) {
+		ruby_surface(5, 4 * floorf(camX / 4), 4 * floorf(camZ / 4), -.417f, 8);
+		return;
+	}
 	int start = cursor3d;
 	// A continuous water surface extends beyond the finite map.
 	float y = -.417f;
@@ -1064,6 +1111,18 @@ static void scenery(const Map *m) {
 		transform(0, 0, 0, 0, 1);
 		sendBatch(start, mesh->tex);
 	}
+	if (ruby_terrain) {
+		start = cursor3d;
+		for (int z = back; z <= front; z++) {
+			for (int x = left; x <= right; x++) {
+				int id = land(m, x, z);
+				if (id != 5 && visible(x, z, 1.5f)) {
+					shore_edges(m, x, z, id);
+				}
+			}
+		}
+		sendBatch(start, meshes[8].tex);
+	}
 	start = cursor3d;
 	for (int z = back; z <= front; z++) {
 		for (int x = left; x <= right; x++) {
@@ -1073,20 +1132,9 @@ static void scenery(const Map *m) {
 			}
 			int id = c->ground;
 			int ord = (x * 731 + z * 73 + x * z * 11) % 19;
-			if (id != 5) {
-				if (land(m, x - 1, z) == 5) {
-					shore(x, z, -1, 0, id);
-				}
-				if (land(m, x + 1, z) == 5) {
-					shore(x, z, 1, 0, id);
-				}
-				if (land(m, x, z - 1) == 5) {
-					shore(x, z, 0, -1, id);
-				}
-				if (land(m, x, z + 1) == 5) {
-					shore(x, z, 0, 1, id);
-				}
-			} else {
+			if (!ruby_terrain && id != 5) {
+				shore_edges(m, x, z, id);
+			} else if (id == 5) {
 				float wave = .12f * sinf(frame * .058f + ord), px = x + ord * .031f - .27f + wave, pz = z + ord * .04f - .34f;
 				float w = .16f + wave;
 				quad(pt(px - w, -.37f, pz), pt(px, -.37f, pz - .031f), pt(px + w, -.37f, pz), pt(px, -.37f, pz + .024f), 0xabe4eed3);
@@ -1107,7 +1155,7 @@ static void scenery(const Map *m) {
 				if (!art[prop].custom) {
 					detail_shape(prop, x, y, z);
 				}
-			} else if (id == 1 && ord % 4 == 0) {
+			} else if (!ruby_terrain && id == 1 && ord % 4 == 0) {
 				grass_blade(x + .16f, .001f, z - .25f, .13f, .06f);
 				grass_blade(x + .26f, .001f, z - .22f, .085f, .04f);
 			}
@@ -1125,7 +1173,16 @@ static void scenery(const Map *m) {
 				if (c->detail != id || !visible(x, z, propSize[id]) || obstructs(x, z, propWidth[id], propSize[id])) {
 					continue;
 				}
-				place_mesh(id, x, surface(c->ground, 0, 0), z, 0, propSize[id]);
+				float size = propSize[id];
+				if (ruby_terrain) {
+					if (id == 9) {
+						size = 1.f;
+					}
+					if (id == 11) {
+						size = 1.12f;
+					}
+				}
+				place_mesh(id, x, surface(c->ground, 0, 0) + (ruby_terrain && id == 10 ? .004f : 0), z, 0, size);
 			}
 		}
 	}
@@ -1561,6 +1618,37 @@ static bool prepare_partners(bool group, int near_id, int far_id) {
 	return true;
 }
 
+// Reuse the field materials on the existing battle stage. Do not put
+// props between the orbiting camera and either side of the battle.
+static void ruby_stage(int scene, bool water) {
+	static const int ground[] = { 1, 3, 4, 4, 4 };
+	int id = water ? 5 : ground[scene];
+	ruby_surface(id, 0, 0, 0, 6);
+	float center = view_depth(0, 0, 0);
+	for (int k = 0; k < 26; k++) {
+		float angle = k * TAU / 26;
+		float x = cosf(angle) * 6.4f, z = -sinf(angle) * 6.4f;
+		if (view_depth(x, 0, z) < center + 1 || !visible(x, z, 3)) {
+			continue;
+		}
+		if (scene == 3) {
+			place_mesh(9, x, 0, z, angle - TAU * .25f, 1.58f);
+		} else if (scene != 0) {
+			place_mesh(8, x, water ? -.72f : 0, z, angle, 1.45f + (k % 3) * .32f);
+		} else {
+			place_mesh(7, x, 0, z, angle, 3.8f + (k % 3) * .51f);
+			if (k % 4 == 0) {
+				place_mesh(8, x * .78f, 0, z * .78f, angle, 1.42f);
+			} else {
+				place_mesh(11, x * .78f, 0, z * .78f, angle, 1.75f);
+			}
+			if (k % 3 == 1) {
+				place_mesh(10, x * .64f, .006f, z * .64f, angle, 1.18f);
+			}
+		}
+	}
+	transform(0, 0, 0, 0, 1);
+}
 static void duel_scene(void) {
 	num_impacts = 0;
 	float t = (clock_ms % 110000u) * (TAU / 1100.f);
@@ -1657,42 +1745,49 @@ static void duel_scene(void) {
 	static const uint32_t pads[] = { 0x78c762, 0xf4da90, 0x8990a1, 0xd7b674, 0xf1fbff };
 	if (scene != 2 && scene != 3) {
 		sky();
-		ocean();
+		if (!ruby_terrain) {
+			ocean();
+		}
 	}
 	int start = cursor3d;
-	taper(0, -.50f, 0, 6.1f, 6.1f, .42f, 5.93f, 0x967758);
-	taper(0, -.08f, 0, 5.93f, 5.93f, .08f, 5.82f, water ? 0x439ec5 : floors[scene]);
-	// A tall model can push the orbit far enough back for a foreground
-	// rock to clear the near cutoff. Keep scenery behind stage center too.
-	float backdrop_depth = fmaxf(3.f, view_depth(0, 0, 0));
-	for (int k = 0; k < 13; k++) {
-		float ang = k * TAU / 26;
-		float x = cosf(ang) * 5.18f, z = -sinf(ang) * 5.18f;
-		if (view_depth(x, 0, z) < backdrop_depth) {
-			continue;
-		}
-		if (scene == 3) {
-			taper(x, 0, z, .22f, .22f, 2.7f, .2f, 0xb88a54);
-			continue;
-		}
-		if (scene == 2 || scene == 1) {
-			detail_shape(8, x, 0, z);
-			continue;
-		}
-		if (k < 5 || k > 8) {
-			pine(x, 0, z, 1.62f + (k * 7 % 5) * .3f);
-		} else {
-			detail_shape(8, x, 0, z);
-		}
-		for (int j = 0; j < 4; j++) {
-			grass_blade(x * .84f + j * .14f, 0, z * .83f, .21f + (j % 2) * .11f, .07f);
+	if (ruby_terrain) {
+		ruby_stage(scene, water);
+		start = cursor3d;
+	} else {
+		taper(0, -.50f, 0, 6.1f, 6.1f, .42f, 5.93f, 0x967758);
+		taper(0, -.08f, 0, 5.93f, 5.93f, .08f, 5.82f, water ? 0x439ec5 : floors[scene]);
+		// A tall model can push the orbit far enough back for a foreground
+		// rock to clear the near cutoff. Keep scenery behind stage center too.
+		float backdrop_depth = fmaxf(3.f, view_depth(0, 0, 0));
+		for (int k = 0; k < 13; k++) {
+			float ang = k * TAU / 26;
+			float x = cosf(ang) * 5.18f, z = -sinf(ang) * 5.18f;
+			if (view_depth(x, 0, z) < backdrop_depth) {
+				continue;
+			}
+			if (scene == 3) {
+				taper(x, 0, z, .22f, .22f, 2.7f, .2f, 0xb88a54);
+				continue;
+			}
+			if (scene == 2 || scene == 1) {
+				detail_shape(8, x, 0, z);
+				continue;
+			}
+			if (k < 5 || k > 8) {
+				pine(x, 0, z, 1.62f + (k * 7 % 5) * .3f);
+			} else {
+				detail_shape(8, x, 0, z);
+			}
+			for (int j = 0; j < 4; j++) {
+				grass_blade(x * .84f + j * .14f, 0, z * .83f, .21f + (j % 2) * .11f, .07f);
+			}
 		}
 	}
 	if (show_group) {
 		arena_scene(start, t, water ? 0x74cbe2 : pads[scene]);
 		return;
 	}
-	for (int k = 0; k < 2; k++) {
+	for (int k = 0; !ruby_terrain && k < 2; k++) {
 		float x = 0, z = k ? -2.2f : 2.f;
 		disc(x, .003f, z, 1.41f, 1.17f, ink(0xc5e580));
 		disc(x, .006f, z, 1.33f, 1.11f, ink(0x68b65e));

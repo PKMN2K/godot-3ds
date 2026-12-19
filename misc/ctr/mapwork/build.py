@@ -238,6 +238,8 @@ EDITOR_FILES = {
     "mte/ui_preview.gd",
     "mte/independent.gd",
     "mte/independent_art.gd",
+    "mte/gameplay_check.gd",
+    "mte/ruby_terrain.gd",
     "mte/independent_build.gd",
     "mte/large_cia.gd",
     "mte/memory_monitor.gd",

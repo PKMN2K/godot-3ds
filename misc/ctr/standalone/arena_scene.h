@@ -64,8 +64,10 @@ static void arena_scene(int start, float t, uint32_t ground) {
 		}
 		float r = n == 5 ? .65f : n == 2 ? 1.07f
 										 : 1.27f;
-		disc(x[k], .006f, z[k], r, r * .86f, ink(0xc5e580));
-		disc(x[k], .009f, z[k], r * .93f, r * .79f, ink(ground));
+		if (!ruby_terrain) {
+			disc(x[k], .006f, z[k], r, r * .86f, ink(0xc5e580));
+			disc(x[k], .009f, z[k], r * .93f, r * .79f, ink(ground));
+		}
 		float amount = 1.f;
 		poses[k] = lane_motion(k, u);
 		if (!poses[k].slot) {
