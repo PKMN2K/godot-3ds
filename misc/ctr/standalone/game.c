@@ -204,7 +204,7 @@ typedef struct {
 } ObjectAsset;
 static int object_count;
 static ObjectAsset object_assets[MAX_OBJECTS];
-// A cell's ground byte is an art ID. Keep movement and minimap colours
+// A cell's ground byte is an art ID. Keep movement and minimap colors
 // independent of the larger library. Zero marks non-terrain art.
 static uint8_t ground_kind[256];
 static int last_art;
