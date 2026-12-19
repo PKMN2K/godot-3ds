@@ -123,7 +123,7 @@ static void perform_field_move(void) {
 	}
 }
 // Keep the authored position intact. Use this offset only for the alert,
-// approach and pre-battle dialogue, even if the page stays resident.
+// approach and pre-battle dialog, even if the page stays resident.
 static int alert_event = -1, approach_cells;
 static uint64_t alert_start;
 static float approach_offset(void) {
