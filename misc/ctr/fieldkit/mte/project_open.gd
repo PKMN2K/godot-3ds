@@ -53,11 +53,11 @@ func _ready() -> void:
 	main.add_theme_constant_override("separation",9)
 	pad.add_child(main)
 	project_name.add_theme_font_size_override("font_size",21)
-	project_name.add_theme_color_override("font_color",Color("8ce9ce"))
+	project_name.add_theme_color_override("font_color",Color("00796d"))
 	for label in [project_name,location]:
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		main.add_child(label)
-	location.modulate = Color("afc2d6")
+	location.add_theme_color_override("font_color",Color("516d84"))
 	main.add_child(HSeparator.new())
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	main.add_child(info)
@@ -79,7 +79,7 @@ func _ready() -> void:
 	empty.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	empty.modulate = Color("abc2d9")
+	empty.add_theme_color_override("font_color",Color("516d84"))
 	empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	empty.text = "Choose any numbered ZIP. Keep all parts of that set in the same folder."
 	main.add_child(meter)
@@ -94,7 +94,7 @@ func _ready() -> void:
 	_gap(actions)
 	plain = _button(actions,"Open project only",_plain)
 	recover = _button(actions,"Open with backups",_recover)
-	recover.add_theme_color_override("font_color",Color("8ce9ce"))
+	recover.add_theme_color_override("font_color",Color("00796d"))
 	add_child(picker)
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILES
@@ -109,7 +109,7 @@ func busy() -> bool:
 func _message(text: String, issue := false) -> void:
 	note.text = text
 	note.tooltip_text = text
-	note.modulate = Color("ffb5a7" if issue else "c7dfef")
+	note.add_theme_color_override("font_color",Color("a23527") if issue else Color("375677"))
 
 func _buttons() -> void:
 	var running := busy()

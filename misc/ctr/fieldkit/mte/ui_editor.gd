@@ -4,9 +4,9 @@ const Context = preload("context.gd")
 const Art = preload("ui_art.gd")
 const Maps = preload("map_tools.gd")
 const Preview = preload("ui_preview.gd")
-const ACCENT := Color("80e2ca")
-const SOFT := Color("bcd2e6")
-const WARN := Color("ffb190")
+const ACCENT := Color("00796d")
+const SOFT := Color("3b576f")
+const WARN := Color("a54027")
 const EXAMPLE := [0,1,2,3,4,5,6,7,9]
 var art := Art.new()
 var shared := Art.Slots.profile()
@@ -76,7 +76,7 @@ func _col(parent: Control, width: int) -> VBoxContainer:
 	return col
 
 func _ready() -> void:
-	title="MTE-OR   /   UI Artwork"
+	title="UI Artwork"
 	project=Context.root
 	size=Vector2i(1120,646)
 	min_size=Vector2i(1080,642)
@@ -87,7 +87,7 @@ func _ready() -> void:
 	if is_embedded(): get_tree().root.files_dropped.connect(_drop)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var style:=StyleBoxFlat.new()
-	style.bg_color=Color("102035")
+	style.bg_color=Color("eff7fc")
 	style.set_content_margin_all(14)
 	panel.add_theme_stylebox_override("panel",style)
 	add_child(panel)
@@ -130,13 +130,13 @@ func _ready() -> void:
 	_label(left,summary,"",13)
 	var mid:=_col(body,300)
 	mid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	_label(mid,heading,"Choose artwork",18,Color.WHITE)
+	_label(mid,heading,"Choose artwork",18,Color("163553"))
 	_label(mid,detail,"",15,ACCENT)
 	var check:=TextureRect.new()
 	var tile:=Image.create(16,16,false,Image.FORMAT_RGB8)
-	tile.fill(Color("2c4156"))
+	tile.fill(Color("e0ebf4"))
 	for pos in [Vector2i.ZERO,Vector2i(8,8)]:
-		tile.fill_rect(Rect2i(pos,Vector2i(8,8)),Color("344e65"))
+		tile.fill_rect(Rect2i(pos,Vector2i(8,8)),Color("f8fcff"))
 	check.texture=ImageTexture.create_from_image(tile)
 	check.stretch_mode=TextureRect.STRETCH_TILE
 	check.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -288,7 +288,7 @@ func _select(id: String) -> void:
 	template.disabled=id.is_empty()
 	load_png.disabled=id.is_empty()
 	ink.visible=false
-	title="MTE-OR   /   UI Artwork"+("   •   Unsaved" if dirty else "")
+	title="UI Artwork"+("   •   Unsaved" if dirty else "")
 	if not key:
 		heading.text="No matching slots"
 		detail.text=""

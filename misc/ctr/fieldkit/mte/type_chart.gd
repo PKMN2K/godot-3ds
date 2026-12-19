@@ -8,9 +8,9 @@ const TOP := 32
 const ROW := 26
 const COL := 58
 const MARKS := ["0×","½×","1×","2×"]
-const COLORS := [Color("513950"),Color("423622"),Color("1b2c40"),Color("144d47")]
-const INKS := [Color("ffb7dc"),Color("ffd389"),Color("a4b7cb"),Color("92f7ce")]
-const FOCUS := Color("81edd3")
+const COLORS := [Color("fbe3ed"),Color("fff0cd"),Color("f8fcff"),Color("b7f1e3")]
+const INKS := [Color("9d2151"),Color("854b08"),Color("587188"),Color("005749")]
+const FOCUS := Color("00776e")
 var book := {}
 var ids := []
 var cell := Vector2i.ZERO
@@ -22,6 +22,8 @@ func _ready() -> void:
 	focus_mode = FOCUS_ALL
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	scroller = get_parent()
+	scroller.resized.connect(queue_redraw)
+	queue_redraw.call_deferred()
 	scroller.get_h_scroll_bar().value_changed.connect(func(_v): queue_redraw())
 	scroller.get_v_scroll_bar().value_changed.connect(func(_v): queue_redraw())
 
@@ -94,14 +96,14 @@ func _draw() -> void:
 			draw_rect(box,COLORS[index])
 			if pos==cell: draw_rect(box,FOCUS,false,2)
 			draw_string(font,box.position+Vector2(0,18),MARKS[index],HORIZONTAL_ALIGNMENT_CENTER,COL,15,INKS[index])
-	var bg := Color("102033")
+	var bg := Color("dcebf7")
 	draw_rect(Rect2(x0,y0,LEFT,scroller.size.y),bg)
 	for y in rows:
-		draw_string(font,Vector2(x0+8,TOP+y*ROW+18),book.types[ids[y]].name,HORIZONTAL_ALIGNMENT_LEFT,LEFT-14,15,FOCUS if cell.y==y else Color.WHITE)
+		draw_string(font,Vector2(x0+8,TOP+y*ROW+18),book.types[ids[y]].name,HORIZONTAL_ALIGNMENT_LEFT,LEFT-14,15,FOCUS if cell.y==y else Color("193953"))
 	draw_rect(Rect2(x0,y0,scroller.size.x,TOP),bg)
 	for x in columns:
 		var name_text: String = book.types[ids[x]].name
 		if name_text.length()>7: name_text = name_text.left(6)+"…"
-		draw_string(font,Vector2(LEFT+x*COL,y0+21),name_text,HORIZONTAL_ALIGNMENT_CENTER,COL-1,13,FOCUS if cell.x==x else Color.WHITE)
+		draw_string(font,Vector2(LEFT+x*COL,y0+21),name_text,HORIZONTAL_ALIGNMENT_CENTER,COL-1,13,FOCUS if cell.x==x else Color("193953"))
 	draw_rect(Rect2(x0,y0,LEFT,TOP),bg)
 	draw_string(font,Vector2(x0+8,y0+21),"Atk ↓    Def →",HORIZONTAL_ALIGNMENT_LEFT,LEFT-10,14,FOCUS)

@@ -26,6 +26,11 @@ func open(row: Dictionary) -> void:
 	transient = true
 	close_requested.connect(queue_free)
 	min_size = Vector2i(560,380)
+	var card := ColorRect.new()
+	card.color = Color("f7fbff")
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(card)
+	card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var layout := VBoxContainer.new()
 	add_child(layout)
 	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -41,7 +46,7 @@ func open(row: Dictionary) -> void:
 	walls.hide()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("182c40")
+	env.background_color = Color("dbeff8")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("e8f0ff")
 	env.ambient_light_energy = 0.66
@@ -54,7 +59,11 @@ func open(row: Dictionary) -> void:
 	light.light_energy = 0.86
 	surface.add_child(light)
 	var bar := HBoxContainer.new()
-	layout.add_child(bar)
+	var strip := MarginContainer.new()
+	for side in ["left","right","bottom"]:
+		strip.add_theme_constant_override("margin_"+side,6)
+	layout.add_child(strip)
+	strip.add_child(bar)
 	var guide := Label.new()
 	guide.text = "  Drag to orbit   ·   Right drag to pan   ·   Scroll to zoom"
 	guide.clip_text = true
@@ -72,7 +81,7 @@ func open(row: Dictionary) -> void:
 		button.pressed.connect(_fit if key=="Fit" else queue_free)
 		bar.add_child(button)
 	_build(row)
-	popup_centered_clamped(Vector2i(1040,650),0.91)
+	popup_centered_clamped(Vector2i(1040,622),0.91)
 	_fit.call_deferred()
 
 func _fit() -> void:

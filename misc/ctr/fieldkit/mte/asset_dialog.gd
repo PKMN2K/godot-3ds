@@ -32,7 +32,7 @@ func _button(row: Control, caption: String, callback: Callable, primary := false
 	b.custom_minimum_size.y = 36
 	b.pressed.connect(callback)
 	if primary:
-		b.add_theme_color_override("font_color",Color("8ce9ce"))
+		b.add_theme_color_override("font_color",Color("00796d"))
 		b.custom_minimum_size.x = 172
 	row.add_child(b)
 	controls.append(b)
@@ -44,7 +44,7 @@ func _label(box: Control, caption: String, title_label := false) -> Label:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if title_label:
 		l.add_theme_font_size_override("font_size",20)
-		l.add_theme_color_override("font_color",Color("8ce9ce"))
+		l.add_theme_color_override("font_color",Color("00796d"))
 	box.add_child(l)
 	return l
 
@@ -109,7 +109,7 @@ func _ready() -> void:
 	empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	empty.text = "Optional • Add a source folder to keep Blender or OBJ files with their textures."
-	empty.modulate = Color("aabccf")
+	empty.add_theme_color_override("font_color",Color("516d84"))
 	var row := HBoxContainer.new()
 	export_page.add_child(row)
 	var cap := Label.new()
@@ -163,7 +163,7 @@ func _ready() -> void:
 func _message(text: String, failed := false) -> void:
 	note.text = text
 	note.tooltip_text = text
-	note.modulate = Color("ffb5a7" if failed else "c7dfef")
+	note.add_theme_color_override("font_color",Color("a23527") if failed else Color("375677"))
 
 func open_panel() -> void:
 	if Context.root != last_project:

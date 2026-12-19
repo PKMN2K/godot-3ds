@@ -1,8 +1,8 @@
 extends VBoxContainer
 ## Standalone rule builder. All changes stay in BattleEditor's reversible draft.
 const Rules = preload("ability_rules.gd")
-const ACCENT := Color("81e5cc")
-const WARNING := Color("ffd38f")
+const ACCENT := Color("00796d")
+const WARNING := Color("925015")
 var ui
 var rules: Array
 var index := 0

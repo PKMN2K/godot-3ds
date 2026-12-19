@@ -2,7 +2,8 @@
 config_version=5
 
 [application]
-config/name="Monster Tamer Essentials OR"
+config/name="Monster Tamer Essentials 3DS"
+config/icon="res://mte/shell/mark.png"
 ; Preserve the user:// directory used by existing playtests, saves and map drafts.
 config/use_custom_user_dir=true
 config/custom_user_dir_name="godot/app_userdata/Bellshore Fieldkit"
@@ -11,7 +12,7 @@ config/custom_user_dir_name.macos="Godot/app_userdata/Bellshore Fieldkit"
 run/main_scene="res://mte/studio.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 run/max_fps=60
-boot_splash/bg_color=Color(0.051,0.129,0.208,1)
+boot_splash/bg_color=Color(0.895,0.938,0.976,1)
 boot_splash/show_image=false
 
 [display]
@@ -21,6 +22,7 @@ window/size/window_width_override=1152
 window/size/window_height_override=648
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
+window/subwindows/embed_subwindows=true
 
 [editor_plugins]
 enabled=PackedStringArray("res://addons/field_guide/plugin.cfg", "res://addons/map_painter/plugin.cfg")

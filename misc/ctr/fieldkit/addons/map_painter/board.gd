@@ -65,8 +65,14 @@ func display(key: String, reset := true) -> void:
 		area = Brush.bounds(map)
 		var path := "res://addons/map_painter/underlays/%s.webp" % id
 		backdrop = null
-		if id.is_valid_filename() and ResourceLoader.exists(path):
-			backdrop = load(path)
+		# The portable editor loads its two sample backdrops without an import cache.
+		if id.is_valid_filename():
+			if FileAccess.file_exists(path):
+				var image := Image.new()
+				if image.load_webp_from_buffer(FileAccess.get_file_as_bytes(path))==OK:
+					backdrop = ImageTexture.create_from_image(image)
+			elif ResourceLoader.exists(path):
+				backdrop = load(path)
 	if reset:
 		fit()
 	queue_redraw()
@@ -302,11 +308,17 @@ func _marker(kind: String, point: Vector2) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("121d2a"))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("e9f3fa"))
+	for x in range(8,int(size.x),16):
+		draw_line(Vector2(x,0),Vector2(x,size.y),Color("83b1d42b"))
+	for y in range(8,int(size.y),16):
+		draw_line(Vector2(0,y),Vector2(size.x,y),Color("83b1d42b"))
 	if map.is_empty():
 		return
 	var frame := Rect2(offset, Vector2(area.size) * cell)
-	draw_rect(frame.grow(2), Color("597088"), false, 2)
+	draw_rect(frame.grow(6), Color("bed4e3"))
+	draw_rect(frame.grow(5), Color.WHITE)
+	draw_rect(frame.grow(1), Color("7394ad"), false, 1)
 	var from := _cell_at(Vector2.ZERO).max(area.position)
 	var until := (_cell_at(size) + Vector2i.ONE).min(area.end)
 	if backdrop:

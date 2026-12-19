@@ -148,7 +148,7 @@ func _begin(maps: Dictionary, id: String, title: String) -> void:
 
 func _show(callback: Callable) -> void:
 	_notice = _hint("")
-	_notice.add_theme_color_override("font_color", Color("ff996e"))
+	_notice.add_theme_color_override("font_color", Color("a53624") if not Engine.is_editor_hint() else Color("ff996e"))
 	_notice.custom_minimum_size.y = _notice.get_line_height()
 	_dialog.confirmed.connect(callback)
 	_dialog.popup_centered()

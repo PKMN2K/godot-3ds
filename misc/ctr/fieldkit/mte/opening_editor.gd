@@ -5,12 +5,13 @@ const Sequence = preload("res://opening/sequence.gd")
 const Screen = preload("res://opening/screen.gd")
 const SECTIONS := ["Opening", "Title screen", "Professor intro"]
 const PHASE_LABELS := ["Before trainer choice", "After trainer choice", "After partner choice"]
-const MINT := Color("78e3c7")
-const SUB := Color("b2ccdf")
-const INK := Color("101e30")
-const SURFACE := Color("1a3047")
-const SLOT := Color("29455e")
-const GOLD := Color("ffda83")
+const ConsoleSkin = preload("shell/console_theme.gd")
+const MINT := Color("00796d")
+const SUB := Color("465e73")
+const INK := Color("e0edf7")
+const SURFACE := Color("ffffff")
+const SLOT := Color("eaf4fc")
+const GOLD := Color("875119")
 var data: Dictionary
 var config: Dictionary
 var species: Dictionary
@@ -46,7 +47,7 @@ func _style(color: Color, padding: int, radius := 6) -> StyleBoxFlat:
 
 func _panel(parent: Control, width: float, fill := false) -> PanelContainer:
 	var box := PanelContainer.new()
-	box.add_theme_stylebox_override("panel", _style(SURFACE, 12))
+	box.add_theme_stylebox_override("panel", ConsoleSkin.panel(12,12))
 	box.custom_minimum_size.x = width
 	if fill:
 		box.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -59,15 +60,9 @@ func _button(parent: Control, label: String, callback: Callable, primary := fals
 	b.custom_minimum_size.y = 34
 	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	b.add_theme_font_size_override("font_size", 14)
-	for state in ["normal", "pressed", "hover", "disabled"]:
-		var color := SLOT if state == "normal" else Color("39617a")
-		if state == "disabled":
-			color = Color("20374b")
-		elif primary or state == "pressed":
-			color = MINT if state != "hover" else Color("9bf0d9")
-		b.add_theme_stylebox_override(state, _style(color, 8))
-		b.add_theme_color_override("font_" + state + "_color" if state != "normal" else "font_color", INK if primary or state == "pressed" else Color.WHITE)
-	b.add_theme_color_override("font_disabled_color", Color("819aae"))
+	if primary:
+		b.add_theme_stylebox_override("normal", ConsoleSkin.cap(ConsoleSkin.MINT_CAP))
+		b.add_theme_color_override("font_color", ConsoleSkin.GREEN)
 	b.pressed.connect(callback)
 	parent.add_child(b)
 	return b
@@ -214,9 +209,9 @@ func _build() -> void:
 	if tab == 1:
 		_label(rail, "Title screen", MINT, 19)
 		_toggle(rail, "Show title screen", data.title, "enabled")
-		_label(rail, "Background", Color.WHITE, 16)
+		_label(rail, "Background", Color("153550"), 16)
 		_asset(rail, "art", "Choose image")
-		_label(rail, "Logo", Color.WHITE, 16)
+		_label(rail, "Logo", Color("153550"), 16)
 		_asset(rail, "logo", "Choose logo")
 		_label(rail, "Use a transparent logo, or leave the text blank when your image already includes the title.")
 	else:
@@ -273,7 +268,7 @@ func _example() -> void:
 	data.clips = [first, second]
 	data.title.enabled = true
 	data.title.color = "123553"
-	data.title.ink = "ffda83"
+	data.title.ink = "875119"
 	var show := Sequence.line()
 	show.creature = config.starters[0]
 	show.text = "This is {creature}. Every partner has a story. Who will you travel with?"

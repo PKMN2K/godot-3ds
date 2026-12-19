@@ -76,7 +76,7 @@ func _image(parent: Node, dimensions: Vector2i) -> TextureRect:
 func _column(parent: Control) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = SIZE_EXPAND_FILL
-	var style := Nav.box(Nav.SURFACE,8,16)
+	var style := Nav.ConsoleArt.panel(16,12)
 	style.content_margin_top = 12
 	style.content_margin_bottom = 12
 	panel.add_theme_stylebox_override("panel",style)

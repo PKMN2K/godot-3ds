@@ -34,7 +34,7 @@ func _ready() -> void:
 	_button(top,"Reload",_load_form)
 	identity.size_flags_horizontal = SIZE_EXPAND_FILL
 	identity.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	identity.add_theme_color_override("font_color",Color("81e5c5"))
+	identity.add_theme_color_override("font_color",Color("00796d"))
 	top.add_child(identity)
 	add_child(pane)
 	home.hide()
@@ -55,7 +55,7 @@ func _label(parent: Node, text: String, heading := false) -> Label:
 	l.text = text
 	if heading:
 		l.add_theme_font_size_override("font_size",19)
-		l.add_theme_color_override("font_color",Color("81e5c5"))
+		l.add_theme_color_override("font_color",Color("00796d"))
 	parent.add_child(l)
 	return l
 
@@ -305,14 +305,22 @@ func _apply() -> void:
 func _show_image(entry: Dictionary) -> void:
 	var ground := _key().begins_with("tile:") and _key().right(1) in "gpscwb"
 	var img := Art.thumbnail(entry,ground,128) if entry.has("faces") else entry.tex as Image
+	preview.show()
 	preview.texture = ImageTexture.create_from_image(img)
 
 func _preview() -> void:
 	preview.texture = null
+	preview.texture_filter = CanvasItem.TEXTURE_FILTER_PARENT_NODE
 	animate.hide()
 	watercolor.hide()
 	assigned.text = "Built-in artwork"
 	var current: Dictionary = cfg.standalone.assets.get(_key(),{})
+	if current.is_empty() and _key() in ["icon","icon_small","banner"]:
+		var built_in := preload("home_menu.gd").new()
+		if built_in.load_sources(cfg,art):
+			built_in.compose(cfg)
+			preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			preview.texture = ImageTexture.create_from_image(built_in.images[_key()])
 	if not current.is_empty():
 		if Project.character_glb(_key(),current.file):
 			watercolor.show()
@@ -335,6 +343,7 @@ func _preview() -> void:
 			assigned.text = art.error
 		if current.file.ends_with(".mtetiles"):
 			_register(current.file)
+	preview.visible = preview.texture != null
 	_brushes()
 
 func _bind(binding: Dictionary) -> void:

@@ -8,8 +8,4 @@ if not exist "%editor%" (
     pause
     exit /b 1
 )
-if not exist "%~dp0.godot\imported" (
-    "%editor%" --headless --path "%~dp0." --import
-    if errorlevel 1 exit /b 1
-)
-start "Monster Tamer Essentials OR" "%editor%" --path "%~dp0." --rendering-method gl_compatibility res://mte/studio.tscn
+start "Monster Tamer Essentials 3DS" "%editor%" --path "%~dp0." --rendering-method gl_compatibility res://mte/studio.tscn

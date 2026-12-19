@@ -3,8 +3,8 @@ extends Window
 const Context = preload("context.gd")
 const Bank = preload("audio_bank.gd")
 const Cart = preload("audio_card.gd")
-const ACCENT := Color("80e2ca")
-const FAINT := Color("bdcfe0")
+const ACCENT := Color("00796d")
+const FAINT := Color("3b5772")
 const AREAS := {"cry":"Pokémon cries","map":"Map properties","event":"Event audio","trainer":"Trainer themes","card":"Music & fanfare slots","zone":"Map music","shared_event":"Shared event music","shared_trainer":"Shared trainer themes"}
 const LABELS := {"1":"Title","6":"Evolution","7":"Trade","8":"Cycling","9":"Surfing","13":"Hall of Fame",
 	"19":"Littleroot Town","20":"Oldale Town","21":"Dewford Town","51":"Pokémon Center","55":"Gym","56":"Laboratory",
@@ -110,7 +110,7 @@ func _field(parent: Node, key: String, caption: String, low: float, high: float,
 	fields[key] = spin
 
 func open_library(card, path: String) -> void:
-	title = "MTE-OR   /   Music & cries"
+	title = "Music & cries"
 	min_size = Vector2i(400,320)
 	transient = true
 	exclusive = true
@@ -119,7 +119,7 @@ func open_library(card, path: String) -> void:
 	add_child(base)
 	base.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color("102034")
+	style.bg_color = Color("eff7fc")
 	style.set_content_margin_all(18)
 	base.add_theme_stylebox_override("panel",style)
 	var scroll := ScrollContainer.new()
@@ -299,7 +299,7 @@ func _close() -> void:
 
 func _message(value: String, warn := false) -> void:
 	line.text = value
-	line.add_theme_color_override("font_color",Color("ffca80") if warn else ACCENT)
+	line.add_theme_color_override("font_color",Color("96501a") if warn else ACCENT)
 
 func _choose(category: String) -> void:
 	if not page.item_count:

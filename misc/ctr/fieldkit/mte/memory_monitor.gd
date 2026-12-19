@@ -2,9 +2,9 @@ extends Window
 ## This window reads the compiler's measured byte counts for the saved project.
 const Nav = preload("navigation.gd")
 const Large = preload("large_cia.gd")
-const WARN := Color("ffd486")
-const OVER := Color("ffaaa7")
-const DIM := Color("9eb5c9")
+const WARN := Color("935212")
+const OVER := Color("b72a42")
+const DIM := Color("4c6278")
 var report: Dictionary
 var maps: Tree
 var tabs := TabContainer.new()
@@ -94,7 +94,7 @@ func present(parent: Node, usage: Dictionary) -> void:
 	var bar := ProgressBar.new()
 	bar.custom_minimum_size.y = 10
 	bar.show_percentage = false
-	bar.add_theme_stylebox_override("background",Nav.box(Nav.SURFACE,5))
+	bar.add_theme_stylebox_override("background",Nav.box(Color("d5e3ee"),5))
 	bar.add_theme_stylebox_override("fill",Nav.box(tint,5))
 	bar.max_value = usage.limit
 	bar.value = usage.bytes

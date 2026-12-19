@@ -6,8 +6,8 @@ const RuleEditor = preload("ability_editor.gd")
 const Chart = preload("type_chart.gd")
 const Store = preload("project_store.gd")
 const Context = preload("context.gd")
-const ACCENT := Color("81e5cc")
-const MUTED := Color("b9cce2")
+const ACCENT := Color("00796d")
+const MUTED := Color("34526b")
 const SINGLE := {"abilities":"ability","natures":"nature","types":"type"}
 var page := "abilities"
 var plan := {}
@@ -138,7 +138,7 @@ func _changed() -> void:
 	if add:
 		add.disabled = pending or book[page].size()>=Battle.LIMITS[page]
 		copy.disabled = add.disabled
-	info.add_theme_color_override("font_color",Color("ffd38f") if pending else MUTED)
+	info.add_theme_color_override("font_color",Color("925015") if pending else MUTED)
 	if pending:
 		info.text = "Save or revert your changes before switching tools or entries."
 	elif card:

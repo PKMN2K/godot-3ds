@@ -103,7 +103,7 @@ func _filter() -> void:
 		for i in range(1, 4):
 			item.set_text(i, row[i])
 		if id >= 536:
-			item.set_custom_color(0, Color("72dfc0"))
+			item.set_custom_color(0, Color("00796d"))
 		if not pick or id == selected:
 			pick = item
 		visible_count += 1

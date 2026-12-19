@@ -2,9 +2,9 @@ extends Control
 ## Tile picker for both halves of a connection. The workshop sends a cropped
 ## bit mask, so an exterior can share a large matrix with other locations.
 const Brush = preload("res://addons/map_painter/brush.gd")
-const OPEN := Color("427f76")
-const CLOSED := Color("21384e")
-const DOOR := Color("66daff")
+const OPEN := Color("99d3b6")
+const CLOSED := Color("477675")
+const DOOR := Color("244799")
 var origin := Vector2i.ZERO
 var grid := Vector2i.ZERO
 var texture: ImageTexture
@@ -62,9 +62,9 @@ func show_map(row: Dictionary, standalone: Dictionary, center: bool) -> void:
 			for x in grid.x:
 				var p := Vector2i(x,y)+offset
 				var g := Brush.read(standalone,"ground",p)
-				if g=="w": img.set_pixel(x,y,Color("245880"))
+				if g=="w": img.set_pixel(x,y,Color("6fb8ea"))
 				elif not Brush.read(standalone,"detail",p) in "trf" and Brush.read(standalone,"block",p)!="#":
-					img.set_pixel(x,y,Color("bd9c67") if g in "psb" else OPEN)
+					img.set_pixel(x,y,Color("f0cd93") if g in "psb" else OPEN)
 	else:
 		img.fill(OPEN)
 	texture = ImageTexture.create_from_image(img)

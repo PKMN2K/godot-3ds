@@ -3,11 +3,13 @@ extends VBoxContainer
 ## context, never their own copies of the application menu.
 signal requested(command: String)
 
-const INK := Color("0e1b2c")
-const SURFACE := Color("1b2e44")
-const ACCENT := Color("75e3c3")
-const TEXT := Color("eef5ff")
-const MUTED := Color("b5cbdf")
+const ConsoleArt = preload("shell/console_theme.gd")
+static var HIGHLIGHT = ConsoleArt.picture("selected")
+const INK := Color("f6fbff")
+const SURFACE := Color("ffffff")
+const ACCENT := Color("007367")
+const TEXT := Color("183750")
+const MUTED := Color("38556e")
 const SECTIONS := {
 	"Project": {
 		"standalone":"New standalone…", "source":"New from 3DS…", "open":"Open project…",
@@ -49,12 +51,13 @@ var mode := ""
 var linked := false
 var locked := false
 var output_ready := false
+var context_panel: PanelContainer
 var project := Label.new()
 var current := Label.new()
 var target := Label.new()
 
 static func box(color: Color, radius := 0, pad := 0) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
+	var style := ConsoleArt.panel() if color==SURFACE and radius>0 else StyleBoxFlat.new()
 	style.bg_color = color
 	style.set_corner_radius_all(radius)
 	style.content_margin_left = pad
@@ -73,14 +76,22 @@ func _strip(bg: Color, height: int) -> HBoxContainer:
 
 func _ready() -> void:
 	add_theme_constant_override("separation",0)
-	var row := _strip(INK,48)
-	var brand := Label.new()
-	brand.text = "MTE-OR"
-	brand.tooltip_text = "Monster Tamer Essentials OR"
-	brand.add_theme_font_size_override("font_size",21)
-	brand.add_theme_color_override("font_color",ACCENT)
-	brand.custom_minimum_size.x = 108
-	row.add_child(brand)
+	var row := _strip(INK,50)
+	row.add_theme_constant_override("separation",0)
+	var backing := ConsoleArt.artwork(ConsoleArt.picture("toolbar"))
+	backing.content_margin_left = 15
+	backing.content_margin_right = 8
+	row.get_parent().add_theme_stylebox_override("panel",backing)
+	var brand_slot := Control.new()
+	brand_slot.custom_minimum_size.x = 257
+	row.add_child(brand_slot)
+	var brand := TextureRect.new()
+	brand.texture = ConsoleArt.picture("brand")
+	brand.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	brand.position = Vector2(0,5)
+	brand.size = Vector2(242,40)
+	brand.tooltip_text = "Monster Tamer Essentials 3DS"
+	brand_slot.add_child(brand)
 	for section in SECTIONS:
 		var button := MenuButton.new()
 		button.name = section
@@ -89,21 +100,27 @@ func _ready() -> void:
 		button.switch_on_hover = true
 		button.focus_mode = FOCUS_ALL
 		button.size_flags_horizontal = SIZE_EXPAND_FILL
-		button.add_theme_font_size_override("font_size",16)
+		button.add_theme_font_size_override("font_size",15)
+		button.size_flags_stretch_ratio = ConsoleArt.BOLD.get_string_size(section,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x + 24.0
 		for state in ["hover","pressed","hover_pressed"]:
-			button.add_theme_stylebox_override(state,box(Color("2a4561"),5,9))
-		button.add_theme_color_override("font_hover_color",Color.WHITE)
-		button.add_theme_color_override("font_pressed_color",ACCENT)
+			button.add_theme_stylebox_override(state,ConsoleArt.artwork(HIGHLIGHT,6))
+		button.add_theme_stylebox_override("focus",ConsoleArt.ring(Color("058f85"),4))
+		button.add_theme_color_override("font_hover_color",ConsoleArt.GREEN)
+		button.add_theme_color_override("font_focus_color",ConsoleArt.GREEN)
+		button.add_theme_color_override("font_hover_pressed_color",ConsoleArt.GREEN)
+		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		button.add_theme_color_override("font_pressed_color",ConsoleArt.GREEN)
 		row.add_child(button)
 		groups[section] = button
 		var popup := button.get_popup()
 		popup.add_theme_constant_override("v_separation",12)
-		popup.add_theme_color_override("font_disabled_color",Color("8297ac"))
+		popup.add_theme_color_override("font_disabled_color",Color("708597"))
 		popup.add_theme_color_override("font_hover_color",ACCENT)
-		popup.add_theme_stylebox_override("panel",box(SURFACE,6,12))
-		popup.add_theme_stylebox_override("hover",box(Color("29445e"),4))
+		popup.add_theme_stylebox_override("panel",ConsoleArt.popup())
+		popup.add_theme_stylebox_override("hover",box(Color("b3f5e7"),4))
 		popup.min_size.x = 230
 		popup.id_pressed.connect(_selected.bind(popup))
+		popup.visibility_changed.connect(_align_popup.bind(popup))
 		for command in SECTIONS[section]:
 			if command.begins_with("-"):
 				popup.add_separator()
@@ -112,20 +129,34 @@ func _ready() -> void:
 			popup.add_item(SECTIONS[section][command],index,SHORTCUTS.get(command,0))
 			popup.set_item_metadata(index,command)
 			entries[command] = {"menu":popup,"index":index,"section":section}
-	var context := _strip(SURFACE,36)
+	var context := _strip(SURFACE,34)
+	var shore := ConsoleArt.artwork(ConsoleArt.picture("shore"),46)
+	context.get_parent().add_theme_stylebox_override("panel",shore)
+	context_panel = context.get_parent()
+	current.add_theme_font_override("font",ConsoleArt.BOLD)
 	context.add_theme_constant_override("separation",14)
 	for label in [project,current,target]:
 		context.add_child(label)
-		label.add_theme_font_size_override("font_size",15)
-		label.add_theme_color_override("font_color",MUTED if label!=current else TEXT)
+		label.add_theme_font_size_override("font_size",15 if label==current else 14)
+		label.add_theme_font_override("font",ConsoleArt.BOLD)
+		label.add_theme_color_override("font_color",MUTED if label!=current else ACCENT)
 	project.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	project.custom_minimum_size.x = 180
+	project.custom_minimum_size.x = 0
+	current.size_flags_stretch_ratio = 1.4
+	current.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	target.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	project.size_flags_horizontal = SIZE_EXPAND_FILL
 	current.size_flags_horizontal = SIZE_EXPAND_FILL
 	current.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	target.size_flags_horizontal = SIZE_EXPAND_FILL
 	target.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	configure("","",false,false,false)
+
+func _align_popup(menu: PopupMenu) -> void:
+	if menu.visible and menu.is_embedded():
+		# Keep the shadow inside the desktop at the right edge.
+		var right := floori(get_viewport_rect().end.x)-menu.size.x-4
+		menu.position.x = clampi(menu.position.x,0,maxi(right,0))
 
 func _selected(index: int, menu: PopupMenu) -> void:
 	var command: String = menu.get_item_metadata(index)
@@ -162,7 +193,7 @@ func configure(kind: String, path: String, attached: bool, busy: bool, built: bo
 	linked = attached
 	locked = busy
 	output_ready = built
-	project.text = path.get_file() if path else "Monster Tamer Essentials OR"
+	project.text = path.get_file() if path else "Monster Tamer Essentials 3DS"
 	project.tooltip_text = path.path_join("project.mteproj") if path else ""
 	target.text = {"":"Dual-screen 3DS","card":"Dual-screen 3DS   ·   .3ds" if linked else "New from 3DS   ·   Select original image",
 		"standalone":"Dual-screen 3DS   ·   .cia","legacy":"Fieldkit   ·   Editing only"}[mode]
@@ -203,9 +234,6 @@ func mark(command: String) -> void:
 		current.text = group if title.nocasecmp_to(group)==0 else group+"   /   "+title
 	for section in groups:
 		var button: MenuButton = groups[section]
-		var style := box(Color("173544") if section==group else Color.TRANSPARENT,0,9)
-		if section==group:
-			style.border_width_bottom = 3
-			style.border_color = ACCENT
+		var style: StyleBox = ConsoleArt.artwork(HIGHLIGHT,6) if section==group else box(Color.TRANSPARENT,0,6)
 		button.add_theme_stylebox_override("normal",style)
-		button.add_theme_color_override("font_color",ACCENT if section==group else TEXT)
+		button.add_theme_color_override("font_color",ConsoleArt.GREEN if section==group else ConsoleArt.INK)

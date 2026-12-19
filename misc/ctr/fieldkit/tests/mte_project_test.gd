@@ -67,12 +67,15 @@ func _run() -> void:
 	# Exercise actual studio page creation including the existing painter.
 	var studio = Studio.instantiate()
 	root.add_child(studio)
-	check(ProjectSettings.get_setting("application/config/name") == "Monster Tamer Essentials OR", "Editor name")
+	check(ProjectSettings.get_setting("application/config/name") == "Monster Tamer Essentials 3DS", "Editor name")
+	check(studio.get_window().title == "Monster Tamer Essentials 3DS", "Window title")
 	check(Context.EDITION == "MTE-OR", "Omega Ruby edition")
 	check(OS.get_user_data_dir().get_file() == "Bellshore Fieldkit", "Legacy playtest data directory")
 	studio._show_page("maps")
 	await process_frame
 	check(studio.workspace.doc.maps.bellshore.name == "Harbor Test", "Standalone painter uses restored data")
+	studio.workspace.board.display("bellshore")
+	check(studio.workspace.board.backdrop!=null, "Bundled map art loads without the editor import cache")
 	studio._show_page("database")
 	await process_frame
 	check(studio.workspace.entry.item_count > 0, "Standalone database loaded")

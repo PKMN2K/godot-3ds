@@ -8,9 +8,9 @@ const CardData = preload("pokemon_card.gd")
 const Context = preload("context.gd")
 const Store = preload("project_store.gd")
 const Records = preload("res://addons/field_guide/records.gd")
-const TEAL := Color("80e2ca")
-const FAINT := Color("b4c8df")
-const WARN := Color("ffca80")
+const TEAL := Color("00796d")
+const FAINT := Color("435e76")
+const WARN := Color("96501a")
 const PAGES := ["Stats & abilities","Growth & breeding","Level-up","TM / HM","Tutors","Egg moves","Evolutions","Cries"]
 var sound_image
 var sound_path := ""
@@ -50,7 +50,7 @@ var choices := ItemList.new()
 var pick_from := {}
 var pick_action: Callable
 
-func _label(parent: Control, value: String, tint := Color.WHITE, size := 16) -> Label:
+func _label(parent: Control, value: String, tint := Color("163553"), size := 16) -> Label:
 	var l := Label.new()
 	l.text = value
 	l.add_theme_font_size_override("font_size",size)
@@ -73,9 +73,7 @@ func _line(parent: Control) -> HBoxContainer:
 func _panel(parent: Control) -> VBoxContainer:
 	var p := PanelContainer.new()
 	p.size_flags_horizontal = SIZE_EXPAND_FILL
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("1b2b40")
-	style.set_corner_radius_all(7)
+	var style := preload("shell/console_theme.gd").panel()
 	style.set_content_margin_all(12)
 	p.add_theme_stylebox_override("panel",style)
 	parent.add_child(p)
@@ -551,7 +549,7 @@ func _profile() -> void:
 	var stats := _panel(h)
 	var summary := _line(stats)
 	_label(summary,"Base stats",TEAL,18).size_flags_horizontal = SIZE_EXPAND_FILL
-	total = _label(summary,"",Color.WHITE,17)
+	total = _label(summary,"",Color("163553"),17)
 	_total()
 	if not card: _button(stats,"Copy Omega Ruby stats…",_reference_dialog)
 	for i in [0,1,2,4,5,3]:
@@ -565,7 +563,7 @@ func _profile() -> void:
 		gauge.value = row.base[stat]
 		gauge.show_percentage = false
 		gauge.custom_minimum_size.y = 5
-		gauge.modulate = TEAL
+		gauge.modulate = Color.WHITE
 		stats.add_child(gauge)
 		controls[Rules.LABELS[i]].value_changed.connect(func(n): gauge.value=n)
 	var data := _panel(h)

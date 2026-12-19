@@ -28,11 +28,11 @@ func _label(parent: Control, widget: Label, value: String, height: int, accent :
 	widget.text = value
 	widget.custom_minimum_size.y = height
 	widget.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	widget.add_theme_color_override("font_color",Color("80e2ca" if accent else "c4d8e7"))
+	widget.add_theme_color_override("font_color",Color("00796d" if accent else "34536c"))
 	parent.add_child(widget)
 
 func _ready() -> void:
-	title = "MTE-OR   /   Trainer animations"
+	title = "Trainer animations"
 	size = Vector2i(800,528)
 	min_size = Vector2i(680,490)
 	transient = true
@@ -43,7 +43,7 @@ func _ready() -> void:
 	var panel := PanelContainer.new()
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color("112135")
+	style.bg_color = Color("eff7fc")
 	style.set_content_margin_all(20)
 	panel.add_theme_stylebox_override("panel",style)
 	add_child(panel)

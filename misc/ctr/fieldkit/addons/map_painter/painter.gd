@@ -11,13 +11,14 @@ const Brush = preload("brush.gd")
 const Document = preload("document.gd")
 const Placement = preload("placements.gd")
 const Tiles = preload("tiles.gd")
-const INK := Color("101c2a")
-const PANEL := Color("1c2c40")
-const SLOT := Color("293e56")
-const TEXT := Color("eff7ff")
-const SUB := Color("aeccdc")
-const MINT := Color("60e1be")
-const AMBER := Color("ffd276")
+const PearlTheme = preload("res://mte/shell/console_theme.gd")
+const INK := Color("10544e")
+const PANEL := Color("f7fbff")
+const SLOT := Color("edf6fc")
+const TEXT := Color("213f5d")
+const SUB := Color("435f78")
+const MINT := Color("00766a")
+const AMBER := Color("965521")
 const TERRAIN := {"g":"Lawn", "p":"Path", "s":"Sand", "c":"Stone", "w":"Water", "b":"Bridge",
 	"t":"Tree", "r":"Rock", "f":"Fence", "x":"Flowers", "h":"Tall grass", "#":"Block",
 	"|":"Rail N/S", "-":"Rail E/W", "^":"Slope N", "v":"Slope S", "<":"Slope W", ">":"Slope E"}
@@ -86,6 +87,8 @@ func _load_art() -> void:
 
 func _ready() -> void:
 	_load_art()
+	if Engine.is_editor_hint():
+		theme = PearlTheme.theme_for_studio()
 	custom_minimum_size = Vector2(450, 260)
 	size_flags_vertical = SIZE_EXPAND_FILL
 	size_flags_horizontal = SIZE_EXPAND_FILL
@@ -99,7 +102,7 @@ func _ready() -> void:
 	var shell := VBoxContainer.new()
 	add_child(shell)
 	shell.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	shell.add_theme_constant_override("separation", 0)
+	shell.add_theme_constant_override("separation", 4)
 	_header(shell)
 	var split := HBoxContainer.new()
 	split.add_theme_constant_override("separation", 0)
@@ -146,9 +149,9 @@ func _draft() -> void:
 
 
 func _style(c: Color, radius := 6, pad := 9) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
+	var style := PearlTheme.panel(pad,5)
 	style.bg_color = c
-	style.set_corner_radius_all(radius)
+	style.set_corner_radius_all(maxi(radius,8))
 	style.content_margin_left = pad
 	style.content_margin_right = pad
 	style.content_margin_top = 5
@@ -195,16 +198,9 @@ func _button(parent: Node, label: String, callback: Callable, hint := "", accent
 	button.custom_minimum_size.y = 32
 	button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	button.add_theme_font_size_override("font_size", 14)
-	button.add_theme_stylebox_override("normal", _style(MINT if accent else SLOT))
-	button.add_theme_stylebox_override("hover", _style(Color("8df6d9") if accent else Color("415d78")))
-	button.add_theme_stylebox_override("pressed", _style(MINT))
-	button.add_theme_stylebox_override("hover_pressed", _style(Color("83ebd2")))
-	button.add_theme_stylebox_override("disabled", _style(Color("243449")))
-	for key in ["font_color", "font_hover_color"]:
-		button.add_theme_color_override(key, INK if accent else TEXT)
-	for key in ["font_pressed_color", "font_hover_pressed_color"]:
-		button.add_theme_color_override(key, INK)
-	button.add_theme_color_override("font_disabled_color", Color("8293a8"))
+	if accent:
+		button.add_theme_stylebox_override("normal",PearlTheme.cap(PearlTheme.MINT_CAP))
+		button.add_theme_color_override("font_color",PearlTheme.GREEN)
 	button.pressed.connect(callback)
 	return button
 
@@ -222,13 +218,11 @@ func _option(parent: Node, box: OptionButton, min_width: int) -> void:
 	box.fit_to_longest_item = false
 	box.focus_mode = FOCUS_NONE
 	box.add_theme_font_size_override("font_size", 14)
-	for key in ["normal", "hover", "pressed"]:
-		box.add_theme_stylebox_override(key, _style(SLOT if key == "normal" else Color("405b77")))
 	box.add_theme_color_override("font_color", TEXT)
 
 
 func _header(shell: Node) -> void:
-	var bar := _row(shell, INK)
+	var bar := _row(shell, Color("ffffff"))
 	_label(bar, "Map Painter   ", 18, MINT)
 	_option(bar, picker, 162)
 	picker.item_selected.connect(func(i): _show_map(picker.get_item_metadata(i)))
@@ -301,7 +295,7 @@ func _sidebar(parent: Node) -> void:
 				label = label.left(9) + "…"
 		var b := _toggle(tile_grid, "", false, _pick.bind(key), hint)
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(85, 62)
+		b.custom_minimum_size = Vector2(85, 58)
 		b.texture_filter = TEXTURE_FILTER_NEAREST
 		b.draw.connect(_draw_swatch.bind(b, key, label))
 		tiles[key] = b
@@ -321,11 +315,11 @@ func _draw_swatch(b: Button, key: String, label: String) -> void:
 		b.draw_colored_polygon(pts, INK if b.button_pressed else TEXT)
 	else:
 		Tiles.paint(b, key, r)
-	b.draw_string(ThemeDB.fallback_font, Vector2(0, 54), label, HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 14, INK if b.button_pressed else TEXT)
+	b.draw_string(PearlTheme.BOLD, Vector2(0, 52), label, HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 14, INK if b.button_pressed else TEXT)
 
 
 func _tools(parent: Node) -> void:
-	var tools := _row(parent, Color("203249"), 8)
+	var tools := _row(parent, Color("deedf7"), 8)
 	for key in TOOLS:
 		tool_buttons[key] = _toggle(tools, TOOLS[key], key == "brush", _tool.bind(key),
 			{"brush":"Paint a stroke  (B)", "rect":"Drag a filled rectangle  (R)", "fill":"Fill adjacent cells on one layer  (F)", "erase":"Restore this layer  (E)"}[key])
@@ -353,7 +347,7 @@ func _tools(parent: Node) -> void:
 
 
 func _footer(shell: Node) -> void:
-	var row := _row(shell, INK)
+	var row := _row(shell, Color("ffffff"))
 	_config_label(status, "", 14, SUB)
 	status.size_flags_horizontal = SIZE_EXPAND_FILL
 	status.clip_text = true

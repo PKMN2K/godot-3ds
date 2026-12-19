@@ -1,5 +1,7 @@
 extends Control
 ## Desktop authoring only. Games run on the Nintendo 3DS target.
+const ConsoleSkin = preload("shell/console_theme.gd")
+const ProjectMenu = preload("shell/project_menu.gd")
 const AudioEditor = preload("audio_editor.gd")
 const ZoneManager = preload("zone_manager.gd")
 const Navigation = preload("navigation.gd")
@@ -20,6 +22,7 @@ var open_project := ProjectOpen.new()
 var assets := AssetDialog.new()
 var store := Store.new()
 var status := Label.new()
+var inset := MarginContainer.new()
 var body := VBoxContainer.new()
 var nav := Navigation.new()
 var zones
@@ -34,15 +37,22 @@ var active_page := ""
 var last_build := ""
 var large_job := Thread.new()
 var large_progress: AcceptDialog
+var progress_message: Label
 var last_species := ""
 var last_map := ""
 var mode := ""
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
-	var background := ColorRect.new()
-	background.color = Navigation.INK
+	theme = ConsoleSkin.theme_for_studio()
+	get_window().theme = theme
+	get_tree().node_added.connect(_style_window)
+	get_window().title = "Monster Tamer Essentials 3DS"
+	var background := TextureRect.new()
+	background.texture = ConsoleSkin.picture("paper")
+	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	background.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	background.offset_top = 84
 	background.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(background)
 	var shell := VBoxContainer.new()
@@ -51,7 +61,6 @@ func _ready() -> void:
 	add_child(shell)
 	shell.add_child(nav)
 	nav.requested.connect(_navigate)
-	var inset := MarginContainer.new()
 	for side in ["left","right","top","bottom"]:
 		inset.add_theme_constant_override("margin_"+side,10)
 	inset.size_flags_vertical = SIZE_EXPAND_FILL
@@ -59,7 +68,7 @@ func _ready() -> void:
 	inset.add_child(body)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.add_theme_font_size_override("font_size",14)
-	status.add_theme_color_override("font_color",Color("ffd98d"))
+	status.add_theme_color_override("font_color",ConsoleSkin.WARN)
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	shell.add_child(status)
 	add_child(dialog)
@@ -75,6 +84,27 @@ func _ready() -> void:
 		_refresh()
 	else:
 		_opened_project("")
+
+# A Node between the painter and its event dialogs breaks theme inheritance.
+# Give embedded windows their own connection to the same Studio theme.
+func _style_window(child: Node) -> void:
+	if not child is Window or not is_ancestor_of(child):
+		return
+	var w := child as Window
+	w.theme = theme
+	if w is Popup or w.borderless:
+		return
+	w.visibility_changed.connect(_fit_title.bind(w))
+
+func _fit_title(w: Window) -> void:
+	if not w.visible or w.borderless:
+		return
+	var text_width := ceili(ConsoleSkin.BOLD.get_string_size(w.title,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x)
+	var min_width := mini(1176,340+text_width)
+	if w.size.x<min_width:
+		var center_x := w.position.x+w.size.x/2
+		w.size.x = min_width
+		w.position.x = clampi(center_x-w.size.x/2,12,1268-w.size.x)
 
 func _asset_backups() -> void:
 	if _can_leave():
@@ -96,60 +126,23 @@ func _opened_project(message: String) -> void:
 	elif not store.is_card() and not store.is_independent():
 		status.text = "Legacy Fieldkit project open for editing. Game builds require a 3DS source project."
 
+func _chrome(home_screen: bool) -> void:
+	for side in ["left","right","top","bottom"]:
+		inset.add_theme_constant_override("margin_"+side,0 if home_screen else 10)
+	status.visible = not home_screen
+	nav.context_panel.visible = not home_screen
+
 func _home() -> void:
 	_clear()
-	var center := CenterContainer.new()
-	center.size_flags_vertical = SIZE_EXPAND_FILL
-	body.add_child(center)
-	var welcome := VBoxContainer.new()
-	welcome.add_theme_constant_override("separation",16)
-	center.add_child(welcome)
-	var title := Label.new()
-	title.text = "Start a project"
-	title.add_theme_font_size_override("font_size",28)
-	welcome.add_child(title)
-	var choices := HBoxContainer.new()
-	choices.add_theme_constant_override("separation",16)
-	welcome.add_child(choices)
-	for command in ["standalone","source","open"]:
-		var panel := PanelContainer.new()
-		var style := Navigation.box(Navigation.SURFACE,12,22)
-		style.content_margin_top = 22
-		style.content_margin_bottom = 22
-		panel.add_theme_stylebox_override("panel",style)
-		panel.custom_minimum_size.x = 312
-		choices.add_child(panel)
-		var column := VBoxContainer.new()
-		column.add_theme_constant_override("separation",14)
-		panel.add_child(column)
-		var caption := Label.new()
-		caption.text = {"standalone":"Blank project","source":"Omega Ruby","open":"Existing project"}[command]
-		caption.add_theme_font_size_override("font_size",21)
-		column.add_child(caption)
-		var detail := Label.new()
-		detail.text = {"standalone":"Start with a blank map and build a dual-screen .cia without a game image.",
-			"source":"Choose a Rev 2 game image and build a dual-screen .3ds file.",
-			"open":"Choose project.mteproj and recover any missing assets from backups."}[command]
-		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		detail.add_theme_color_override("font_color",Navigation.MUTED)
-		detail.custom_minimum_size.y = 94
-		detail.size_flags_vertical = SIZE_EXPAND_FILL
-		column.add_child(detail)
-		var start := Button.new()
-		start.text = Navigation.SECTIONS.Project[command].trim_suffix("…")
-		start.custom_minimum_size.y = 44
-		start.add_theme_stylebox_override("normal",Navigation.box(Color("264660"),6))
-		start.add_theme_stylebox_override("hover",Navigation.box(Color("32607b"),6))
-		start.add_theme_color_override("font_color",Navigation.ACCENT)
-		start.pressed.connect(_navigate.bind(command))
-		column.add_child(start)
-	var hint := Label.new()
-	hint.text = "Have a backup? Choose Project → Restore checkpoint or Project → Asset backups."
-	hint.add_theme_color_override("font_color",Navigation.MUTED)
-	welcome.add_child(hint)
+	_chrome(true)
+	var home := ProjectMenu.new()
+	home.notice = status
+	home.requested.connect(_navigate)
+	body.add_child(home)
 	nav.mark("")
 
 func _clear() -> void:
+	_chrome(false)
 	_close_world()
 	if active_page in ["pokemon","pokedex"] and is_instance_valid(workspace):
 		last_species = workspace.key
@@ -482,7 +475,7 @@ func _choose(kind: String) -> void:
 
 func _report_large(message: String) -> void:
 	if is_instance_valid(large_progress):
-		large_progress.dialog_text = message
+		progress_message.text = message
 
 func _run_compiler(job: Callable, caption: String) -> bool:
 	if large_job.start(job)!=OK:
@@ -491,19 +484,51 @@ func _run_compiler(job: Callable, caption: String) -> bool:
 	_refresh()
 	large_progress = AcceptDialog.new()
 	large_progress.title = caption
-	large_progress.dialog_text = "Compiling maps and preparing streamed assets…"
+	# A running build cannot be dismissed. Keep the brand inside the panel.
+	var card := VBoxContainer.new()
+	card.add_theme_constant_override("separation",10)
+	var top := HBoxContainer.new()
+	var logo := TextureRect.new()
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.custom_minimum_size = Vector2(194,32)
+	logo.texture = ConsoleSkin.picture("brand")
+	top.add_child(logo)
+	var title_label := Label.new()
+	title_label.size_flags_horizontal = SIZE_EXPAND_FILL
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	title_label.add_theme_font_override("font",ConsoleSkin.BOLD)
+	title_label.add_theme_color_override("font_color",ConsoleSkin.GREEN)
+	title_label.text = caption
+	top.add_child(title_label)
+	card.add_child(top)
+	card.add_child(HSeparator.new())
+	progress_message = Label.new()
+	progress_message.custom_minimum_size = Vector2(516,40)
+	progress_message.size.x = 516
+	progress_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	progress_message.text = "Compiling maps and preparing streamed assets…"
+	progress_message.size_flags_vertical = SIZE_EXPAND_FILL
+	card.add_child(progress_message)
+	var meter := ProgressBar.new()
+	meter.show_percentage = false
+	meter.indeterminate = true
+	meter.custom_minimum_size.y = 7
+	card.add_child(meter)
+	large_progress.add_child(card)
 	large_progress.get_ok_button().hide()
 	large_progress.dialog_close_on_escape = false
 	large_progress.unresizable = true
 	large_progress.exclusive = true
 	large_progress.borderless = true
 	add_child(large_progress)
-	large_progress.popup_centered(Vector2i(520,100))
+	large_progress.popup_centered(Vector2i(554,130))
 	while large_job.is_alive(): await get_tree().process_frame
 	var result = large_job.wait_to_finish()
 	large_progress.hide()
 	large_progress.queue_free()
 	large_progress = null
+	progress_message = null
 	_refresh()
 	return result == true
 

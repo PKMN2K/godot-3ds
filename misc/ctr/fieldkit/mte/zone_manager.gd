@@ -128,7 +128,7 @@ func _layout() -> void:
 	search.text_changed.connect(func(_s): _tree())
 	side.add_child(search)
 	if not native:
-		search.placeholder_text = "Search all maps, groups or #number"
+		search.placeholder_text = "Find a map, group or #ID"
 		page_selector = SpinBox.new()
 		pager = HBoxContainer.new()
 		page_total = Label.new()
@@ -657,24 +657,62 @@ func _on_sheet(id: String) -> bool:
 	return native or (rows[id].number-1)/Z.PAGE_SIZE==(rows[current].number-1)/Z.PAGE_SIZE
 
 func _draw_atlas() -> void:
-	atlas.draw_rect(Rect2(Vector2.ZERO,atlas.size),Nav.INK)
+	var face := Nav.ConsoleArt.surface(Color("f7fcff"),9,Color("afcddd"))
+	atlas.draw_style_box(face,Rect2(Vector2.ZERO,atlas.size))
 	for i in range(1,10):
-		var p := atlas.size*i/10.0
-		atlas.draw_line(Vector2(p.x,0),Vector2(p.x,atlas.size.y),Nav.SURFACE)
-		atlas.draw_line(Vector2(0,p.y),Vector2(atlas.size.x,p.y),Nav.SURFACE)
+		var q := atlas.size*i/10.0
+		atlas.draw_line(Vector2(q.x,1),Vector2(q.x,atlas.size.y-1),Color("d1e6f4"))
+		atlas.draw_line(Vector2(1,q.y),Vector2(atlas.size.x-1,q.y),Color("d1e6f4"))
 	var p := _pos(current)
+	var visible_ids := []
+	for id in rows:
+		if _on_sheet(id):
+			visible_ids.append(id)
 	for d in rows[current].doors:
 		var key = d.split(",")[2]
-		if rows.has(key) and _on_sheet(key): atlas.draw_line(p,_pos(key),Color("ffc778"),2,true)
-	for id in rows:
-		if not _on_sheet(id): continue
-		atlas.draw_circle(_pos(id),4,Nav.MUTED if rows[id].indoor else Nav.ACCENT)
-	atlas.draw_circle(p,9,Color("ffc778"))
-	atlas.draw_circle(p,4,Nav.INK)
-	var font := get_theme_default_font()
-	var label := _title(current)
-	var width := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
-	atlas.draw_string(font,Vector2(clampf(p.x-width*0.5,2,maxf(2,atlas.size.x-width-2)),p.y+27 if p.y<32 else p.y-13),label,HORIZONTAL_ALIGNMENT_LEFT,-1,16,Nav.TEXT)
+		if rows.has(key) and _on_sheet(key):
+			atlas.draw_line(p,_pos(key),Color("f4bd78"),4,true)
+			atlas.draw_line(p,_pos(key),Color("dc7825"),1.5,true)
+	var blocked := []
+	for id in visible_ids:
+		var anchor := _pos(id)
+		atlas.draw_circle(anchor,7,Color.WHITE,true,-1,true)
+		atlas.draw_circle(anchor,5,Nav.MUTED if rows[id].indoor else Nav.ACCENT,true,-1,true)
+		if visible_ids.size()<=24:
+			blocked.append(Rect2(anchor-Vector2(10,10),Vector2(20,20)))
+	atlas.draw_circle(p,12,Color.WHITE,true,-1,true)
+	atlas.draw_circle(p,10,Color("e78129"),true,-1,true)
+	atlas.draw_circle(p,5,Color.WHITE,true,-1,true)
+	# Keep the selected pin readable on dense map sheets.
+	_pin_label(current,blocked)
+	if visible_ids.size()<=24:
+		for id in visible_ids:
+			if id!=current: _pin_label(id,blocked)
+
+func _pin_label(id: String, blocked: Array) -> void:
+	var focus := id==current
+	var font := Nav.ConsoleArt.BOLD
+	var label := _title(id)
+	var size_px := 15 if focus else 14
+	var width := minf(atlas.size.x-12,font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,size_px).x+18)
+	var pin := _pos(id)
+	var x := clampf(pin.x-width*0.5,5,atlas.size.x-width-5)
+	for y in [pin.y-41,pin.y+15]:
+		if y<3 or y+26>atlas.size.y-3: continue
+		var box := Rect2(x,y,width,26)
+		var free_space := true
+		if not focus:
+			for r in blocked:
+				if box.grow(2).intersects(r):
+					free_space = false
+					break
+		if not free_space: continue
+		var background := Color("b9f5e6") if focus else Color("fffffffa")
+		var edge := Color("3dbead") if focus else Color("bcd4e6")
+		atlas.draw_style_box(Nav.ConsoleArt.surface(background,7,edge),box)
+		atlas.draw_string(font,box.position+Vector2(9,18),label,HORIZONTAL_ALIGNMENT_LEFT,width-18,size_px,Nav.TEXT)
+		blocked.append(box)
+		break
 
 func _send(op: String, args: Array, focus: String) -> void:
 	var strings := []
