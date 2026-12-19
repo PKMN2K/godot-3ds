@@ -369,7 +369,9 @@ def package(pory, godot, tools, output, jar, runtime):
                     continue
                 if not f.is_file() or f.is_symlink() or any(x.startswith(".") for x in rel.parts):
                     continue
-                if not (prefix == "fieldkit" and rel.parts[:2] == ("mte", "shell") and f.suffix.lower() in (".ttf", ".png")) and f.suffix.lower() not in (
+                if not (
+                    prefix == "fieldkit" and rel.parts[:2] == ("mte", "shell") and f.suffix.lower() in (".ttf", ".png")
+                ) and f.suffix.lower() not in (
                     ".gd",
                     ".tscn",
                     ".json",
