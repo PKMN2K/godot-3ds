@@ -74,7 +74,7 @@ static void locate_walker(void) {
 	}
 	step = 0;
 	running = false;
-	walk = (Walker){ .stamp = motion_clock, .preset = viewPreset, .view = views[viewPreset], .x = game.x, .z = game.y, .focus_x = game.x, .focus_z = game.y, .follow = .15f, .heading = face * 1.57079633f, .course = face * 1.57079633f };
+	walk = (Walker){ .stamp = motion_clock, .view = views[viewPreset], .preset = viewPreset, .x = float(game.x), .z = float(game.y), .focus_x = float(game.x), .focus_z = float(game.y), .follow = .15f, .heading = face * 1.57079633f, .course = face * 1.57079633f };
 }
 static void follow_player(void) {
 	if (walk.preset != viewPreset) {

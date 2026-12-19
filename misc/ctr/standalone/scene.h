@@ -35,8 +35,8 @@
 // The stock dual-screen startup reserves 4 MiB of GPU-visible linear memory.
 // Request a larger share for this application only, before the SDK splits it.
 extern u32 __ctru_linear_heap_size;
-extern void __real___system_allocateHeaps(void);
-void __wrap___system_allocateHeaps(void) {
+extern "C" void __real___system_allocateHeaps(void);
+extern "C" void __wrap___system_allocateHeaps(void) {
 	__ctru_linear_heap_size = 28 << 20;
 	__real___system_allocateHeaps();
 }
@@ -148,7 +148,7 @@ static C3D_Tex *sheet(int id, const Art *a) {
 	if (!textureInit(tex, w, h, 1, impact ? GPU_RGBA4 : GPU_RGBA5551)) {
 		return NULL;
 	}
-	u16 *data = tex->data;
+	u16 *data = static_cast<u16 *>(tex->data);
 	for (int j = 0; j < h; j++) {
 		for (int i = 0; i < w; i++) {
 			Pixel c = a->pixels[(j * a->h / h) * a->w + (i * a->w / w)];
@@ -186,7 +186,7 @@ static int graphics_init(void) {
 	if (locModel < 0 || locCamera < 0 || locTint < 0 || locPaint < 0) {
 		return 0;
 	}
-	stream = linearAlloc(CAPACITY * sizeof(WorldVertex));
+	stream = static_cast<WorldVertex *>(linearAlloc(CAPACITY * sizeof(WorldVertex)));
 	if (!stream || !textureInit(&paper, 8, 8, 0, GPU_RGBA5551) || !textureInit(&overlay, 512, 256, 0, GPU_RGBA5551)) {
 		return 0;
 	}
@@ -205,7 +205,7 @@ static int graphics_init(void) {
 	}
 	C3D_TexEnv *env = C3D_GetTexEnv(0);
 	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
+	C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
 	C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
 	C3D_CullFace(GPU_CULL_NONE);
 	C3D_AlphaTest(true, GPU_GREATER, 10);
@@ -290,7 +290,9 @@ static void begin_scene(void) {
 		{ 1, 1, 1 }, { .68f, .78f, .89f }, { 1, .96f, .81f }, { .92f, .96f, 1 }, { 1, .82f, .59f }, { .82f, .92f, .92f }
 	};
 	const float *l = lights[m->lighting], *s = sky_light[weather[game.map]];
-	uniform(locTint, l[0] * s[0], l[1] * s[1], l[2] * s[2], 1);
+	float light = mode != BATTLE && dark_cave() && !illuminated ? .30f : 1.f;
+	bool submerged = areas[game.map].underwater && mode != BATTLE;
+	uniform(locTint, l[0] * s[0] * light * (submerged ? .65f : 1.f), l[1] * s[1] * light * (submerged ? .9f : 1.f), l[2] * s[2] * light, 1);
 	transform(0, 0, 0, 0, 1);
 	uniform(locPaint, 0, 0, 1.f / 255, 0);
 	skin_count = 0;
@@ -303,7 +305,7 @@ static void begin_scene(void) {
 static void end_scene(Pixel *lcd) {
 	if (showHud) {
 		vertexLimit = CAPACITY;
-		u16 *dst = overlay.data;
+		u16 *dst = static_cast<u16 *>(overlay.data);
 		for (int x = 0; x < 400; x++) {
 			for (int y = 0; y < 240; y++) {
 				dst[tileOffset(x, 255 - y, 512)] = rgba5551(hud[lcd_index(x, y)]);
@@ -319,7 +321,7 @@ static void end_scene(Pixel *lcd) {
 	}
 	GSPGPU_FlushDataCache(stream + staticEnd, (cursor3d - staticEnd) * sizeof(WorldVertex));
 	C3D_FrameEnd(GX_CMDLIST_FLUSH);
-	C3D_SyncDisplayTransfer(screen->frameBuf.colorBuf, GX_BUFFER_DIM(240, 400), (u32 *)lcd, GX_BUFFER_DIM(240, 400), GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB565));
+	C3D_SyncDisplayTransfer(static_cast<u32 *>(screen->frameBuf.colorBuf), GX_BUFFER_DIM(240, 400), (u32 *)lcd, GX_BUFFER_DIM(240, 400), GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB565));
 	top = lcd;
 }
 
@@ -539,7 +541,7 @@ static int prepare_meshes(void) {
 		if (paged_world && rig->bones) {
 			unsigned vertices = 3 * art[id].count;
 			unsigned bytes = vertices * sizeof(Influence);
-			Influence *active = malloc(bytes);
+			Influence *active = static_cast<Influence *>(malloc(bytes));
 			if (!active || !stream_read(partner_data[id].weights, active, bytes) || !valid_weights(active, vertices, rig->bones)) {
 				free(active);
 				return 0;
@@ -1085,11 +1087,11 @@ static int ramp_direction(const Map *m, int x, int z) {
 	}
 	return -1;
 }
-static float height_at(const Map *m, float x, float z) {
+static float height_at(const Map *m, float x, float z, bool water = travel == 4) {
 	int i = floorf(x + .5f), j = floorf(z + .5f);
 	float y = surface(land(m, i, j), x - i, z - j);
 	if (i >= 0 && j >= 0 && i < m->w && j < m->h) {
-		if (travel != 4) {
+		if (!water) {
 			if (cell(m, i, j)->reserved >= 2) {
 				return DECK_Y;
 			}
@@ -1456,6 +1458,13 @@ static void scenery(const Map *m) {
 				quad(pt(px - w, -.37f, pz), pt(px, -.37f, pz - .031f), pt(px + w, -.37f, pz), pt(px, -.37f, pz + .024f), 0xabe4eed3);
 			}
 			int prop = c->detail;
+			if (prop == 12) {
+				float y = surface(id, 0, 0);
+				for (int k = 0; k < 3; k++) {
+					puff(x + .18f * k - .2f, y + .015f, z + .15f * (k % 2), .18f, .036f, .09f, 0xd9ac66, 1);
+				}
+				continue;
+			}
 			if (rail(prop) || slope(prop)) {
 				track_shape(prop, x, surface(id, 0, 0), z);
 			} else if (prop) {
@@ -1513,14 +1522,14 @@ static void event_shapes(const Map *m, float player_x, float player_z) {
 		float advance = (j == alert_event && (mode == APPROACH || mode == MESSAGE)) ? approach_offset() : 0;
 		float x = v->x + v->sx * advance, z = v->y + v->sy * advance;
 		if (j == alert_event && mode == APPROACH && advance == 0) {
-			float h = height_at(m, x, z) + 1.82f;
+			float h = height_at(m, x, z, event_layer(v) == 2 || (event_layer(v) == 3 && travel == 4)) + 1.82f;
 			taper(x, h + .13f, z, .036f, .036f, .34f, .09f, 0xff5538);
 			puff(x, h, z, .067f, .067f, .067f, 0xff5538, 2);
 		}
 		if (!visible(x, z, 1.8f)) {
 			continue;
 		}
-		float y = height_at(m, x, z);
+		float y = height_at(m, x, z, event_layer(v) == 2 || (event_layer(v) == 3 && travel == 4));
 		if (v->kind == WARP) {
 			taper(x, y, z, .438f, .438f, .052f, .43f, 0x305672);
 			disc(x, y + .06f, z, .374f, .374f, ink(0x66efd2));
@@ -1560,7 +1569,7 @@ static void event_shapes(const Map *m, float player_x, float player_z) {
 			continue;
 		}
 		float phase = alert && mode == APPROACH && offset > 0 ? sinf(offset * 3.14159265f) + .0001f : 0;
-		draw_person(v->art, style, x, height_at(m, x, z), z, yaw, phase, fabsf(phase), speaking);
+		draw_person(v->art, style, x, height_at(m, x, z, event_layer(v) == 2 || (event_layer(v) == 3 && travel == 4)), z, yaw, phase, fabsf(phase), speaking);
 	}
 }
 // Two crossed strips keep a thin rod or line visible as the camera turns.
@@ -1569,7 +1578,7 @@ static void strand(Point a, Point b, float w, uint32_t color) {
 	quad(pt(a.x, a.y - w, a.z - w), pt(a.x, a.y + w, a.z + w), pt(b.x, b.y + w, b.z + w), pt(b.x, b.y - w, b.z - w), ink(color));
 }
 static float cast_fraction(void) {
-	return fishing.bite ? 1.f : fminf(1.f, (float)fishing_ticks() / CAST_TICKS);
+	return fishing.bite ? 1.f : fminf(1.f, (float)fishing_ticks() / float(CAST_TICKS));
 }
 static float rod_lift(void) {
 	if (fishing.bite) {
@@ -1919,7 +1928,7 @@ static bool prepare_partners(bool group, int near_id, int far_id) {
 	}
 	drop_partners();
 	if (!weights) {
-		weights = malloc(LANES * 3 * 8192 * sizeof(Influence));
+		weights = static_cast<Influence *>(malloc(LANES * 3 * 8192 * sizeof(Influence)));
 		if (!weights) {
 			return false;
 		}

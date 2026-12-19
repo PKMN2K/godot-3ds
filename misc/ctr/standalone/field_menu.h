@@ -84,7 +84,126 @@ static void open_shortcuts(void) {
 		mode = QUICK_MENU;
 	}
 }
+struct MemberOption {
+	int action;
+	Text name;
+};
+enum { LEAD_PARTY = ACTION_COUNT,
+	USE_DIG,
+	USE_TELEPORT,
+	USE_FLASH,
+	USE_SCENT };
+static MemberOption member_options[5];
+static int member_count;
+static int menu_length() {
+	return mode == PARTY_ACTIONS ? member_count : mode == FIELD_MENU ? 6
+																	 : shortcut_count;
+}
+static void open_partner_actions() {
+	const Partner *p = roster.team + choice;
+	menu_cursor = 0;
+	member_count = 1;
+	member_options[0] = { LEAD_PARTY, "Make lead" };
+	for (int i = 0; i < slots(p); i++) {
+		const Move *move = technique(p, i);
+		int action = -1;
+		for (int j = 0; j <= USE_DIVE; j++) {
+			if (field_move[j] == move->serial) {
+				action = j;
+			}
+		}
+		switch (move->serial) {
+			case 91:
+				action = USE_DIG;
+				break;
+			case 100:
+				action = USE_TELEPORT;
+				break;
+			case 148:
+				action = USE_FLASH;
+				break;
+			case 230:
+				action = USE_SCENT;
+				break;
+		}
+		if (action >= 0) {
+			member_options[member_count++] = { action, move->name };
+		}
+	}
+	mode = PARTY_ACTIONS;
+}
+static void use_member_action(int action) {
+	const Map *m = maps + game.map;
+	mode = FIELD;
+	if (action <= USE_DIVE && !eligible(action, choice)) {
+		say(action_name[action], "This field move is locked.", PARTY);
+		return;
+	}
+	switch (action) {
+		case LEAD_PARTY:
+			if (roster.team[choice].hp) {
+				swap_partner(choice);
+			} else {
+				say("Party", "Choose a healthy partner.", PARTY);
+			}
+			return;
+		case USE_SURF:
+			if (can_board()) {
+				board(choice);
+				return;
+			}
+			break;
+		case USE_FLY:
+			if (m->flags & FLY_OUT) {
+				open_atlas();
+				fly_only = true;
+				int first = atlas_next(0, 1);
+				if (first >= 0) {
+					destination = first;
+					return;
+				}
+			}
+			break;
+		case USE_DIG:
+		case USE_TELEPORT: {
+			bool dig = action == USE_DIG;
+			if (dig ? !(m->flags & ROPE_OK) : ((m->flags & INDOORS) || areas[game.map].underwater || m->backdrop == 2)) {
+				break;
+			}
+			int to = dig ? m->return_map : checkpoint;
+			if (dig && to == game.map) {
+				break;
+			}
+			set_travel(0, false);
+			enter_map(to, maps[to].x, maps[to].y, false);
+			return;
+		}
+		case USE_FLASH:
+			if (!dark_cave() || illuminated) {
+				break;
+			}
+			illuminated = true;
+			say("Flash", "The cave lit up!", FIELD);
+			return;
+		case USE_SCENT:
+			lure_horde();
+			return;
+		default:
+			if (ask_field_move(action, choice)) {
+				return;
+			}
+	}
+	say("Party", "That move cannot be used here.", PARTY);
+}
 static void confirm_choice(void) {
+	if (mode == REPEL_CONFIRM) {
+		if (repel_item >= 0 && game.stock[repel_item] && items[repel_item].effect == REPEL && !field_log.repel) {
+			game.stock[repel_item]--;
+			field_log.repel = items[repel_item].param;
+		}
+		mode = FIELD;
+		return;
+	}
 	if (mode == USE_CONFIRM) {
 		perform_field_move();
 		return;
@@ -130,7 +249,7 @@ static void menu_input(uint32_t down, int tx, int ty) {
 	}
 	bool touch = (down & KEY_TOUCH) && tx >= 12 && tx < 308;
 	if (down & KEY_B || (touch && ty >= 204)) {
-		mode = FIELD;
+		mode = mode == PARTY_ACTIONS ? PARTY : FIELD;
 		return;
 	}
 	if (mode >= SAVE_CONFIRM) {
@@ -146,7 +265,7 @@ static void menu_input(uint32_t down, int tx, int ty) {
 		}
 		return;
 	}
-	int n = mode == FIELD_MENU ? 6 : shortcut_count;
+	int n = menu_length();
 	if (touch && ty >= 34 && ty < 34 + 28 * n) {
 		menu_cursor = (ty - 34) / 28;
 		down |= KEY_A;
@@ -158,6 +277,10 @@ static void menu_input(uint32_t down, int tx, int ty) {
 		menu_cursor = (menu_cursor + 1) % n;
 	}
 	if (!(down & KEY_A)) {
+		return;
+	}
+	if (mode == PARTY_ACTIONS) {
+		use_member_action(member_options[menu_cursor].action);
 		return;
 	}
 	if (mode == QUICK_MENU) {

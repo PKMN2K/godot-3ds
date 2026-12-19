@@ -223,7 +223,7 @@ static int resolve_abilities(int side, AbilityEvent event, RuleChain *chain) {
 	}
 	const Ability *ability = ability_of(holder);
 	ActivationLimits *limits = side ? &rival_limits : party_limits;
-	const AbilityRule *rule = ability->rules;
+	const AbilityRule *rule = static_cast<const AbilityRule *>(ability->rules);
 	for (int i = 0; i < ability->count; i++, rule = next_rule(rule)) {
 		uint8_t bit = 1u << i;
 		if (rule->event != event.event || (chain->fired[side] & bit) || (limits->used[rule->limit] & bit) ||
@@ -247,7 +247,8 @@ static int resolve_abilities(int side, AbilityEvent event, RuleChain *chain) {
 	return event.value;
 }
 static int ability_event(int side, int event, const Move *move, int match, bool critical, int value) {
-	return resolve_abilities(side, (AbilityEvent){ .event = event, .move = move, .match = match, .critical = critical, .value = value }, &(RuleChain){ 0 });
+	RuleChain fresh = {};
+	return resolve_abilities(side, (AbilityEvent){ .event = event, .move = move, .match = match, .critical = critical, .value = value }, &fresh);
 }
 static void trigger_ability(int side, int event) {
 	ability_event(side, event, NULL, 0, false, 0);

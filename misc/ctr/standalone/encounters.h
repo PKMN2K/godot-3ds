@@ -62,7 +62,8 @@ static int step_rate(const Map *m, int method) {
 		pacing.method = method;
 	}
 	pacing.steps = min2(65535, pacing.steps + 1);
-	const EncounterCurve *c = curves + m->curves[method];
+	const EncounterCurve *c = curves + m->curves[method == SEAWEED ? int(GRASS) : method == DEEP_SAND ? int(CAVE)
+																									  : method];
 	if (pacing.post && pacing.steps <= c->grace) {
 		return 0;
 	}
@@ -186,6 +187,17 @@ static int wild_level(const Map *m, int row, int traits) {
 static bool blocked_group(int highest, int traits, bool repelling, bool forced) {
 	return !forced && ((repelling && lead.level > highest) || ((traits & WILD_DETER) && lead.level >= highest + 5));
 }
+// Only the three rod methods get fishing bonuses. Keep the original
+// four presentation categories separate from the encounter table keys.
+static int battle_habitat(int method) {
+	if (method == SEAWEED) {
+		return SURF;
+	}
+	if (method == SMASH_ROCK || method == DEEP_SAND) {
+		return CAVE;
+	}
+	return bound(method, GRASS, FISH);
+}
 static bool begin_wild(int row, int traits, bool repelling, bool forced) {
 	const Map *m = maps + game.map;
 	int code = m->methods ? m->methods[row] : 0;
@@ -204,7 +216,7 @@ static bool begin_wild(int row, int traits, bool repelling, bool forced) {
 	trainer_id = -1;
 	party_index = 0;
 	reset_search(true);
-	wild_kind = min2(habitat(m, row), FISH);
+	wild_kind = battle_habitat(habitat(m, row));
 	wild_group = (code >> 2) & 3;
 	wild_guest = encounter_guest(code);
 	challenge(m->wild[row].id, plan.levels[0], &plan);
@@ -213,14 +225,23 @@ static bool begin_wild(int row, int traits, bool repelling, bool forced) {
 static bool meet_wild(int method, bool repelling) {
 	int traits = wild_traits();
 	int row = wild_row(maps + game.map, method, traits);
-	return row >= 0 && begin_wild(row, traits, repelling, method >= FISH);
+	return row >= 0 && begin_wild(row, traits, repelling, method >= FISH && method <= SUPER_ROD);
 }
 static int ground_method(const Cell *c) {
 	if (rail(c->detail) || slope(c->detail)) {
 		return -1;
 	}
 	if (c->reserved) {
-		return travel == 4 ? SURF : -1;
+		if (travel != 4) {
+			return -1;
+		}
+		if (areas[game.map].underwater) {
+			return c->detail == 11 ? SEAWEED : -1;
+		}
+		return SURF;
+	}
+	if (c->detail == 12) {
+		return DEEP_SAND;
 	}
 	if (c->detail == 11) {
 		return GRASS;

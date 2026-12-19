@@ -35,7 +35,7 @@ build/app.elf: $(OBJS) app.ld
 
 build/obj/play.o: FORCE
 	@mkdir -p $(@D)
-	$(CC) $(FLAGS) -Wall -c "$(PLAY)" -o $@
+	$(CC) $(FLAGS) $(PLAYFLAGS) -Wall -c "$(PLAY)" -o $@
 
 build/obj/runtime.o: runtime.c runtime.h
 	@mkdir -p $(@D)

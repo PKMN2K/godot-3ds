@@ -58,7 +58,7 @@ static bool map_directory(int id, bool modern) {
 	MapPage *p = &pages[id];
 	m->n = bounded(0, event_stride());
 	m->ne = bounded(0, 128);
-	m->event_index = take(m->n * sizeof(uint32_t));
+	m->event_index = static_cast<const uint32_t *>(take(m->n * sizeof(uint32_t)));
 	if (!m->event_index) {
 		return false;
 	}
@@ -92,8 +92,8 @@ static bool extended_object(unsigned descriptor) {
 static bool read_objects(Map *m) {
 	m->model_count = bounded(0, MAP_MODELS);
 	m->placement_count = bounded(0, m->w * m->h);
-	m->palette = take(m->model_count * sizeof(ObjectBrush));
-	m->placements = take(m->placement_count * sizeof(uint32_t));
+	m->palette = static_cast<const ObjectBrush *>(take(m->model_count * sizeof(ObjectBrush)));
+	m->placements = static_cast<const uint32_t *>(take(m->placement_count * sizeof(uint32_t)));
 	if (!m->palette || !m->placements || failures || m->model_count > m->placement_count) {
 		return false;
 	}
@@ -138,7 +138,7 @@ static bool read_objects(Map *m) {
 }
 
 static bool read_page(Map *m, bool modern) {
-	m->cells = take(m->w * m->h * sizeof(Cell));
+	m->cells = static_cast<const Cell *>(take(m->w * m->h * sizeof(Cell)));
 	if (!m->cells) {
 		return 0;
 	}
@@ -151,7 +151,7 @@ static bool read_page(Map *m, bool modern) {
 		if (track && (c->wall || c->reserved || ground_kind[c->ground] == 5 || !(m->flags & BIKE_OK) || j == m->y * m->w + m->x)) {
 			return 0;
 		}
-		if (!ground_kind[c->ground] || (!track && c->detail && (c->detail < 7 || c->detail > 11))) {
+		if (!ground_kind[c->ground] || (!track && c->detail && (c->detail < 7 || c->detail > 12))) {
 			return 0;
 		}
 	}
@@ -160,7 +160,7 @@ static bool read_page(Map *m, bool modern) {
 	}
 	if (!paged_world) {
 		m->n = bounded(0, event_stride());
-		if (m->n && !(m->events = calloc(m->n, sizeof(Event)))) {
+		if (m->n && !(m->events = static_cast<Event *>(calloc(m->n, sizeof(Event))))) {
 			return false;
 		}
 	}
@@ -179,8 +179,11 @@ static bool read_page(Map *m, bool modern) {
 		v->art = bounded(0, art_count);
 		v->sx = bounded(-1, v->kind == WARP ? 65535 : 1);
 		v->sy = bounded(-1, v->kind == WARP ? 65535 : 1);
-		v->range = bounded(0, v->kind == WARP ? 257 : 768);
-		if (v->kind == WARP && v->range == 257 && ((v->sx & 255) > (v->sx >> 8) || (v->sy & 255) > (v->sy >> 8) || v->sx >> 8 >= m->w || v->sy >> 8 >= m->h)) {
+		v->range = bounded(0, 8191);
+		if ((v->range & 1023) > (v->kind == WARP ? 257 : 768) || ((v->range & 4096) && v->kind != HEAL)) {
+			return false;
+		}
+		if (v->kind == WARP && (v->range & 1023) == 257 && ((v->sx & 255) > (v->sx >> 8) || (v->sy & 255) > (v->sy >> 8) || v->sx >> 8 >= m->w || v->sy >> 8 >= m->h)) {
 			return false;
 		}
 		v->name = text();
@@ -195,8 +198,8 @@ static bool read_page(Map *m, bool modern) {
 	if (!paged_world) {
 		m->ne = bounded(0, 128);
 	}
-	m->wild = take(m->ne * sizeof(Encounter));
-	m->methods = modern ? take(m->ne * sizeof(int)) : NULL;
+	m->wild = static_cast<const Encounter *>(take(m->ne * sizeof(Encounter)));
+	m->methods = modern ? static_cast<const int *>(take(m->ne * sizeof(int))) : NULL;
 	if (!m->wild || (modern && !m->methods)) {
 		return 0;
 	}
@@ -249,7 +252,7 @@ static bool fetch_map(int id) {
 		return false;
 	}
 	// Keep decoded records and the data they point into in one allocation.
-	p->data = malloc(p->bytes + m->n * sizeof(Event));
+	p->data = static_cast<uint8_t *>(malloc(p->bytes + m->n * sizeof(Event)));
 	if (!p->data || !stream_read(p->offset, p->data, p->bytes)) {
 		stream_error = true;
 		release_map(id);

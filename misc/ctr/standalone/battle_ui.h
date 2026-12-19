@@ -446,7 +446,9 @@ static void battle(void) {
 			// Move templates use a dark PP band below a light name strip.
 			Pixel pp_ink = themed ? WHITE : fg;
 			center(bottom, x + 75, y + 8, m->name, 1, fg, 22);
-			if (m == &fallback) {
+			if (menu == LEARN && protected_move(m->serial)) {
+				snprintf(s, sizeof s, "HM - protected");
+			} else if (m == &fallback) {
 				snprintf(s, sizeof s, "No PP left");
 			} else if ((unsigned)m->type < 18 && ui_put(bottom, UI_TYPE_NORMAL + m->type, x + 12, y + 20)) {
 				snprintf(s, sizeof s, "PP %d/%d", p->pp[i], m->pp);

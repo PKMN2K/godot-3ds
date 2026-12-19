@@ -29,7 +29,7 @@
 /**************************************************************************/
 
 #define play application_play
-#include "../game.c"
+#include "../game.cpp"
 #undef play
 
 // Run against the route built by multi_battle_test.gd on the actual ARM runtime.
@@ -842,7 +842,7 @@ static void exercise_tactics(void) {
 	d = &unit_at(0)->p;
 	teach(&a->p, 0, serial_index(33));
 	a->p.training.known[1] = 0;
-	TrainerOption o = { .slot = 0, .target = d, .factor = 4, .hit = d->hp };
+	TrainerOption o = { .target = d, .slot = 0, .factor = 4, .hit = d->hp };
 	for (int i = 229; i <= 230; i++) {
 		decision_ticket(256, i);
 		REQUIRE(trainer_score(AI_STRONG, &a->p, &o, o.hit, 0, true, 0) == (i < 230 ? 103 : 100));
@@ -1001,7 +1001,7 @@ static void verify_multi(void) {
 	}
 	say(problem ? "Multi check failed" : "Multi checks passed", line, FIELD);
 }
-int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
+extern "C" int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	int r = application_play(upper, lower, 0, -1, -1);
 	if (frame == 6) {
 		verify_multi();

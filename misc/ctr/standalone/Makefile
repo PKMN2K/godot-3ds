@@ -15,18 +15,23 @@ OBJECTS := $(addprefix build/c3d-,$(addsuffix .o,$(MODULES))) \
            $(addprefix build/driver-,$(addsuffix .o,$(DRIVERS))) build/shader.o \
            build/cfgu.o build/dsp.o build/ndsp.o build/ndsp-channel.o build/ndsp-filter.o
 
-PLAY_SOURCE := game.c
+PLAY_SOURCE := game.cpp
 APP_DIR := build
 
-.PHONY: all clean sdk parity-checks ability-checks field-checks multi-checks stream-checks capacity-checks scenery-checks
+.PHONY: all clean sdk parity-checks ability-checks field-checks multi-checks stream-checks capacity-checks scenery-checks defaults-checks
 all: sdk build/field.shbin
 	$(MAKE) build/renderer.a
 	$(MAKE) -C $(DUAL) build/app.elf PLAY=../standalone/$(PLAY_SOURCE) \
+		PLAYFLAGS="-x c++ -std=gnu++20 -fno-exceptions -fno-rtti -fno-threadsafe-statics" \
 		CPPFLAGS="-I../standalone/build/citro3d/include" \
 		EXTRA="-Wl,--wrap=__system_allocateHeaps -Wl,--whole-archive ../standalone/build/renderer.a -Wl,--no-whole-archive"
 	cp $(DUAL)/build/app.elf $(APP_DIR)/mte.elf
 
 # Keep the diagnostic runtime separate from anything used by Studio.
+defaults-checks:
+	mkdir -p build/defaults-checks
+	$(MAKE) all PLAY_SOURCE=tests/defaults_checks.cpp APP_DIR=build/defaults-checks
+
 parity-checks:
 	mkdir -p build/parity-checks
 	$(MAKE) all PLAY_SOURCE=tests/parity_checks.c APP_DIR=build/parity-checks

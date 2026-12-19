@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  game.c                                                                */
+/*  game.cpp                                                              */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -29,11 +29,10 @@
 /**************************************************************************/
 
 // Native standalone games use the existing dual_runtime initialization and both LCDs.
+extern "C" {
 #include "runtime.h"
-#include <3ds/os.h>
-#include <3ds/services/fs.h>
-#include <3ds/services/hid.h>
-#include <3ds/svc.h>
+}
+#include <3ds.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -255,12 +254,12 @@ static Text text(void) {
 	if (failures) {
 		return "";
 	}
-	const uint8_t *stop = memchr(cursor, 0, end_data - cursor);
+	const uint8_t *stop = static_cast<const uint8_t *>(memchr(cursor, 0, end_data - cursor));
 	if (!stop || stop - cursor > 2047) {
 		failures = 1;
 		return "";
 	}
-	Text str = take(((size_t)(stop - cursor) + 4) & ~(size_t)3);
+	Text str = static_cast<Text>(take(((size_t)(stop - cursor) + 4) & ~(size_t)3));
 	return str ? str : "";
 }
 static int read_all(Handle h, uint32_t offset, void *buf, uint32_t size) {
@@ -320,7 +319,7 @@ static int open_world(void) {
 		void *data = malloc(record[4]);
 		ok = data && read_all(h, header[9], data, record[4]);
 		if (ok) {
-			cursor = data;
+			cursor = static_cast<const uint8_t *>(data);
 			end_data = cursor + record[4];
 		} else {
 			free(data);
@@ -418,13 +417,14 @@ static bool read_ui(void) {
 		if (failures || ui_pixels[id] || ui_size[id][0] != w || ui_size[id][1] != h) {
 			return false;
 		}
-		ui_pixels[id] = take(w * h * 4);
+		ui_pixels[id] = static_cast<const uint8_t *>(take(w * h * 4));
 		if (!ui_pixels[id]) {
 			return false;
 		}
 	}
 	return true;
 }
+static bool read_defaults();
 static int load_world(void) {
 	uint32_t format = open_world() ? word() : 0;
 	paged_world = format == ZONE_MAGIC;
@@ -527,8 +527,8 @@ static int load_world(void) {
 		if (paged_world) {
 			continue;
 		}
-		a->pixels = take((a->w * a->h * 2 + 3) & ~3);
-		a->faces = take(a->count * sizeof(Face));
+		a->pixels = static_cast<const Pixel *>(take((a->w * a->h * 2 + 3) & ~3));
+		a->faces = static_cast<const Face *>(take(a->count * sizeof(Face)));
 	}
 	last_art = art_count;
 	if (large_build && !read_partners()) {
@@ -569,7 +569,7 @@ static int load_world(void) {
 	num_types = bounded(18, MAX_TYPES);
 	for (int i = 0; i < num_types; i++) {
 		elements[i] = text();
-		matchup[i] = take((num_types + 3) & ~3);
+		matchup[i] = static_cast<const uint8_t *>(take((num_types + 3) & ~3));
 		if (!matchup[i]) {
 			return 0;
 		}
@@ -668,7 +668,7 @@ static int load_world(void) {
 			}
 			s->weight = bounded(1, 65535);
 			s->egg_count = bounded(0, 64);
-			s->egg = take(sizeof(int) * s->egg_count);
+			s->egg = static_cast<const int *>(take(sizeof(int) * s->egg_count));
 			if (!s->egg) {
 				return 0;
 			}
@@ -713,7 +713,7 @@ static int load_world(void) {
 		s->types_id[1] = bounded(-1, num_types - 1);
 		s->reward = bounded(1, 9999);
 		s->n = bounded(1, 64);
-		s->learn = take(s->n * sizeof(Technique));
+		s->learn = static_cast<const Technique *>(take(s->n * sizeof(Technique)));
 		if (!s->learn) {
 			return 0;
 		}
@@ -795,7 +795,7 @@ static int load_world(void) {
 			return 0;
 		}
 	}
-	if (failures || !read_evolutions() || ((format == MOTION_MAGIC || (modern && bounded(0, 1))) && !read_motions()) || !read_field_actions() || !read_audio() || cursor != end_data) {
+	if (failures || !read_evolutions() || ((format == MOTION_MAGIC || (modern && bounded(0, 1))) && !read_motions()) || !read_field_actions() || !read_defaults() || !read_audio() || cursor != end_data) {
 		return 0;
 	}
 	if (large_build) {
@@ -845,6 +845,8 @@ static int move_for(int id, int level, int i) {
 	return species[id].learn[max2(0, n - 4) + i % min2(n, 4)].move;
 }
 static int roll(int limit);
+static int face;
+#include "field_defaults.h"
 #include "party.h"
 
 // Access checks use the current party and its save layout.
@@ -1115,7 +1117,9 @@ enum { TITLE,
 	JOURNAL,
 	FIELD_MENU,
 	QUICK_MENU,
+	PARTY_ACTIONS,
 	SAVE_CONFIRM,
+	REPEL_CONFIRM,
 	LOAD_CONFIRM,
 	ESCAPE_CONFIRM,
 	USE_CONFIRM,
@@ -1123,7 +1127,7 @@ enum { TITLE,
 	CASCADE,
 	TREAT };
 static int strikeFrame = -100;
-static int mode = TITLE, follow = FIELD, choice, face, step, stepTicks = 7;
+static int mode = TITLE, follow = FIELD, choice, step, stepTicks = 7;
 static int trainer_id = -1, party_index, move_index;
 static int speaker_event = -1, opponent_actor, arrival_samples;
 // Scale once per update. A sample is SYSCLOCK_ARM11 units regardless of render rate.
@@ -1151,11 +1155,29 @@ static void say(Text who, Text line, int next) {
 static void feedback_line(Text line) {
 	snprintf(feedback, sizeof feedback, "%s", line);
 }
+// Default to the layer at the anchor, including for wide doors.
+static int event_layer(const Event *v) {
+	int layer = (v->range >> 10) & 3;
+	if (layer) {
+		return layer;
+	}
+	int water = cell(&maps[game.map], v->x, v->y)->reserved;
+	return water > 1 ? 1 : water ? 2
+								 : 0;
+}
+static bool same_level(const Event *v, bool afloat) {
+	int layer = event_layer(v);
+	if (layer) {
+		return layer == 3 || (layer == 2) == afloat;
+	}
+	// Ordinary bank events remain accessible from open water.
+	return !afloat || cell(&maps[game.map], game.x, game.y)->reserved < 2;
+}
 static int picked(int i) {
 	return (*event_word(game.map, i, false) >> (i % 32)) & 1;
 }
 static bool warp_at(const Event *v, int x, int y) {
-	return v->kind == WARP && (v->range == 257 ? x >= (v->sx & 255) && x <= (v->sx >> 8) && y >= (v->sy & 255) && y <= (v->sy >> 8) : x == v->x && y == v->y);
+	return v->kind == WARP && same_level(v, travel == 4) && ((v->range & 1023) == 257 ? x >= (v->sx & 255) && x <= (v->sx >> 8) && y >= (v->sy & 255) && y <= (v->sy >> 8) : x == v->x && y == v->y);
 }
 static int can_enter(int x, int y, bool afloat) {
 	if (!in_map(game.map, x, y)) {
@@ -1180,7 +1202,7 @@ static int can_enter(int x, int y, bool afloat) {
 	}
 	for (int j = 0; j < m->n; j++) {
 		const Event *v = m->events + j;
-		if (v->x == x && v->y == y && v->kind != WARP && !(v->kind == PICKUP && picked(j))) {
+		if (v->x == x && v->y == y && same_level(v, afloat) && v->kind != WARP && !(v->kind == PICKUP && picked(j))) {
 			return 0;
 		}
 	}
@@ -1275,7 +1297,7 @@ static void interact(void) {
 	const int dx[] = { 0, 1, 0, -1 }, dy[] = { 1, 0, -1, 0 };
 	for (int j = 0; j < m->n; j++) {
 		const Event *v = m->events + j;
-		if (v->kind == WARP || (v->kind == PICKUP && picked(j))) {
+		if (!same_level(v, travel == 4) || v->kind == WARP || (v->kind == PICKUP && picked(j))) {
 			continue;
 		}
 		int x = v->x - game.x, y = v->y - game.y;
@@ -1325,6 +1347,9 @@ static void interact(void) {
 			start_trainer(v->ref, best);
 			break;
 		case HEAL:
+			if (!(v->range & 4096) && !areas[game.map].underwater) {
+				checkpoint = game.map;
+			}
 			rest_team();
 			say(v->name, v->text, FIELD);
 			break;
@@ -1332,6 +1357,7 @@ static void interact(void) {
 			evolution_pending = 1u << EVO_EVENT;
 			*event_word(game.map, best, false) |= 1u << (best % 32);
 			game.stock[v->ref] = min2(9999, game.stock[v->ref] + v->dx);
+			share_available();
 			snprintf(line, sizeof line, "Received %d x %s.", v->dx, items[v->ref].name);
 			say(player_name, line, FIELD);
 			break;
@@ -1377,6 +1403,9 @@ static void enter_map(int id, int x, int y, bool first) {
 	}
 	reset_search(true);
 	const Map *from = &maps[game.map], *to = &maps[id];
+	if (first || !from->group[0] || strcmp(from->group, to->group) != 0) {
+		illuminated = false;
+	}
 	game.map = id;
 	reset_features();
 	game.x = x;
@@ -1537,6 +1566,15 @@ static void shore_input(uint32_t down, int tx, int ty) {
 	}
 }
 
+static bool expired_repel;
+static void repel_prompt() {
+	expired_repel = false;
+	if (policy.enabled(REPROMPT) && repel_item >= 0 && game.stock[repel_item] && items[repel_item].effect == REPEL) {
+		mode = REPEL_CONFIRM;
+	} else {
+		say("Repel", "The effect wore off.", FIELD);
+	}
+}
 static void arrive(void) {
 	break_cast_chain();
 	bool repelling = field_log.repel > 0;
@@ -1555,6 +1593,7 @@ static void arrive(void) {
 	}
 	bool expired = walk.repel_expired || (repelling && !field_log.repel);
 	walk.repel_expired = false;
+	expired_repel |= expired;
 	const Map *m = maps + game.map;
 	for (int j = 0; j < m->n; j++) {
 		const Event *v = m->events + j;
@@ -1564,12 +1603,12 @@ static void arrive(void) {
 			enter_map(v->ref, v->dx, v->dy, false);
 			return;
 		}
-		if (v->kind == TRAINER && !game.won[v->ref] && v->range) {
+		if (v->kind == TRAINER && !game.won[v->ref] && (v->range & 511) && same_level(v, travel == 4)) {
 			int d = x * v->sx + y * v->sy;
 			if (d > 0 && d <= (v->range & 511) && x == v->sx * d && y == v->sy * d) {
 				bool clear = true;
 				for (int j = 1; j < d; j++) {
-					if (!can_enter(v->x + j * v->sx, v->y + j * v->sy, false)) {
+					if (!can_enter(v->x + j * v->sx, v->y + j * v->sy, travel == 4)) {
 						clear = false;
 						break;
 					}
@@ -1584,11 +1623,11 @@ static void arrive(void) {
 	if (track_step()) {
 		return;
 	}
-	if (!grace) {
+	if (!grace && !expired && !spontaneous_search()) {
 		check_wild(repelling);
 	}
 	if (mode == FIELD && expired) {
-		say("Repel", "The effect wore off.", FIELD);
+		repel_prompt();
 	}
 }
 #include "battle.h"
@@ -1609,6 +1648,14 @@ static void prepare_opponent(const WildPlan *plan) {
 	}
 }
 #include "field_menu.h"
+static void toggle_share(int back) {
+	if (!share_available()) {
+		say("Exp. Share", "Obtain the Exp. Share first.", back);
+		return;
+	}
+	field_log.share = !field_log.share;
+	say("Exp. Share", field_log.share ? "Team experience is on." : "Team experience is off.", back);
+}
 static void choose_item(uint32_t pressed) {
 	int n = mode == BOX ? roster.count : num_items;
 	if (pressed & KEY_B) {
@@ -1622,6 +1669,14 @@ static void choose_item(uint32_t pressed) {
 		choice = (choice + 1) % n;
 	}
 	int action = item_action(choice);
+	if (mode == BAG && choice + 1 == policy.share) {
+		if (pressed & KEY_A) {
+			toggle_share(BAG);
+		} else if (pressed & (KEY_X | KEY_Y)) {
+			say("Exp. Share", "This is a key item.", BAG);
+		}
+		return;
+	}
 	if (mode == BAG && (pressed & KEY_Y)) {
 		register_gear(action);
 		return;
@@ -1668,7 +1723,7 @@ static void choose_item(uint32_t pressed) {
 			say("Storage", "That companion needs to rest.", BOX);
 		}
 	} else if (mode == MARKET) {
-		if (action >= 0 && action != USE_ROPE) {
+		if (choice + 1 == policy.share || (action >= 0 && action != USE_ROPE)) {
 			say("Shop", "That item is not for sale.", MARKET);
 		} else if (game.coins >= items[choice].price && game.stock[choice] < 9999) {
 			game.coins -= items[choice].price;
@@ -1683,6 +1738,7 @@ static void choose_item(uint32_t pressed) {
 		if (field_log.repel) {
 			say("Repel", "A Repel is still active.", BAG);
 		} else {
+			repel_item = choice;
 			field_log.repel = items[choice].param;
 			game.stock[choice]--;
 			say("Repel", "Weaker wild creatures will stay away.", FIELD);
@@ -1943,7 +1999,7 @@ static void input(uint32_t held, int tx, int ty) {
 			return;
 		}
 		if (down & KEY_X) {
-			field_log.share = !field_log.share;
+			toggle_share(PARTY);
 			return;
 		}
 		if (down & KEY_Y) {
@@ -1959,10 +2015,7 @@ static void input(uint32_t held, int tx, int ty) {
 			choice = (choice + 1) % team_size();
 		}
 		if (down & KEY_A) {
-			if (roster.team[choice].hp) {
-				swap_partner(choice);
-				mode = FIELD;
-			}
+			open_partner_actions();
 		} else if (down & (KEY_B | KEY_L)) {
 			mode = FIELD;
 		}
@@ -2075,6 +2128,9 @@ static void field_menu_page(void) {
 	if (mode >= SAVE_CONFIRM) {
 		char use[48];
 		snprintf(use, sizeof use, "Use %s?", mode == USE_CONFIRM && pending_object->kind == RETURN_SURFACE ? "Dive to surface" : action_name[pending_action]);
+		if (mode == REPEL_CONFIRM) {
+			snprintf(use, sizeof use, "Use another %.28s?", items[repel_item].name);
+		}
 		Text caption = mode == SAVE_CONFIRM ? "Save and replace any old save?" : mode == LOAD_CONFIRM ? "Load and lose unsaved progress?"
 				: mode == ESCAPE_CONFIRM															  ? "Use one Escape Rope?"
 																									  : use;
@@ -2085,12 +2141,16 @@ static void field_menu_page(void) {
 		center(bottom, 237, 140, "A Confirm", 1, NIGHT, 18);
 		return;
 	}
-	center(bottom, 160, 12, mode == FIELD_MENU ? "Menu" : "Registered items", 2, MINT, 22);
-	int n = mode == FIELD_MENU ? 6 : shortcut_count;
+	center(bottom, 160, 12, mode == PARTY_ACTIONS ? species[roster.team[choice].id].name : mode == FIELD_MENU ? "Menu"
+																											  : "Registered items",
+			2, MINT, 22);
+	int n = menu_length();
 	for (int i = 0; i < n; i++) {
 		int y = 34 + i * 28;
 		panel(bottom, 12, y, 296, 25, menu_cursor == i ? MINT : INK);
-		center(bottom, 160, y + 9, mode == FIELD_MENU ? field_options[i] : action_name[shortcuts[i]], 1, menu_cursor == i ? NIGHT : WHITE, 40);
+		center(bottom, 160, y + 9, mode == PARTY_ACTIONS ? member_options[i].name : mode == FIELD_MENU ? field_options[i]
+																									   : action_name[shortcuts[i]],
+				1, menu_cursor == i ? NIGHT : WHITE, 40);
 	}
 	center(bottom, 160, 216, "A Select     B Back", 1, WHITE, 36);
 }
@@ -2125,7 +2185,7 @@ static void nav(void) {
 	for (int j = 0; j < m->n; j++) {
 		const Event *v = m->events + j;
 		int x = v->x * mag + mag / 2 - start_x, y = v->y * mag + mag / 2 - start_y;
-		if (x < 0 || y < 0 || x >= mw || y >= mh || (v->kind == PICKUP && picked(j))) {
+		if (!same_level(v, travel == 4) || x < 0 || y < 0 || x >= mw || y >= mh || (v->kind == PICKUP && picked(j))) {
 			continue;
 		}
 		rect(bottom, left + x - 1, up + y - 1, 3, 3, v->kind == WARP ? WHITE : NIGHT);
@@ -2144,7 +2204,7 @@ static void nav(void) {
 	const Species *smon = species + lead.id;
 	panel(bottom, 164, 30, 149, 151, INK);
 	const char *status = rail(terrain_here()) ? "ACRO RAIL" : slope(terrain_here()) ? (walk.slipping ? "SLIDING" : "CLIMBING")
-			: travel == 4															? "SURF"
+			: travel == 4															? (areas[game.map].underwater ? "DIVE" : "SURF")
 			: travel == 3															? (acro_bike ? "ACRO BIKE" : "MACH BIKE")
 																					: "PARTNER";
 	center(bottom, 239, 42, frame < field_until ? ability_of(&lead)->name : status, 1, CYAN, 19);
@@ -2405,9 +2465,10 @@ static void inventory(void) {
 			snprintf(s, sizeof s, "Wins %u   Friends %u   Rep %d   %s", h->wins, h->friendship, reputation(), h->held ? items[h->held - 1].name : "");
 			center(bottom, 160, 193, s, 1, WHITE, 48);
 		}
-		snprintf(s, sizeof s, "X  Exp. Share %s    Y  Field guide", field_log.share ? "ON" : "OFF");
+		snprintf(s, sizeof s, "X  Exp. Share %s    Y  Field guide", !share_available() ? "LOCKED" : field_log.share ? "ON"
+																													: "OFF");
 		center(bottom, 160, 208, s, 1, MINT, 48);
-		center(bottom, 160, 225, party_details ? "R  Stats       A  Lead        B  Back" : "R  Moves       A  Lead        B  Back", 1, CYAN, 46);
+		center(bottom, 160, 225, party_details ? "R  Stats       A  Actions     B  Back" : "R  Moves       A  Actions     B  Back", 1, CYAN, 46);
 		return;
 	}
 	int n = mode == BOX ? roster.count : num_items;
@@ -2495,11 +2556,19 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 			reset_search(true);
 		} else {
 			search.steps = 40 - elapsed / 2500;
+			if (mode == FIELD && !step) {
+				move_signal();
+			}
 		}
 	}
 	rng += held;
 	int previous_mode = mode;
-	input(held, tx, ty);
+	if (mode == FIELD && expired_repel && !step) {
+		repel_prompt();
+		prior = held;
+	} else {
+		input(held, tx, ty);
+	}
 	if (stream_error) {
 		return 0;
 	}

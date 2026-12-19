@@ -89,7 +89,7 @@ typedef struct {
 	unsigned sent, used_bag;
 	int last_damage_type[LANES];
 	ActivationLimits memory[6];
-	bool horde, ion, requested, post, retreat, has_damage, echoed;
+	bool offered, horde, ion, requested, post, retreat, has_damage, echoed;
 } Arena;
 static Arena fight;
 static Unit *unit_at(int pos) {
@@ -248,7 +248,7 @@ static void update_team(void) {
 static void field_unit(int i, Partner p, int index, int held) {
 	Unit *u = unit_at(i);
 	fight.last_damage_type[i] = -1;
-	*u = (Unit){ .p = p, .original = p, .index = index, .base = p.id, .held = held, .before = p.hp, .source = -1, .last = -1, .last_type = -1, .last_hit = -1, .chosen = -1, .weight = species[p.id].weight, .seed = -1, .attracted = -1, .carrier = -1 };
+	*u = (Unit){ .p = p, .index = index, .base = p.id, .held = held, .before = p.hp, .last = -1, .chosen = -1, .last_hit = -1, .source = -1, .last_type = -1, .seed = -1, .attracted = -1, .weight = species[p.id].weight, .carrier = -1, .original = p };
 	if (!team_of(i)) {
 		participants |= 1 << index;
 		u->gender = journey.partners[index].gender;

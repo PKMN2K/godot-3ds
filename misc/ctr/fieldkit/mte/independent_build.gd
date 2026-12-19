@@ -471,7 +471,7 @@ func _map(row: Dictionary, species: Array, items: Array, trainers: Array, key: S
 		for pt in destinations.get(key,[]):
 			if pt.x<0 or pt.y<0 or pt.x>=w or pt.y>=h: return _fail("Warp outside "+row.name)
 			var at: int = (pt.y*w+pt.x)*4
-			if cells[at+2] or cells[at+1]>=12: return _fail("Blocked warp destination in "+row.name)
+			if cells[at+2] or cells[at+1]>12: return _fail("Blocked warp destination in "+row.name)
 		_word(row.events.size())
 		_word(row.get("encounters",[]).size())
 	var directory := buffer
@@ -497,7 +497,7 @@ func _map(row: Dictionary, species: Array, items: Array, trainers: Array, key: S
 			ref = items.find(event.item)
 			dest.x = int(event.count)
 		if large:
-			if cells[(pos.y*w+pos.x)*4+1]>=12: return _fail("Move the event off the track in "+row.name)
+			if cells[(pos.y*w+pos.x)*4+1]>12: return _fail("Move the event off the track in "+row.name)
 			directory.put_u32(kind | (ref<<8))
 		var sight: Array = event.get("sight",[0,0])
 		if not Project.is_integer(event.get("range",0),256) or not Project.is_integer(abs(sight[0]),1) or not Project.is_integer(abs(sight[1]),1) or abs(sight[0])+abs(sight[1])>1:
@@ -515,6 +515,10 @@ func _map(row: Dictionary, species: Array, items: Array, trainers: Array, key: S
 				sight = [low.x+256*high.x,low.y+256*high.y]
 				radius = 257
 		if event.get("proximity",false)==true and event.kind!="warp": radius |= 512
+		var layer := ["auto","deck","water","both"].find(event.get("layer","auto"))
+		if layer<0 or not event.get("checkpoint",true) is bool: return _fail("Check event layer or checkpoint for "+event.id)
+		radius |= layer << 10
+		if event.kind=="heal" and not event.get("checkpoint",true): radius |= 4096
 		for value in [kind,pos.x,pos.y,ref,dest.x,dest.y,asset_ids.get("actor:"+str(event.get("actor","")),0),sight[0],sight[1],radius]:
 			_word(value)
 		_text(event.get("name",event.kind.capitalize()))
@@ -760,6 +764,7 @@ func _compile_world(stream: Large) -> bool:
 				if payload.is_empty() or not large.append(payload): return _fail(large.error)
 		if large.size!=audio.bytes: return _fail("Unexpected audio stream length.")
 	item_keys=items.keys()
+	Profiles.field_bindings(moves)
 	multi=Profiles.advanced(maps,species,trainers,moves,items)
 	field_rules = multi or FieldRules.needs_rules(maps,species,items,moves,data)
 	extended = field_rules or has_motion or AbilityRules.extended(battle.abilities,moves)

@@ -137,7 +137,7 @@ static int read_evolutions(void) {
 			path->item = bounded(-1, num_items - 1);
 			path->any = bounded(0, 1);
 			path->n = bounded(1, 8);
-			path->tests = take(path->n * sizeof(Requirement));
+			path->tests = static_cast<const Requirement *>(take(path->n * sizeof(Requirement)));
 			if (!path->tests || path->target == id || (path->trigger == EVO_ITEM) != (path->item >= 0)) {
 				return 0;
 			}

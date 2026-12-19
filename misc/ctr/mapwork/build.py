@@ -288,6 +288,7 @@ EDITOR_FILES = {
     "mte/database.gd",
     "mte/field_rules.gd",
     "mte/field_actions.gd",
+    "mte/field_defaults.gd",
     "mte/native_program.gd",
     "mte/move_profiles.gd",
     "mte/ability_rules.gd",

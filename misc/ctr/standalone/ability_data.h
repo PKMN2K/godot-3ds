@@ -179,7 +179,7 @@ static bool read_rules(Ability *ability) {
 	ability->count = bounded(0, 8);
 	ability->rules = cursor;
 	for (int i = 0; i < ability->count; i++) {
-		const AbilityRule *r = take(sizeof(AbilityRule));
+		const AbilityRule *r = static_cast<const AbilityRule *>(take(sizeof(AbilityRule)));
 		if (!r || r->event > AE_WILD || !r->chance || r->chance > 100 || r->limit > AL_BATTLE ||
 				(r->event >= AE_MAP && r->limit) || r->any > 1 || !r->threshold || r->threshold >= 100 ||
 				r->reserved || r->tests > 6 || !r->effects || r->effects > 6 || !take((r->tests + r->effects) * sizeof(Instruction))) {

@@ -32,7 +32,7 @@
 // ARM integration harness. Use only in a disposable Azahar profile. Run
 // with the private two-island project described in the standalone guide.
 #define play application_play
-#include "../game.c"
+#include "../game.cpp"
 #undef play
 
 static int checks, failed, first_failure;
@@ -242,7 +242,7 @@ static void check_detector(void) {
 	walk.slow_water = false;
 	CHECK(track_step() && !search.active);
 	at_tile(home, 12, 9, 0, 0);
-	search = (Search){ .active = true, .started = clock_ms, .x = 12, .y = 5, .last_distance = 25 };
+	search = (Search){ .x = 12, .y = 5, .active = true, .started = clock_ms, .last_distance = 25 };
 	CHECK(track_step() && search.active);
 	game.y = 8;
 	CHECK(track_step() && !search.active);
@@ -343,7 +343,7 @@ static void check_sight(void) {
 	areas[1].count = n;
 	alert_event = speaker_event = -1;
 }
-int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
+extern "C" int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	// Show a short, deterministic visual inspection sequence after the
 	// result. No input or script from the project can start it in a release.
 	if (!failed && frame == 7) {

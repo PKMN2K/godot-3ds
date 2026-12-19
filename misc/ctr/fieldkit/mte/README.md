@@ -215,6 +215,32 @@ For custom behavior open **Field rules, mounts and crossings** under standalone 
 - Assign a **Surf mount** under **Game artwork**. The seat height and model size use tile units. Choose a rider pose from `generic`, `kyogre`, `sharpedo`, `wailmer` or `custom`. Custom uses the player's Custom Surf slot and falls back to Surf. With no assigned mesh, the three special mounts use built-in water silhouettes and other species use the board. Sharpedo disables fishing by default.
 - Warp rectangles trigger when a tile center lies inside the painted zone. Other events normally respond on the facing tile. A map event may explicitly set `"proximity": true` to also respond from neighboring tiles. Trainers with a sight direction and range require a clear path.
 
+### Standalone field and battle defaults
+
+Both CIA sizes read the same settings. Use **Field rules, mounts and crossings** to edit the field object in `adventure.standalone.field`. Omit a key to use the default. This example uses a custom trainer victory to grant Exp. Share, an illuminated area after Flash and a patch of seaweed underwater. Replace the map, trainer and item IDs with your own.
+
+~~~json
+{
+  "defaults": { "exp_share": "won/scout" },
+  "zones": {
+    "cavern": { "dark": true, "rock_chance": 30, "item_chance": 20, "rock_items": ["tonic"] },
+    "channel": { "seaweed": [[2, 1], [3, 1]] }
+  }
+}
+~~~
+
+- In Party, select a partner to lead or use one of its known field moves. Map permissions, location and unlocks still apply. Dig uses the Escape Rope destination without consuming an item. Teleport returns from outdoors to the recovery point. Flash lights a dark map until departure. Sweet Scent tries a horde first and then uses the ordinary local table.
+- Use canonical move IDs or set their serials. Dig, Teleport, Flash and Sweet Scent use 91, 100, 148 and 230. An explicit serial takes precedence, including zero. Level-up learning protects all seven HM moves. Decline learning or choose another move.
+- Stand on the Dive or surface marker. A save missing its last Dive user can still surface there. Map validation requires a route through connected water to a return marker or an accessible exit. Set `scripted_exit` to true on a submerged zone only if your project provides another way out. This setting skips the check and supplies no exit itself.
+- A bridge event defaults to its deck. Use the event layer selector to assign `water`, `deck`, `both` or `auto`. The anchor determines the default for an entire warp rectangle.
+- Healing events set the recovery map by default. Clear the checkpoint option for a one-time healer. Defeat returns the team to the last recovery map’s spawn, initially home. The loss depends on the highest party level and badge count and cannot exceed the available money. Set `no_blackout` on a zone to return home without a charge.
+- Eligible trainer singles offer a free switch before the next opponent. Use `set` on a zone to skip this prompt. Forced replacements and doubles skip it automatically.
+- Exp. Share turns on when the player obtains `exp_share`. Use the Bag or press X in Party to toggle it. If the project lacks that item, supply a different condition to grant it. When Repel expires the game offers to reuse the same kind if any remain. Saving preserves the direction, checkpoint, active Repel, light and Exp. Share preference.
+- Choose **Underwater seaweed**, **Deep sand** or **Rock Smash** in the encounter table. Use `seaweed` for submerged water and `sand` for clear land, each with local tile coordinates. Unmarked underwater tiles have no Surf encounters. A rock rolls for an encounter first, then an item on a miss. Empty tables skip that roll. Use `["rock_smash",15,4,"puzzle"]` for a rock with no rewards.
+- Hidden targets may appear during exploration. Water, cave and deep sand targets can move up to twice at 4.5-second intervals. The default tuning uses `hidden_chance` 3, `rock_chance` 30 and `item_chance` 20. Each is a per-zone percentage from 0 through 100. A rock drop is a uniform draw from `rock_items`.
+
+To override project behavior, set any of `protect_hms`, `switch`, `blackout`, `repel_prompt`, `scent_fallback`, `spontaneous`, `mobile` and `surface_rescue` to false in `defaults`. The `exp_share`, `detector` and `mobile_gate` conditions accept an item ID, `won/trainer_id`, `allow` or `deny`. Spontaneous appearances check `dexnav` and mobile habitats also check `balance_badge` when those items exist. A custom `badges` array supplies up to eight conditions for calculating the loss.
+
 ### Paint a bike route
 
 Enable **Bicycle** in **Map Properties**. In **World → Maps & terrain**, use the detail brushes on clear land or a bridge. Each stroke replaces the previous detail on that tile. Keep events, spawns and warp destinations clear. Check the course with **F3**.
@@ -639,7 +665,7 @@ To preview a shot, build the game and leave the command menu open for six second
 - Use A to start, interact with the tile you face and advance dialog. On foot, tap a D-pad direction to turn or hold it to walk one tile at a time. Use the Circle Pad for free movement, including diagonals. A light tilt moves slowly. Switching back to the D-pad on foot centers the player on the current tile. Both inputs allow continuous steering while riding. Hold B to run where permitted. Walk onto an exit to travel. Tap L for the party or R for the bag. X opens the menu. Choose Save game or Load save and confirm with A. B cancels. Y uses a registered item or lets you choose among several. In the Bag press Y to register or remove an item. You can register four.
 - Hold L or R to orbit the player, or drag on the lower map. Press L and R together to face north. Tap the partner portrait to cycle through Standard, Close, High and Overhead views. Stereoscopic output is disabled.
 - Use the D-pad and A or tap a battle command. Fight opens up to four moves. B goes back. Bag shows six usable items per page with L and R for paging. Choose a target for medicine. Wild battles allow capture and escape. A voluntary switch costs a turn. A replacement after fainting or between opposing trainer partners is free. A, B or a tap advances timed messages.
-- The first six partners travel with you. Extra catches go to storage. Select a healthy partner at a terminal to exchange it with your lead. Healing events restore the traveling party and PP. In Party, R shows known moves, PP, effort and capture details. X toggles Exp. Share and Y opens the field guide. Left and Right browse seen species. Catch a species to reveal its entry. A pages through long entries.
+- The first six partners travel with you. Extra catches go to storage. Select a healthy partner at a terminal to exchange it with your lead. Healing events restore the traveling party and PP. In Party, R shows known moves, PP, effort and capture details. After obtaining Exp. Share, X toggles it. Y opens the field guide. Left and Right browse seen species. Catch a species to reveal its entry. A pages through long entries.
 - Battles use priority, Speed, accuracy, physical and special stats, the type chart, same-type bonuses, critical hits, status, PP and experience yield. Held effects include passive healing, single-use HP or status recovery, a full-HP survival effect and physical or special power bonuses.
 - General-purpose game scripts and direct imports of retail animation containers remain outside this version. The in-game font is designed for English.
 - Limits include 4,096 maps of up to 256 × 256 cells, 1,024 events and 128 encounter entries per map, 4,096 scenery models per project and 256 per map, 512 species, 1,024 moves, 128 items, 512 trainers, 512 total party and stored creatures, 255 field and title graphics and 20 MiB of resident data. See [standalone memory](#check-standalone-memory) for the active map, partner and triangle budgets.

@@ -1397,7 +1397,8 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 		if (d->condition == FROZEN && (m.type == 1 || m.serial == 503)) {
 			clear_status(b);
 		}
-		hp_response(1, old, &(RuleChain){ 0 });
+		RuleChain fresh = {};
+		hp_response(1, old, &fresh);
 		ability_event(0, AE_HIT, &m, match, crit, lost);
 		ability_event(1, AE_HURT, &m, match, crit, lost);
 		if (!d->hp) {
@@ -1979,7 +1980,8 @@ static void arena_residual(void) {
 			}
 			if (peer >= 0) {
 				focus_pair(i, peer);
-				hp_response(0, old, &(RuleChain){ 0 });
+				RuleChain fresh = {};
+				hp_response(0, old, &fresh);
 				int held = u->held;
 				held_response(0, true);
 				held_response(0, false);

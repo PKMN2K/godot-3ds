@@ -410,7 +410,8 @@ static void execute_move(int side) {
 		}
 		int dealt = min2(d->hp, amount), before = d->hp;
 		d->hp -= dealt;
-		hp_response(!side, before, &(RuleChain){ 0 });
+		RuleChain fresh = {};
+		hp_response(!side, before, &fresh);
 		if (d->condition == FROZEN && m->type == FIRE_TYPE && dealt) {
 			d->condition = HEALTHY;
 		}
@@ -438,7 +439,8 @@ static void execute_move(int side) {
 	if (m == &fallback) {
 		p->hp = max2(0, p->hp - max2(1, ceiling_hp(p) / 4));
 	}
-	hp_response(side, old, &(RuleChain){ 0 });
+	RuleChain fresh = {};
+	hp_response(side, old, &fresh);
 	if (match) {
 		secondary(side, m);
 	}
@@ -523,8 +525,8 @@ static int enemy_choice(void) {
 		int match = effectiveness(m->type, &lead);
 		int hit = damage(1, m, match, false, 100);
 		options[i] = (TrainerOption){
-			.slot = choices[i],
 			.target = &lead,
+			.slot = choices[i],
 			.factor = match,
 			.hit = m->skill == BARRAGE ? hit * 3 : hit,
 			.capped = stages_capped(m, stages[m->self ? 1 : 0]),
@@ -558,7 +560,8 @@ static void end_effects(void) {
 			loss = max2(1, max / 16);
 		}
 		p->hp = max2(0, p->hp - loss);
-		hp_response(i, old, &(RuleChain){ 0 });
+		RuleChain fresh = {};
+		hp_response(i, old, &fresh);
 		if (!p->hp) {
 			continue;
 		}
@@ -574,7 +577,8 @@ static void end_effects(void) {
 			p->turns = min2(15, p->turns + 1);
 			p->hp = max2(0, p->hp - max2(1, max / 16) * p->turns);
 		}
-		hp_response(i, old, &(RuleChain){ 0 });
+		RuleChain after_weather = {};
+		hp_response(i, old, &after_weather);
 		held_response(i, false);
 		trigger_ability(i, AE_END);
 	}
@@ -795,6 +799,10 @@ static void commands(uint32_t pressed, int tx, int ty) {
 	if (menu == LEARN) {
 		Partner *p = roster.team + reward_index;
 		if (option < 4) {
+			if (protected_move(technique(p, option)->serial)) {
+				feedback_line("An HM move cannot be forgotten here.");
+				return;
+			}
 			snprintf(detail_line, sizeof detail_line, "Forgot %.26s.", technique(p, option)->name);
 			teach(p, option, learn_move);
 			snprintf(feedback, sizeof feedback, "%.15s learned %.19s!", species[p->id].name, moves[learn_move].name);

@@ -29,7 +29,7 @@
 /**************************************************************************/
 
 #define play application_play
-#include "../game.c"
+#include "../game.cpp"
 #undef play
 
 // Dedicated ARM fixture. The production make target only compiles game.c.
@@ -98,10 +98,16 @@ static void verify_rules(void) {
 	REQUIRE(stages[0][2] == 2);
 	REQUIRE(ability_event(0, AE_ENCOUNTER, NULL, 0, 0, 80) == 40);
 	lead.hp = 10;
-	hp_response(0, 13, &(RuleChain){ 0 });
+	{
+		RuleChain chain{};
+		hp_response(0, 13, &chain);
+	}
 	REQUIRE(lead.hp == 15);
 	lead.hp = 10;
-	hp_response(0, 13, &(RuleChain){ 0 });
+	{
+		RuleChain chain{};
+		hp_response(0, 13, &chain);
+	}
 	REQUIRE(lead.hp == 10);
 	trigger_ability(0, AE_STEP);
 	REQUIRE(lead.hp == 12);
@@ -192,12 +198,30 @@ static void verify_rules(void) {
 		int expected = 2 | WILD_HIGH | WILD_DETER | WILD_SYNC | WILD_ITEMS | WILD_CHARM;
 		REQUIRE(wild_traits() == (ticket < 50 ? expected : 0) && rng == after);
 	}
-	REQUIRE(valid_ability_action(&(Instruction){ AA_ATTRACT, num_types - 1, 0, 0 }, AE_WILD));
-	REQUIRE(!valid_ability_action(&(Instruction){ AA_ATTRACT, num_types, 0, 0 }, AE_WILD));
-	REQUIRE(!valid_ability_action(&(Instruction){ AA_CHARM, 1, 0, 0 }, AE_WILD));
-	REQUIRE(!valid_ability_action(&(Instruction){ AA_SYNC, 0, 0, 0 }, AE_ENTER));
-	REQUIRE(!valid_ability_action(&(Instruction){ AA_ITEMS, 0, 0, 0 }, AE_ENCOUNTER));
-	REQUIRE(!valid_ability_action(&(Instruction){ AA_RATE, 100, 0, 0 }, AE_WILD));
+	{
+		const Instruction instruction{ AA_ATTRACT, uint8_t(num_types - 1), 0, 0 };
+		REQUIRE(valid_ability_action(&instruction, AE_WILD));
+	}
+	{
+		const Instruction instruction{ AA_ATTRACT, uint8_t(num_types), 0, 0 };
+		REQUIRE(!valid_ability_action(&instruction, AE_WILD));
+	}
+	{
+		const Instruction instruction{ AA_CHARM, 1, 0, 0 };
+		REQUIRE(!valid_ability_action(&instruction, AE_WILD));
+	}
+	{
+		const Instruction instruction{ AA_SYNC, 0, 0, 0 };
+		REQUIRE(!valid_ability_action(&instruction, AE_ENTER));
+	}
+	{
+		const Instruction instruction{ AA_ITEMS, 0, 0, 0 };
+		REQUIRE(!valid_ability_action(&instruction, AE_ENCOUNTER));
+	}
+	{
+		const Instruction instruction{ AA_RATE, 100, 0, 0 };
+		REQUIRE(!valid_ability_action(&instruction, AE_WILD));
+	}
 	static const uint8_t suction[] = {
 		AE_FISHING, 100, 0, 0, 33, 0, 1, 0, AA_RATE, 200, 0, 0
 	};
@@ -206,14 +230,38 @@ static void verify_rules(void) {
 	REQUIRE(ability_event(0, AE_FISHING, NULL, 0, false, 49) == 98);
 	REQUIRE(ability_event(0, AE_FISHING, NULL, 0, false, 69) == 100);
 	REQUIRE(ability_event(0, AE_ENCOUNTER, NULL, 0, false, 49) == 49);
-	REQUIRE(!valid_ability_action(&(Instruction){ AA_PP, 1, 0, 0 }, AE_FISHING));
-	REQUIRE(!valid_ability_action(&(Instruction){ AA_CHIP, 1, 10, 0 }, AE_STEP));
-	REQUIRE(!valid_ability_test(&(Instruction){ AT_MOVE, 255, 0, 0 }, AE_HIT));
-	REQUIRE(!valid_ability_action(&(Instruction){ AA_RAISE, 0, 0, 1 }, AE_ENTER));
-	REQUIRE(!valid_ability_action(&(Instruction){ AA_RAISE, 1, 5, 7 }, AE_ENTER));
-	REQUIRE(!valid_ability_action(&(Instruction){ AA_BOOST, 50, 0, 0 }, AE_END));
-	REQUIRE(!valid_ability_action(&(Instruction){ AA_HEAL, 1, 20, 0 }, AE_KO));
-	REQUIRE(!valid_ability_action(&(Instruction){ AA_RATE, 201, 0, 0 }, AE_ENCOUNTER));
+	{
+		const Instruction instruction{ AA_PP, 1, 0, 0 };
+		REQUIRE(!valid_ability_action(&instruction, AE_FISHING));
+	}
+	{
+		const Instruction instruction{ AA_CHIP, 1, 10, 0 };
+		REQUIRE(!valid_ability_action(&instruction, AE_STEP));
+	}
+	{
+		const Instruction instruction{ AT_MOVE, 255, 0, 0 };
+		REQUIRE(!valid_ability_test(&instruction, AE_HIT));
+	}
+	{
+		const Instruction instruction{ AA_RAISE, 0, 0, 1 };
+		REQUIRE(!valid_ability_action(&instruction, AE_ENTER));
+	}
+	{
+		const Instruction instruction{ AA_RAISE, 1, 5, 7 };
+		REQUIRE(!valid_ability_action(&instruction, AE_ENTER));
+	}
+	{
+		const Instruction instruction{ AA_BOOST, 50, 0, 0 };
+		REQUIRE(!valid_ability_action(&instruction, AE_END));
+	}
+	{
+		const Instruction instruction{ AA_HEAL, 1, 20, 0 };
+		REQUIRE(!valid_ability_action(&instruction, AE_KO));
+	}
+	{
+		const Instruction instruction{ AA_RATE, 201, 0, 0 };
+		REQUIRE(!valid_ability_action(&instruction, AE_ENCOUNTER));
+	}
 	char result[100];
 	if (problem) {
 		snprintf(result, 100, "Failed on line %d of ability_checks.c.", problem);
@@ -222,7 +270,7 @@ static void verify_rules(void) {
 	}
 	say(problem ? "Ability check failed" : "Abilities passed", result, FIELD);
 }
-int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
+extern "C" int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	int r = application_play(upper, lower, 0, -1, -1);
 	if (frame == 6) {
 		verify_rules();

@@ -98,6 +98,17 @@ static int healthy_reserve(void) {
 	}
 	return -1;
 }
+static int loss_cost() {
+	constexpr int cost[] = { 8, 16, 24, 36, 48, 64, 80, 100, 120 };
+	int badges = 0, level = 1;
+	for (int gate : policy.badges) {
+		badges += condition_met(gate);
+	}
+	for (int i = 0; i < team_size(); i++) {
+		level = max2(level, roster.team[i].level);
+	}
+	return min2(game.coins, cost[badges] * level);
+}
 static void defeat(void) {
 	reset_search(true);
 	if (trainer_id >= 0 && match[trainer_id][3]) {
@@ -107,17 +118,23 @@ static void defeat(void) {
 	menu = COMMAND;
 	rest_team();
 	travel = 0;
-	game.map = home;
+	bool standard = policy.enabled(BLACKOUT) && !(zone_rules[game.map].flags & ZoneRules::SAFE_LOSS);
+	int cost = standard ? loss_cost() : 0;
+	game.coins -= cost;
+	game.map = standard ? checkpoint : home;
 	reset_features();
-	game.x = maps[home].x;
-	game.y = maps[home].y;
+	game.x = maps[game.map].x;
+	game.y = maps[game.map].y;
+	illuminated = false;
 	locate();
 	for (int i = 0; i < team_size(); i++) {
 		journey.partners[i].pending = 0;
 	}
 	evolution_pending = 0;
 	after_battle_pace();
-	say("Out of partners", "Your team returned home to recover.", FIELD);
+	char msg[144];
+	snprintf(msg, sizeof msg, "Returned to %.48s to recover. Lost %d coins.", maps[game.map].name, cost);
+	say("Out of partners", msg, FIELD);
 }
 static void replace_lead(void) {
 	int i = healthy_reserve();
@@ -142,7 +159,7 @@ static void continue_match(void) {
 	if (trainer_id >= 0) {
 		Trainer *t = trainers + trainer_id;
 		if (party_index + 1 < t->n) {
-			if (healthy_reserve() > 0) {
+			if (switch_style() && healthy_reserve() > 0) {
 				phase = READY;
 				menu = OFFER;
 				option = 0;
@@ -250,6 +267,7 @@ static void advance_rewards(void) {
 	continue_match();
 }
 static void begin_rewards(bool caught, int count) {
+	share_available();
 	captured = caught;
 	reward_count = count;
 	reward_index = learn_at = -1;

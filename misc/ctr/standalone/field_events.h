@@ -76,10 +76,24 @@ static void cascade_tick(void) {
 		arrive();
 	}
 }
-static bool ask_field_move(void) {
+// A valid return tile also rescues an older save that lost the last
+// Dive user. Descent always requires the configured permission and move.
+static bool can_use_object(const Feature *f, int action, int slot = -1) {
+	if (f->kind == RETURN_SURFACE && areas[game.map].underwater && policy.enabled(SURFACE_RESCUE) && slot < 0) {
+		return true;
+	}
+	return slot < 0 ? field_user(action, -1, 1) >= 0 : eligible(action, slot);
+}
+static bool ask_field_move(int requested = -1, int slot = -1) {
 	Feature *f = object_at(game.x, game.y);
 	if (!f || f->kind < DEEP) {
 		f = object_at(game.x + face_dx[face], game.y + face_dz[face]);
+	}
+	if (f && f->kind >= DEEP && (game.x != f->x || game.y != f->y)) {
+		return false;
+	}
+	if (f && requested >= 0 && requested != USE_CUT + min2(f->kind, DEEP)) {
+		return false;
 	}
 	if (!f || (f->kind >= FALLS) != (travel == 4)) {
 		return false;
@@ -92,7 +106,7 @@ static bool ask_field_move(void) {
 		return true;
 	}
 	pending_action = USE_CUT + min2(f->kind, DEEP);
-	if (field_user(pending_action, -1, 1) < 0) {
+	if (!can_use_object(f, pending_action, slot)) {
 		say(action_name[pending_action], "Unlock this field move and bring a partner that knows it.", FIELD);
 		return true;
 	}
@@ -103,11 +117,33 @@ static bool ask_field_move(void) {
 static void perform_field_move(void) {
 	Feature *f = pending_object;
 	mode = FIELD;
-	if (!f || field_user(pending_action, -1, 1) < 0) {
+	if (!f || !can_use_object(f, pending_action)) {
 		return;
 	}
 	if (f->kind == TREE || f->kind == ROCK) {
+		// Puzzle rocks use the spare destination field to skip all rewards.
+		bool rock = f->kind == ROCK && f->to == 0;
 		f->kind = -1;
+		if (rock) {
+			const auto &rules = zone_rules[game.map];
+			const auto *m = maps + game.map;
+			if (encounter_weight(m, SMASH_ROCK) && roll(100) < rules.battle) {
+				int traits = wild_traits();
+				begin_wild(pool_row(m, SMASH_ROCK, ALL_ROWS, traits), traits, false, true);
+				return;
+			}
+			if (rules.count && roll(100) < rules.item) {
+				int item = rules.drops[roll(rules.count)];
+				if (game.stock[item] < 9999) {
+					++game.stock[item];
+					share_available();
+					char found[96];
+					snprintf(found, sizeof found, "Found %.64s!", items[item].name);
+					say("Rock Smash", found, FIELD);
+					return;
+				}
+			}
+		}
 		say(action_name[pending_action], "The path is clear.", FIELD);
 	} else if (f->kind == BOULDER) {
 		strength_on = true;

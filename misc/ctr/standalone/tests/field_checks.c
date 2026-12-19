@@ -29,7 +29,7 @@
 /**************************************************************************/
 
 #define play application_play
-#include "../game.c"
+#include "../game.cpp"
 #undef play
 
 // Run against the route built by field_battle_test.gd on the actual ARM runtime.
@@ -382,7 +382,7 @@ static void check_fishing(void) {
 	REQUIRE(mode == FIELD);
 	rows[1] = SURF | (1 << 16);
 	REQUIRE(!valid_habitat(m, 1, true));
-	rows[1] = FISH | (3 << 16);
+	rows[1] = FISH | (6 << 16);
 	REQUIRE(!valid_habitat(m, 1, false));
 	rows[1] = FISH | (2 << 16) | (2 << 4) | 4;
 	REQUIRE(valid_habitat(m, 1, true) && encounter_guest(rows[1]) == 1 && !valid_habitat(m, 1, false));
@@ -524,6 +524,8 @@ static void check_turns(void) {
 	challenge(1, 4, NULL);
 	prompt_command();
 	enemy_held = 0;
+	policy.share = -1;
+	REQUIRE(share_available());
 	REQUIRE(!caught_rewards() && field_log.share && experience_gain(0) == 96 && experience_gain(1) == 48);
 	REQUIRE(!use_medicine(TONIC, 0) && game.stock[TONIC] == 3);
 	lead.hp = 1;
@@ -1060,6 +1062,8 @@ static void check_terrain(void) {
 	game.y = 6;
 	face = 2;
 	locate();
+	repel_item = SPRAY;
+	game.stock[SPRAY] = 1;
 	field_log.repel = 1;
 	for (int i = 0; i < 7; i++) {
 		field_tick(KEY_DUP, neutral);
@@ -1068,7 +1072,8 @@ static void check_terrain(void) {
 	for (int i = 0; i < 4; i++) {
 		field_tick(0, neutral);
 	}
-	REQUIRE(mode == MESSAGE && !walk.repel_expired && game.y == 6);
+	REQUIRE(mode == REPEL_CONFIRM && !walk.repel_expired && game.y == 6);
+	menu_input(KEY_B, -1, -1);
 	mode = FIELD;
 	game.x = ox;
 	game.y = oy;
@@ -1120,7 +1125,7 @@ static void check_partner_animation(void) {
 	// entirely to joint zero. Sample two translates it by two units.
 	int id = ++art_count, old_art = species[0].art;
 	const uint8_t *old_cursor = cursor, *old_end = end_data;
-	uint32_t block[36] = { 1, id, 1, 1, 0, 255, 0, 255, 0, 255, PET_IDLE, 2 };
+	uint32_t block[36] = { 1, uint32_t(id), 1, 1, 0, 255, 0, 255, 0, 255, PET_IDLE, 2 };
 	art[id].count = 1;
 	species[0].art = id;
 	for (int i = 0; i < 2; i++) {
@@ -1135,7 +1140,7 @@ static void check_partner_animation(void) {
 	bool saved_paging = paged_world;
 	uint64_t saved_size = stream_size, saved_position = stream_position;
 	PartnerData saved_data = partner_data[id];
-	const uint32_t index[] = { 1, id, 1, 1, PET_IDLE, 2 };
+	const uint32_t index[] = { 1, uint32_t(id), 1, 1, PET_IDLE, 2 };
 	paged_world = true;
 	uint64_t start = (1ull << 32) - 8;
 	for (int i = 0; i < 2; i++) {
@@ -1233,7 +1238,7 @@ static void verify_field(void) {
 	}
 	say(problem ? "Field check failed" : "Field checks passed", line, FIELD);
 }
-int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
+extern "C" int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	int r = application_play(upper, lower, 0, -1, -1);
 	if (frame == 6) {
 		verify_field();

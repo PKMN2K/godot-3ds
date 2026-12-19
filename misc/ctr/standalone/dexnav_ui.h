@@ -34,7 +34,7 @@
 static void scanner_page(void) {
 	const Map *m = maps + game.map;
 	char line[80];
-	static const Text places[] = { "Grass", "Cave", "Surf", "Old Rod", "Good", "Super" };
+	static const Text places[] = { "Grass", "Cave", "Surf", "Old Rod", "Good", "Super", "Seaweed", "Rock", "Sand" };
 	rect(bottom, 0, 0, 320, 240, NIGHT);
 	label(bottom, 12, 12, "DEXNAV", 2, MINT, 12);
 	snprintf(line, sizeof line, "Chain %d   %d/%d", search.chain, search.selected + 1, search.count);

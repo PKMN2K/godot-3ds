@@ -29,7 +29,7 @@
 /**************************************************************************/
 
 #define play application_play
-#include "../game.c"
+#include "../game.cpp"
 #undef play
 
 // Use the linked standalone fixture produced by world_capacity_test.gd.
@@ -55,7 +55,7 @@ static void count_pages(void) {
 	peak = max2(peak, size);
 	countpeak = max2(countpeak, count);
 }
-int play(Pixel *toplcd, Pixel *bottomlcd, uint32_t held, int tx, int ty) {
+extern "C" int play(Pixel *toplcd, Pixel *bottomlcd, uint32_t held, int tx, int ty) {
 	int result = application_play(toplcd, bottomlcd, 0, -1, -1);
 	if (frame < 3 || finished || stream_error) {
 		return result;

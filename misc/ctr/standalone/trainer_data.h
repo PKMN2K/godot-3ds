@@ -161,7 +161,7 @@ static const uint8_t *mesh_bytes(uint64_t offset, unsigned size, bool scenery_re
 		return buffer + (unsigned)(offset - base);
 	}
 	if (!buffer) {
-		buffer = malloc(512 * 512 * 2 + 8192 * sizeof(Face));
+		buffer = static_cast<uint8_t *>(malloc(512 * 512 * 2 + 8192 * sizeof(Face)));
 		if (!buffer) {
 			stream_error = true;
 			return NULL;
@@ -242,7 +242,7 @@ static int read_motions(void) {
 		if (paged_world) {
 			partner_data[id].weights = stream_range(vertices * sizeof(Influence));
 		} else {
-			rig->weights = take(vertices * sizeof(Influence));
+			rig->weights = static_cast<const Influence *>(take(vertices * sizeof(Influence)));
 			if (!rig->weights || !valid_weights(rig->weights, vertices, rig->bones)) {
 				return 0;
 			}
@@ -267,7 +267,7 @@ static int read_motions(void) {
 				}
 				continue;
 			}
-			clip->matrices = take(values * sizeof(float));
+			clip->matrices = static_cast<const float *>(take(values * sizeof(float)));
 			if (!clip->matrices) {
 				return 0;
 			}

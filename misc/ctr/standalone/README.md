@@ -7,6 +7,8 @@ make -j2 -C misc/ctr/standalone
 export MTE_CTR_HOME="$PWD/misc/ctr/standalone/build"
 ```
 
+The ARM toolchain needs its C++ front end. The standalone game compiles `game.cpp` and its included headers as GNU C++20 without exceptions, RTTI or thread-safe local static initialization. The `play` entry keeps the C interface to the launcher. Startup, libctru and citro3d retain their SDK languages. Both packages run the same game executable. The editor and project compiler run on the host.
+
 The first build stages the libctru revision pinned in `dual_runtime/setup.py`. The build downloads and verifies the pinned citro3d and picasso sources, assembles `field.v.pica` on the host and links the shader and renderer into the 3DS program. See [the citro3d license](citro3d.txt). Set `CROSS` to an absolute tool prefix if arm-none-eabi-gcc is outside PATH. The Makefile reuses dual_runtime's startup code and build directory. Avoid concurrent builds of those two targets. Put a trusted Project_CTR makerom 0.19 executable named `makerom` (Windows uses `makerom.exe`) beside `mte.elf`. Put the matching host executable from [Epicpkmn11/bannertool v1.2.2](https://github.com/Epicpkmn11/bannertool/releases/tag/v1.2.2) there too. Name it `bannertool` on Linux or `bannertool.exe` on Windows. The Windows editor includes all three files in its ctr directory. The same directory is used for builds with a diagnostic mte.elf. See [HOME Menu artwork](../mapwork/README.md#home-menu-banner-and-icons).
 
 ```sh
@@ -55,7 +57,7 @@ The optional art tag 5 retains the face and influence counts. The paint atlas sh
 
 ### Compiler inputs
 
-The standard compiler reads the active project's six data tables and referenced art. It constructs an SMDH with the project title, publisher and icon, an application descriptor and a one-file RomFS. The ARM code parses the versioned world in memory. Lengths, strings and mesh buffers are four-byte aligned. Update the magic in both game.c and independent_build.gd when changing that layout. The 20 MiB limit covers the resident prefix. MTE6 prefixes each map with ten words for permissions, environment, pins, encounter rate, transition actions and return destination, followed by group, entry and exit text. Map conditions and each species’ evolution paths follow the map table. It stores texture pixels in RGB565 with zero reserved for transparency. Meshes keep their three coordinates, UVs and face lighting. Rebuild earlier standalone checkpoints with a matched compiler and runtime.
+The standard compiler reads the active project's six data tables and referenced art. It constructs an SMDH with the project title, publisher and icon, an application descriptor and a one-file RomFS. The ARM code parses the versioned world in memory. Lengths, strings and mesh buffers are four-byte aligned. Update the magic in both game.cpp and independent_build.gd when changing that layout. The 20 MiB limit covers the resident prefix. MTE6 prefixes each map with ten words for permissions, environment, pins, encounter rate, transition actions and return destination, followed by group, entry and exit text. Map conditions and each species’ evolution paths follow the map table. It stores texture pixels in RGB565 with zero reserved for transparency. Meshes keep their three coordinates, UVs and face lighting. Rebuild earlier standalone checkpoints with a matched compiler and runtime.
 
 ### Streaming and memory checks
 
@@ -126,7 +128,7 @@ To build the battle test, run `godot --headless --path misc/ctr/fieldkit --scrip
 
 See [field controls and project rules](../fieldkit/mte/README.md#field-actions-in-standalone-games) for badges, equipment IDs, scripts, travel surfaces and mount setup. The builder writes optional field metadata after trainer actions and before audio. It uses the existing map and event indices. A warp with range 257 packs its inclusive local tile bounds into its two unused sight words. The two upper path tags in the water byte select an east-west or north-south deck. Player slots 16–18 cover the Acro tricks and 19–25 cover rider variants. NPC slot 4 holds Walk.
 
-Both CIA builders start from the standalone C program linked with the ARM toolchain, libctru and citro3d. After packaging, the builder opens the final ExeFS, allows only the program, icon and banner, expands the compressed program and compares every byte with the page-aligned load segments of the local mte.elf. This checks the packaged program against the installed runtime. Build that runtime from trusted source. Imported graphics and sound remain separate project data.
+Both CIA builders start from the standalone C++20 program linked with the ARM toolchain, libctru and citro3d. After packaging, the builder opens the final ExeFS, allows only the program, icon and banner, expands the compressed program and compares every byte with the page-aligned load segments of the local mte.elf. This checks the packaged program against the installed runtime. Build that runtime from trusted source. Imported graphics and sound remain separate project data.
 
 To run the field regression harness, use `make parity-checks` and point MTE_CTR_HOME at build/parity-checks with makerom and bannertool available there. Use gameplay-check on a disposable private project and install each CIA into its own Azahar profile. It writes a test save and displays the failing source line or the number of checks passed. The production build excludes this harness.
 
@@ -141,6 +143,14 @@ The fixture uses the private Lantern Quay map order with home, garden, courtyard
   "deep": [["surface",1,1,"start",3,12]]
 }
 ~~~
+
+### Standalone defaults regression
+
+Build `make defaults-checks` here. Use the same private gameplay procedure with `MTE_CTR_HOME` pointing to `build/defaults-checks` and a new save profile for each output. The harness writes and reloads saves, simulates field and battle inputs, and displays its totals and first failing line on the lower screen. Never ship this diagnostic ELF.
+
+Start from the Lantern Quay fixture above. Keep the map and event order. Give the first trainer two partners. Use Nudge, Surf, Dive, Sweet Scent, Rock Smash, Dig, Teleport and Flash in move table order, with Dive in the third learned slot. Supply two 100-step Repels, an unowned `exp_share` and seven badges. Use the home map with escape to the garden, a normal grass table, an ordinary Surf table and a Rock Smash table. Enable darkness and set all three zone chances to 100 with one available item drop. Mark tiles (2,1) to (5,1) on the deep map as seaweed and provide that encounter table. See [the authoring options](../fieldkit/mte/README.md#standalone-field-and-battle-defaults).
+
+The optional MFA2 block follows the MFA1 field records. It carries project overrides, eleven progression conditions and sparse per-map settings. The loader keeps the defaults when absent. The lower ten bits of an event's range keep the old range and proximity data. Two bits select its layer and bit 12 opts a healer out of checkpoint updates. Existing save sizes stay fixed. The extended field version and Repel counter hold the new state, with zero reserved for legacy values.
 
 ### Field motion and battle framing
 
@@ -312,7 +322,7 @@ Artwork tags 0 and 1 retain the original RGB565 format. Tags 2 and 3 are image-o
 
 ### Groups, DexNav and move profiles
 
-MTEA extends the MTE9 layout for standalone projects with group battles, Mega forms, extra move properties, egg moves or specialized equipment. Each encounter word uses bits 0–1 for habitat, 2–3 for formation and the remaining bits for a one-based last-slot species ID. Zero repeats the primary species. Keep the move field order in `move_profiles.gd` synchronized with `game.c`. Unmodified basic projects retain their earlier battle layouts. The save reader accepts the earlier checksums and initializes missing search counters to zero.
+MTEA extends the MTE9 layout for standalone projects with group battles, Mega forms, extra move properties, egg moves or specialized equipment. Each encounter word uses bits 0–1 for habitat, 2–3 for formation and 4–15 for a one-based last-slot species ID. The upper word extends the fishing tag to other rods, seaweed, breakable rocks and deep sand. Zero repeats the primary species. Keep the move field order in `move_profiles.gd` synchronized with `game.cpp`. Unmodified basic projects retain their earlier battle layouts. The save reader accepts the earlier checksums and initializes missing search counters to zero.
 
 The production game uses `arena.h` for active positions and reserves, `turns.h` for planning and action order, and `move_effects.h` for effects and end-of-turn processing. Live field positions are separate from party order. A temporary form or copied moveset must never overwrite the underlying party record. See the [setup and controls](../fieldkit/mte/README.md#double-battles-hordes-and-search).
 

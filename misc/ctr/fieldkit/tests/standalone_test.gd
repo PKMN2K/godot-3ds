@@ -29,6 +29,35 @@ func check_field_settings() -> void:
 	check(not field.paint("pier",cells,2,2,maps).is_empty(),"Reject a bridge on dry ground")
 	info.field.rules.surf = "missing"
 	check(not field.setup(info,{},items,maps).is_empty(),"Reject unknown override")
+	var moves := {"flash":{},"dig":{},"dive":{"serial":0},"custom":{"name":"Fly"}}
+	preload("res://mte/move_profiles.gd").field_bindings(moves)
+	check(moves.flash.serial==148 and moves.dig.serial==91 and moves.dive.serial==0 and not moves.custom.has("serial"),"Canonical moves and explicit overrides")
+	var pair := {"pond":{"bounds":[0,0,3,1]},"floor":{"bounds":[0,0,3,1]}}
+	var dive := {"assets":{},"field":{"maps":{"pond":[["dive",0,0,"floor",0,0]]}}}
+	var pool := PackedByteArray([5,0,1,1,5,0,1,1,5,0,1,1])
+	check(field.setup(dive,{},items,pair).is_empty() and not field.paint("floor",pool,3,1,pair).is_empty(),"Reject missing return")
+	check(not field.paint("floor",pool,3,1,pair).is_empty(),"Repeat validation still rejects missing exit")
+	dive.field.maps.floor=[["surface",2,0,"floor",0,0]]
+	check(field.setup(dive,{},items,pair).is_empty() and not field.paint("floor",pool,3,1,pair).is_empty(),"A return loop is not an exit")
+	pair.floor.events=[{"kind":"warp","at":[2,0],"map":"pond","layer":"deck"}]
+	check(not field.paint("floor",pool,3,1,pair).is_empty(),"A deck warp cannot rescue a diver")
+	pair.floor.events[0].layer="water"
+	check(field.paint("floor",pool,3,1,pair).is_empty(),"An accessible alternate warp is valid")
+	pair.floor.erase("events")
+	dive.field.maps.floor=[["surface",2,0,"pond",0,0]]
+	var blocked := pool.duplicate()
+	blocked[7]=0
+	check(field.setup(dive,{},items,pair).is_empty() and not field.paint("floor",blocked,3,1,pair).is_empty(),"Reject disconnected return")
+	dive.field.zones={"floor":{"seaweed":[[1,0]]}}
+	check(field.setup(dive,{},items,pair).is_empty() and field.paint("floor",pool,3,1,pair).is_empty() and pool[5]==11,"Connected Dive return and seaweed")
+	dive.field.maps.erase("floor")
+	dive.field.defaults={"protect_hms":false,"switch":false,"exp_share":"allow","badges":["balance_badge"]}
+	dive.field.zones.floor={"scripted_exit":true}
+	check(field.setup(dive,{},items,pair).is_empty() and field.options.mask==3 and field.options.gates[0]==-1 and field.paint("floor",blocked,3,1,pair).is_empty(),"Scripted exit and explicit defaults")
+	dive.field.maps.pond.append(["rock_smash",1,0,"puzzle"])
+	check(field.setup(dive,{},items,pair).is_empty() and field.pages.pond[1][3]==1,"Puzzle rocks skip map rewards")
+	dive.field.zones.floor={"rock_items":["missing"]}
+	check(not field.setup(dive,{},items,pair).is_empty(),"Reject invalid rock drops")
 	var native := preload("res://mte/native_program.gd")
 	check(native.image(PackedByteArray([1,2,3])).is_empty(),"Reject non-ELF launchers")
 	check(native.expand(PackedByteArray([1,2,3,4,5,6,7,8]),8).is_empty(),"Reject invalid compressed code")

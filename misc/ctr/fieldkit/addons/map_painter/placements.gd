@@ -86,6 +86,13 @@ func place(maps: Dictionary, id: String, at: Vector2i, kind: String, existing_in
 		_:
 			_hint("This event has custom behavior. Use Field Guide to edit its script.")
 			_dialog.get_ok_button().hide()
+	if _table("adventure").has("standalone") and kind!="script":
+		_field("layer","Event layer",_picker({"auto":"Follow tile","deck":"Ground or deck","water":"Water","both":"Both levels"},_event.get("layer","auto")))
+		if kind=="heal":
+			var checkpoint := CheckBox.new()
+			checkpoint.text = "Return here after a loss"
+			checkpoint.button_pressed = _event.get("checkpoint",true)
+			_field("checkpoint","Recovery",checkpoint)
 	_show(_save_event)
 
 
@@ -361,6 +368,13 @@ func _save_event() -> void:
 	var map: Dictionary = _maps[_id].duplicate(true)
 	var changes := {_id: map}
 	var event := _event.duplicate(true)
+	if _fields.has("layer"):
+		var layer := _value(_fields.layer)
+		if layer=="auto": event.erase("layer")
+		else: event.layer=layer
+	if _fields.has("checkpoint"):
+		if _fields.checkpoint.button_pressed: event.erase("checkpoint")
+		else: event.checkpoint=false
 	if _index < 0:
 		var error := _blocked(_id, map, event)
 		if not error.is_empty():

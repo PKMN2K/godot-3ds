@@ -36,7 +36,7 @@
 static int max_models, max_events;
 static bool checked_save, finished;
 
-int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
+extern "C" int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	int result = stream_play(upper, lower, held, tx, ty);
 	if (frame < 2 || finished || first_error || stream_error) {
 		return result;

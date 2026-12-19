@@ -37,7 +37,10 @@ enum { GRASS,
 	SURF,
 	FISH, // Old Rod, including existing "fish" rows
 	GOOD_ROD,
-	SUPER_ROD };
+	SUPER_ROD,
+	SEAWEED,
+	SMASH_ROCK,
+	DEEP_SAND };
 enum { MEDICINE,
 	CAPSULE,
 	HOLD,
@@ -108,7 +111,7 @@ static int encounter_guest(int code) {
 }
 static bool valid_habitat(const Map *m, int i, bool multi) {
 	int code = m->methods ? m->methods[i] : 0;
-	if (code < 0 || (code >> 16) > SUPER_ROD - FISH || (code >= 65536 && (code & 3) != FISH)) {
+	if (code < 0 || (code >> 16) > DEEP_SAND - FISH || (code >= 65536 && (code & 3) != FISH)) {
 		return false;
 	}
 	code &= 0xffff;

@@ -11,6 +11,7 @@ var rules := PackedInt32Array()
 var mounts := {}
 var pages := {}
 var submerged := {}
+var options := preload("field_defaults.gd").new()
 
 func setup(data: Dictionary, species: Dictionary, items: Dictionary, maps: Dictionary) -> String:
 	rules.clear()
@@ -20,7 +21,7 @@ func setup(data: Dictionary, species: Dictionary, items: Dictionary, maps: Dicti
 	var script = data.get("field",{})
 	if not script is Dictionary: return "Field settings must be an object."
 	for section in script:
-		if not section in ["rules","mounts","maps"] or not script[section] is Dictionary: return "Unknown or invalid field section "+str(section)
+		if not section in ["rules","mounts","maps","defaults","zones"] or not script[section] is Dictionary: return "Unknown or invalid field section "+str(section)
 	var custom: Dictionary = script.get("rules",{})
 	for name in custom:
 		if not RULES.has(name): return "Unknown field rule "+str(name)
@@ -61,13 +62,15 @@ func setup(data: Dictionary, species: Dictionary, items: Dictionary, maps: Dicti
 		for row in rows:
 			if not row is Array or row.size()<3: return "Incomplete field object on "+key
 			var kind := OBJECTS.find(row[0])
+			var puzzle: bool = kind==1 and row.size()==4 and row[3]=="puzzle"
+			if puzzle: row = row.slice(0,3)
 			if kind<0 or row.size() != [3,3,3,4,6,6,4,4][kind]: return "Check field object "+str(row)
 			for i in range(1,row.size()):
 				if i==3 and kind in [4,5]:
 					if not maps.has(row[i]): return "Unknown Dive destination on "+key
 					continue
 				if typeof(row[i]) not in [TYPE_INT,TYPE_FLOAT] or row[i]!=int(row[i]) or row[i]<0 or row[i]>255: return "Use local tile coordinates on "+key
-			var entry := [kind,int(row[1]),int(row[2]),0,0,0]
+			var entry := [kind,int(row[1]),int(row[2]),int(puzzle),0,0]
 			if kind in [4,5]:
 				entry[3] = maps.keys().find(row[3])
 				entry[4] = int(row[4])
@@ -77,7 +80,7 @@ func setup(data: Dictionary, species: Dictionary, items: Dictionary, maps: Dicti
 			elif row.size()==4:
 				entry[3] = int(row[3])
 			pages[key].append(entry)
-	return ""
+	return options.setup(script,items,maps,submerged)
 
 func paint(key: String, cells: PackedByteArray, w: int, h: int, maps: Dictionary) -> String:
 	var used := {}
@@ -100,10 +103,12 @@ func paint(key: String, cells: PackedByteArray, w: int, h: int, maps: Dictionary
 		for row in pages[source]:
 			if row[0] in [4,5] and maps.keys()[row[3]]==key:
 				if row[4]>=w or row[5]>=h or cells[(row[5]*w+row[4])*4+3]!=1: return "Dive needs a water landing on "+key
-	return ""
+				if row[0]==4 and not options.return_path(key,cells,w,h,row[4],row[5],pages.get(key,[]),maps):
+					return "No reachable surface or exit from Dive landing on "+key
+	return options.paint(key,cells,w,h,submerged.has(key))
 
 func write(buffer: StreamPeerBuffer, ids: Dictionary, species: Array, maps: Array) -> void:
-	if pages.is_empty() and mounts.is_empty() and rules.count(0)==rules.size(): return
+	if pages.is_empty() and mounts.is_empty() and rules.count(0)==rules.size() and options.empty(): return
 	buffer.put_u32(MAGIC)
 	for value in rules: buffer.put_32(value)
 	buffer.put_u32(mounts.size())
@@ -122,3 +127,4 @@ func write(buffer: StreamPeerBuffer, ids: Dictionary, species: Array, maps: Arra
 		buffer.put_u32(objects.size())
 		for row in objects:
 			for value in row: buffer.put_u32(value)
+	options.write(buffer,maps)

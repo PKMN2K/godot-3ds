@@ -104,7 +104,7 @@ static void save_puzzle(PuzzleSave *p) {
 	}
 }
 static bool check_puzzle(const PuzzleSave *p, int map) {
-	if ((unsigned)map >= num_maps || p->strength > 1) {
+	if ((unsigned)map >= (unsigned)num_maps || p->strength > 1) {
 		return false;
 	}
 	const Area *a = areas + map;
@@ -175,7 +175,7 @@ static bool read_field_actions(void) {
 		Area *p = areas + id;
 		p->underwater = bounded(0, 1);
 		p->count = bounded(0, 128);
-		p->objects = take(p->count * sizeof(Feature));
+		p->objects = static_cast<const Feature *>(take(p->count * sizeof(Feature)));
 		if (!p->objects) {
 			return false;
 		}
@@ -195,11 +195,17 @@ static bool read_field_actions(void) {
 	return !failures;
 }
 static bool unlocked(int action) {
-	int code = access_rules[action];
-	if (code >= 256) {
-		return game.won[code - 256] != 0;
+	return condition_met(access_rules[action]);
+}
+static bool protected_move(int serial) {
+	if (policy.enabled(HM_GUARD)) {
+		for (int id : field_move) {
+			if (serial == id) {
+				return true;
+			}
+		}
 	}
-	return code == -1 || (code > 0 && game.stock[code - 1] > 0);
+	return false;
 }
 static bool eligible(int action, int slot) {
 	if (slot < 0 || slot >= team_size() || !unlocked(action)) {

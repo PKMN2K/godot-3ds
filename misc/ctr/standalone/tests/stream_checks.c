@@ -29,7 +29,7 @@
 /**************************************************************************/
 
 #define play application_play
-#include "../game.c"
+#include "../game.cpp"
 #undef play
 
 // Build this separate ARM image against a saved project. Visit every map in

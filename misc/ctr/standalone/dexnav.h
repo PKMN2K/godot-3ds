@@ -37,7 +37,8 @@ typedef struct {
 	int row[128], count, selected, x, y, steps, chain, stars, held, gender;
 	bool active, hidden;
 	uint32_t started;
-	int last_distance;
+	int last_distance, method, anchor_x, anchor_y, hops;
+	uint32_t moved;
 	Partner pending;
 } Search;
 static Search search;
@@ -66,7 +67,7 @@ static void open_scanner(void) {
 	search.selected = 0;
 	for (int j = 0; j < m->ne; j++) {
 		int method = habitat(m, j);
-		if ((method == SURF && !unlocked(USE_SURF)) || (method >= FISH && !unlocked(USE_OLD + method - FISH))) {
+		if (method == SMASH_ROCK || (method == SURF && !unlocked(USE_SURF)) || (method >= FISH && method <= SUPER_ROD && !unlocked(USE_OLD + method - FISH))) {
 			continue;
 		}
 		bool duplicate = false;
@@ -84,7 +85,7 @@ static void open_scanner(void) {
 		mode = SCANNER;
 	}
 }
-static bool target_cell(int method) {
+static bool target_cell(int method, bool moving = false) {
 	const Map *m = maps + game.map;
 	enum { RADIUS = 12,
 		WIDTH = 25 };
@@ -112,11 +113,14 @@ static bool target_cell(int method) {
 					door = true;
 				}
 			}
-			if (door || (method == SURF && !cell(m, x, y)->reserved)) {
+			if (door || ((method == SURF || method == SEAWEED) && !cell(m, x, y)->reserved)) {
 				continue;
 			}
 			q[count++] = v * WIDTH + u;
 			if (ground_method(cell(m, x, y)) != method || abs(x - game.x) + abs(y - game.y) > 9) {
+				continue;
+			}
+			if (moving && ((x == search.x && y == search.y) || abs(x - search.anchor_x) + abs(y - search.anchor_y) > 4)) {
 				continue;
 			}
 			if (!roll(++n)) {
@@ -195,7 +199,7 @@ static int search_shiny_tickets(int level) {
 	int scaled = 6 * min2(level, 100) + 2 * bound(level - 100, 0, 100) + max2(0, level - 200);
 	return (scaled + 99) / 100;
 }
-static void search_for(int index) {
+static void search_for(int index, bool spontaneous = false) {
 	const Map *m = maps + game.map;
 	int method = habitat(m, index);
 	const Encounter *e = m->wild + index;
@@ -204,23 +208,28 @@ static void search_for(int index) {
 		mode = FIELD;
 		return;
 	}
-	if (!game.seen[e->id]) {
+	if (!spontaneous && !game.seen[e->id]) {
 		say("DexNav", "Catch this species before searching.", SCANNER);
 		return;
 	}
-	if (method >= FISH) {
+	if (method == SMASH_ROCK) {
+		return;
+	}
+	if (method >= FISH && method <= SUPER_ROD) {
 		if (!unlocked(USE_OLD + method - FISH)) {
 			say("DexNav", "Obtain the matching rod first.", SCANNER);
 			return;
 		}
 		method = SURF;
 	}
-	if (method == SURF && travel != 4) {
+	if ((method == SURF || method == SEAWEED) && travel != 4) {
 		say("DexNav", "Start surfing before searching the water.", SCANNER);
 		return;
 	}
 	if (!target_cell(method)) {
-		say("DexNav", "No reachable habitat close by.", SCANNER);
+		if (!spontaneous) {
+			say("DexNav", "No reachable habitat close by.", SCANNER);
+		}
 		return;
 	}
 	int level = search_level[e->id];
@@ -269,7 +278,14 @@ static void search_for(int index) {
 	}
 	search.active = true;
 	search.steps = 40;
-	search.started = clock_ms;
+	search.started = search.moved = clock_ms;
+	search.method = method;
+	search.hops = 0;
+	search.anchor_x = search.x;
+	search.anchor_y = search.y;
+	if (cry[e->id]) {
+		play_clip(&call, cry[e->id], false);
+	}
 	int dx = game.x - search.x, dy = game.y - search.y;
 	search.last_distance = dx * dx + dy * dy;
 	mode = FIELD;
@@ -287,15 +303,16 @@ static bool scent_available(void) {
 	}
 	return false;
 }
-static void lure_horde(void) {
+static void lure_horde() {
 	const Map *m = maps + game.map;
 	int method = ground_method(cell(m, game.x, game.y));
-	if (!pool_weight(m, method, HORDE_ROWS)) {
-		say("Sweet Scent", "No horde lives on this terrain.", SCANNER);
+	int pool = pool_weight(m, method, HORDE_ROWS) ? HORDE_ROWS : ORDINARY_ROWS;
+	if (!scent_available() || (pool == ORDINARY_ROWS && !policy.enabled(SCENT_FALLBACK)) || !pool_weight(m, method, pool)) {
+		say("Sweet Scent", "No wild creatures responded.", mode == SCANNER ? SCANNER : FIELD);
 		return;
 	}
 	int traits = wild_traits();
-	begin_wild(pool_row(m, method, HORDE_ROWS, traits), traits, false, true);
+	begin_wild(pool_row(m, method, pool, traits), traits, false, true);
 }
 static void scanner_input(uint32_t down, int x, int y) {
 	if (scent_available() && ((down & KEY_X) || ((down & KEY_TOUCH) && y >= 183 && y < 199))) {
@@ -328,6 +345,50 @@ static int target_distance(void) {
 	int x = game.x - search.x, y = game.y - search.y;
 	return x * x + y * y;
 }
+static bool mobile_habitat(int method) {
+	return method == CAVE || method == SURF || method == DEEP_SAND;
+}
+static bool spontaneous_search() {
+	if (search.active || !policy.enabled(AUTO_SEARCH) || !condition_met(policy.detector) || travel == 3) {
+		return false;
+	}
+	const Map *m = maps + game.map;
+	int rate = zone_rules[game.map].spawn;
+	if (!rate || !m->ne) {
+		return false;
+	}
+	int method = ground_method(cell(m, game.x, game.y));
+	// A dry path beside a grass patch may also receive a signal.
+	if (method == CAVE && !encounter_weight(m, CAVE)) {
+		method = GRASS;
+	}
+	if (method < 0 || (mobile_habitat(method) && !condition_met(policy.mobile))) {
+		return false;
+	}
+	if (!pool_weight(m, method, ORDINARY_ROWS) || roll(100) >= rate) {
+		return false;
+	}
+	int row = pool_row(m, method, ORDINARY_ROWS, 0);
+	if (row < 0) {
+		return false;
+	}
+	search_for(row, true);
+	return search.active;
+}
+static void move_signal() {
+	if (!policy.enabled(MOBILE_TARGET) || !mobile_habitat(search.method) || search.hops >= 2 || clock_ms - search.moved < 4500 || target_distance() <= 1) {
+		return;
+	}
+	search.moved = clock_ms;
+	if (target_cell(search.method, true)) {
+		++search.hops;
+		search.last_distance = target_distance();
+		int sound = cry[search.pending.id];
+		if (sound) {
+			play_clip(&call, sound, false);
+		}
+	}
+}
 static bool quiet_step(void) {
 	return travel == 4 ? walk.slow_water && !walk.crossing : !travel && !running && walk.sneaking;
 }
@@ -354,7 +415,7 @@ static bool track_step(void) {
 	if (!dx && !dy) {
 		search.active = false;
 		search.hidden = true;
-		wild_kind = ground_method(cell(maps + game.map, game.x, game.y));
+		wild_kind = battle_habitat(ground_method(cell(maps + game.map, game.x, game.y)));
 		wild_group = 0;
 		wild_guest = -1;
 		trainer_id = -1;

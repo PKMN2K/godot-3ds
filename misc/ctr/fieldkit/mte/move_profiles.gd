@@ -1,6 +1,6 @@
 @tool
 extends RefCounted
-## Standalone move properties. Keep the wire order in sync with standalone/game.c.
+## Standalone move properties. Keep the wire order in sync with standalone/game.cpp.
 const Targets := {"select":"Select combatant","either":"Self or ally","ally":"Ally","foe":"One opponent","nearby":"Everyone except user","opponents":"All opponents","team":"Own team","self":"User","everyone":"Everyone","random":"Random foe","field":"Whole field","enemy_side":"Opponent side","side":"Own side","react":"Reactive"}
 const PartySizes := {"single":"Single","double":"Double","horde":"Horde"}
 # DllBattle selects individual scripts by bit. Double battles also use bit 7.
@@ -8,6 +8,17 @@ const TrainerAI := {"0":"Random moves","1":"Basic","3":"Basic + Strong","5":"Bas
 	"7":"Basic + Strong + Expert","256":"Lenient","257":"Basic + Lenient"}
 const Stats := ["","atk","def","spa","spd","spe","accuracy","evasion"]
 const Conditions := ["","paralysis","sleep","freeze","burn","poison"]
+# Canonical project keys are fallback bindings. An explicit serial, including
+# zero for custom behavior, always wins. Never infer identity from display text.
+const FIELD_SERIAL := {"cut":15,"fly":19,"surf":57,"strength":70,"dig":91,"teleport":100,"waterfall":127,
+	"flash":148,"sweet_scent":230,"rock_smash":249,"dive":291}
+
+static func field_bindings(moves: Dictionary) -> void:
+	for id in FIELD_SERIAL:
+		if moves.has(id) and not moves[id].has("serial"):
+			moves[id] = moves[id].duplicate()
+			moves[id].serial = FIELD_SERIAL[id]
+
 const Limits := {"routine":380,"serial":621,"flinch":100,"critical":6,"hits":102,"ailment":255,"flags":65535}
 const Defaults := {
 	0:"Custom / standard",7:"Self-destruct",8:"Dream drain",9:"Mirror last move",25:"Clear all stages",26:"Bide",27:"Rampage",

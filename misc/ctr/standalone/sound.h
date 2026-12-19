@@ -131,7 +131,7 @@ static int read_audio(void) {
 		return 0;
 	}
 	int n = bounded(0, 20000);
-	if (n && !(cues = calloc(n + 1, sizeof(Cue)))) {
+	if (n && !(cues = static_cast<Cue *>(calloc(n + 1, sizeof(Cue))))) {
 		return 0;
 	}
 	for (int i = 0; i < n; i++) {
@@ -156,7 +156,7 @@ static int read_audio(void) {
 		} else if (kind == 2 && (unsigned)sub < 4) {
 			match[id][sub] = index;
 		} else if (kind == 3 && command <= 13 && (unsigned)sub / 16 < (unsigned)maps[id].n) {
-			cues[i + 1] = (Cue){ index, cue_head[id], command, sub / 16 };
+			cues[i + 1] = (Cue){ uint16_t(index), cue_head[id], uint16_t(command), uint16_t(sub / 16) };
 			cue_head[id] = i + 1;
 		} else {
 			return 0;
@@ -172,7 +172,7 @@ static void audio_start(void) {
 	if (ndspInit() < 0) {
 		return;
 	}
-	mix_buffer = linearAlloc(QUEUE * BLOCK * 2);
+	mix_buffer = static_cast<int16_t *>(linearAlloc(QUEUE * BLOCK * 2));
 	if (!mix_buffer) {
 		ndspExit();
 		return;

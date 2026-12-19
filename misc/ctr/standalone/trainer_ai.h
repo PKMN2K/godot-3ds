@@ -238,9 +238,9 @@ static Choice trainer_command(int pos) {
 		for (int i = 0; i < n; i++) {
 			int j = targets[i], factor = hit_factor(pos, j, m, move_rule(m));
 			options[count++] = (TrainerOption){
+				.target = &unit_at(j)->p,
 				.slot = k,
 				.pos = j,
-				.target = &unit_at(j)->p,
 				.factor = factor,
 				.hit = predict_hit(pos, j, m, factor),
 				.ally = j != pos && team_of(j),

@@ -177,6 +177,7 @@ static void arena_next(void);
 static void start_turn(void) {
 	fight.current = fight.total = 0;
 	fight.post = false;
+	fight.offered = false;
 	fight.ion = false;
 	for (int i = 0; i < LANES; i++) {
 		Unit *u = unit_at(i);
@@ -429,7 +430,7 @@ static void arena_next(void) {
 					}
 					default:
 						use_attack(c.actor, c.slot, c.target, 0);
-						beat(fight.retreat ? ESCAPED : AFTER_MOVE, 850 + max2(0, move_hits - 1) * 165);
+						beat(fight.retreat ? int(ESCAPED) : int(AFTER_MOVE), 850 + max2(0, move_hits - 1) * 165);
 						return;
 				}
 			}
@@ -444,6 +445,8 @@ static void arena_next(void) {
 		fight.post = true;
 		for (int i = 0; i < fight.players; i++) {
 			if (!alive(i) && reserve(-1) >= 0) {
+				// Only suppress a free switch when both sides need a replacement.
+				fight.offered = !living(1);
 				fight.replace = i;
 				menu = REPLACE;
 				option = reserve(-1);
@@ -454,6 +457,15 @@ static void arena_next(void) {
 		}
 		for (int i = FOES; i < FOES + fight.foes; i++) {
 			if (!alive(i) && more_opponents()) {
+				if (!fight.offered && fight.foes == 1 && fight.players == 1 && trainer_id >= 0 && !trainers[trainer_id].pairs && switch_style() && reserve(-1) >= 0) {
+					fight.offered = true;
+					menu = OFFER;
+					option = 0;
+					phase = READY;
+					snprintf(feedback, sizeof feedback, "Next up: %.23s. Switch?", species[fight.bench[opponent_reserve()].id].name);
+					return;
+				}
+				fight.offered = false;
 				deploy_foe(i);
 				fight.actor = i;
 				fight.dead &= ~(1 << i);
@@ -580,6 +592,33 @@ static void arena_commands(uint32_t keys, int tx, int ty) {
 	}
 	if (keys & KEY_UP) {
 		option = option >= 2 ? option - 2 : option + 2 * ((count - 1 - option) / 2);
+	}
+	if (menu == OFFER) {
+		if (keys & KEY_B || ((keys & KEY_A) && !option)) {
+			menu = COMMAND;
+			arena_next();
+		} else if (keys & KEY_A) {
+			menu = FREE_SWITCH;
+			option = reserve(-1);
+			feedback_line("Choose a healthy reserve.");
+		}
+		return;
+	}
+	if (menu == FREE_SWITCH) {
+		if (keys & KEY_B) {
+			menu = OFFER;
+			option = 0;
+			feedback_line("Switch before the next opponent?");
+		} else if (keys & KEY_A) {
+			if (active_partner(option) || !roster.team[option].hp) {
+				feedback_line("Choose a healthy reserve.");
+				return;
+			}
+			menu = COMMAND;
+			switch_to(0, option, false);
+			beat(SWITCH_IN, 730);
+		}
+		return;
 	}
 	if (keys & KEY_B) {
 		if (menu == REPLACE || menu == PIVOT) {

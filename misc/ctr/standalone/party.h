@@ -90,6 +90,14 @@ typedef struct {
 } SearchSave;
 static uint16_t search_level[MAX_SPECIES];
 static FieldLog field_log;
+static bool share_available() {
+	bool unlocked = condition_met(policy.share);
+	if (!unlocked || !had_share) {
+		field_log.share = unlocked;
+	}
+	had_share = unlocked;
+	return unlocked;
+}
 // The on-disk prefix keeps the layouts of all six earlier save sizes.
 // Only projects with more than 64 maps need the checksummed extension.
 _Static_assert(sizeof(SearchSave) == 202396, "Legacy standalone save layout");
@@ -230,7 +238,11 @@ static void start_party(void) {
 	record_location(&lead);
 	lead.training.met_level = lead.level;
 	init_history(0, game.id, (unsigned)osGetTime());
-	field_log = (FieldLog){ .share = 1 };
+	checkpoint = home;
+	repel_item = -1;
+	illuminated = had_share = false;
+	field_log = {};
+	share_available();
 	sight(game.id);
 }
 static void rest_team(void) {
@@ -333,7 +345,7 @@ static bool valid_party(Collection *c) {
 }
 static uint32_t checksum(const void *p, size_t bytes) {
 	uint32_t sum = 2166136261u;
-	const uint8_t *b = p;
+	const uint8_t *b = static_cast<const uint8_t *>(p);
 	for (size_t i = 0; i < bytes; i++) {
 		sum = (sum ^ b[i]) * 16777619u;
 	}
@@ -373,7 +385,16 @@ static void make_save(FieldSave *save) {
 			}
 		}
 	}
+	// Retain the sizes and checksums of all nested saves. Bits 0..9 are
+	// travel, 10..12 direction (+1), 13..14 light and item acquisition,
+	// 16..21 shortcuts and 22..29 the Repel ID (+1).
 	save->version |= quick_items << 16;
+	save->version |= ((face + 1u) << 10) | (unsigned(illuminated) << 13) | (unsigned(had_share) << 14);
+	if (field_log.repel) {
+		save->version |= unsigned(repel_item + 1) << 22;
+	}
+	// The step counter takes ten bits. Zero above them means home.
+	save->log.repel |= (checkpoint + 1) << 10;
 	save->sum = checksum(save, offsetof(FieldSave, sum));
 }
 static int readable_size(u64 n) {
@@ -386,8 +407,14 @@ static bool restore_field(const FieldSave *save, u64 bytes, const AtlasSave *atl
 	const Snapshot *data = &history->party;
 	const Progress *p = &data->meta;
 	bool current = bytes == sizeof(FieldSave);
-	unsigned version = current ? save->version & 65535u : 1;
-	unsigned shortcuts = current ? save->version >> 16 : 0;
+	unsigned version = current ? save->version & 1023u : 1;
+	unsigned shortcuts = current ? (save->version >> 16) & 63u : 0;
+	int direction = current ? (save->version >> 10) & 7 : 0;
+	int rep = current ? int(save->version >> 22) - 1 : -1;
+	int center_id = current ? int(unsigned(save->log.repel) >> 10) - 1 : -1;
+	if (direction > 4 || center_id >= num_maps || rep >= num_items || (rep >= 0 && items[rep].effect != REPEL) || (current && (save->version & 0x8000))) {
+		return false;
+	}
 	if (shortcuts > 63 || __builtin_popcount(shortcuts) > 4) {
 		return false;
 	}
@@ -401,7 +428,7 @@ static bool restore_field(const FieldSave *save, u64 bytes, const AtlasSave *atl
 	if (slope(at->detail) || (rail(at->detail) && (!current || version != 3 || !(maps[p->map].flags & BIKE_OK)))) {
 		return false;
 	}
-	if (current && (version < 1 || version >= (uint32_t)(SAVE_SURF_BASE + num_species) || save->sum != checksum(save, offsetof(FieldSave, sum)) || save->log.repel < 0 || save->log.repel > 999 || (unsigned)save->log.share > 1)) {
+	if (current && (version < 1 || version >= (uint32_t)(SAVE_SURF_BASE + num_species) || save->sum != checksum(save, offsetof(FieldSave, sum)) || save->log.repel < 0 || (save->log.repel & 1023) > 999 || (unsigned)save->log.share > 1)) {
 		return false;
 	}
 	if (bytes >= sizeof(WorldSave) && world->sum != checksum(world, offsetof(WorldSave, sum))) {
@@ -499,7 +526,14 @@ static bool restore_field(const FieldSave *save, u64 bytes, const AtlasSave *atl
 			init_history(i, roster.team[i].id, game.project + 1171u * i);
 		}
 	}
-	field_log = current ? save->log : (FieldLog){ .share = 1 };
+	field_log = current ? save->log : FieldLog{};
+	field_log.repel &= 1023;
+	repel_item = rep;
+	checkpoint = center_id < 0 ? home : center_id;
+	face = direction ? direction - 1 : 0;
+	illuminated = current && (save->version & (1 << 13));
+	had_share = current && (save->version & (1 << 14));
+	share_available();
 	bool riding = current && version >= 2 && version < SAVE_SURF_BASE && (maps[p->map].flags & BIKE_OK);
 	travel = afloat ? 4 : riding ? 3
 								 : 0;
@@ -585,7 +619,7 @@ static int persist(int write) {
 	}
 	uint32_t size = (uint32_t)bytes, done = 0;
 	uint32_t total = size + (puzzle ? sizeof(PuzzleSave) : 0);
-	uint8_t *disk = malloc(total);
+	uint8_t *disk = static_cast<uint8_t *>(malloc(total));
 	if (!disk) {
 		FSFILE_Close(h);
 		return 0;
