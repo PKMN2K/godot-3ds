@@ -902,7 +902,8 @@ static inline int land(const Map *m, int x, int z) {
 	}
 	return cell(m, x, z)->ground;
 }
-static inline float base_y(int ground) {
+static inline float base_y(int id) {
+	int ground = ground_kind[id];
 	return ground == 5 ? -.39f : ground == 6 ? .045f
 											 : 0;
 }
@@ -934,8 +935,8 @@ static float mesh_height(int id, float u, float v) {
 static float surface(int id, float u, float v) {
 	// One world is loaded per process. All repeated props share the same
 	// tile-center height, even when the author imports a dense terrain mesh.
-	static bool sampled[7];
-	static float centers[7];
+	static bool sampled[256];
+	static float centers[256];
 	if (u != 0 || v != 0) {
 		return mesh_height(id, u, v);
 	}
@@ -984,6 +985,7 @@ static void shore(int x, int z, int dx, int dz, int id) {
 		textured(pt(ax, -.43f, az), pt(bx, -.43f, bz), pt(bx, base_y(id), bz), pt(ax, base_y(id), az), 1, .55f, 0xffffffff);
 		return;
 	}
+	id = ground_kind[id];
 	float brightness = .86f - .14f * dx + .08f * dz;
 	if (id != 6) {
 		uint32_t lip = id == 3 ? 0xffda91 : id == 1 ? 0x94d252
@@ -1000,16 +1002,16 @@ static void shore(int x, int z, int dx, int dz, int id) {
 	}
 }
 static void shore_edges(const Map *m, int x, int z, int id) {
-	if (land(m, x - 1, z) == 5) {
+	if (ground_kind[land(m, x - 1, z)] == 5) {
 		shore(x, z, -1, 0, id);
 	}
-	if (land(m, x + 1, z) == 5) {
+	if (ground_kind[land(m, x + 1, z)] == 5) {
 		shore(x, z, 1, 0, id);
 	}
-	if (land(m, x, z - 1) == 5) {
+	if (ground_kind[land(m, x, z - 1)] == 5) {
 		shore(x, z, 0, -1, id);
 	}
-	if (land(m, x, z + 1) == 5) {
+	if (ground_kind[land(m, x, z + 1)] == 5) {
 		shore(x, z, 0, 1, id);
 	}
 }
@@ -1022,7 +1024,7 @@ static void tile(int id, int x, int z) {
 		}
 		for (int i = m->start; i < m->start + m->n; i++) {
 			WorldVertex v = stream[i];
-			if (ruby_terrain && id != 6) {
+			if (ruby_terrain && id < 6) {
 				// Sample a continuous patch across neighboring painted cells.
 				int period = id == 3 ? 2 : 4;
 				v.u = (v.u + x % period) / period;
@@ -1134,8 +1136,10 @@ static const float propSize[] = { 0, 0, 0, 0, 0, 0, 0, 2.53f, 1.38f, 2.78f, .86f
 static const float propWidth[] = { 0, 0, 0, 0, 0, 0, 0, .65f, .26f, .93f, .2f, .24f };
 
 static void scenery(const Map *m) {
-	int left = max2(0, (int)camX - 21), right = min2(m->w - 1, (int)camX + 21);
-	int back = max2(0, (int)camZ - 21), front = min2(m->h - 1, (int)camZ + 21);
+	enum { RADIUS = 21,
+		SIDE = RADIUS * 2 + 1 };
+	int left = max2(0, (int)camX - RADIUS), right = min2(m->w - 1, (int)camX + RADIUS);
+	int back = max2(0, (int)camZ - RADIUS), front = min2(m->h - 1, (int)camZ + RADIUS);
 	// Group tiles by material. Simple floor meshes are batched, larger meshes
 	// are instanced from immutable vertex memory, so UVs and relief survive.
 	int start = cursor3d;
@@ -1143,19 +1147,32 @@ static void scenery(const Map *m) {
 		sky();
 		ocean();
 	}
-	for (int id = 1; id <= 6; id++) {
+	// Bucket visible cells once per frame, independent of palette size.
+	// A one-based link fits in 16 bits for the entire camera window.
+	static uint16_t next[SIDE * SIDE];
+	uint16_t heads[256] = { 0 };
+	for (int z = front; z >= back; z--) {
+		for (int x = right; x >= left; x--) {
+			if (visible(x, z, 1.5f)) {
+				int id = land(m, x, z);
+				int offset = (z - back) * SIDE + x - left;
+				next[offset] = heads[id];
+				heads[id] = offset + 1;
+			}
+		}
+	}
+	for (int id = 1; id <= art_count; id++) {
+		if (!heads[id]) {
+			continue;
+		}
 		start = cursor3d;
 		Mesh *mesh = meshes + id;
-		for (int z = back; z <= front; z++) {
-			for (int x = left; x <= right; x++) {
-				if (land(m, x, z) != id || !visible(x, z, 1.5f)) {
-					continue;
-				}
-				if (mesh->n <= 48) {
-					tile(id, x, z);
-				} else {
-					place_mesh(id, x, base_y(id), z, 0, 1);
-				}
+		for (int link = heads[id]; link; link = next[link - 1]) {
+			int x = left + (link - 1) % SIDE, z = back + (link - 1) / SIDE;
+			if (mesh->n <= 48) {
+				tile(id, x, z);
+			} else {
+				place_mesh(id, x, base_y(id), z, 0, 1);
 			}
 		}
 		transform(0, 0, 0, 0, 1);
@@ -1166,7 +1183,7 @@ static void scenery(const Map *m) {
 		for (int z = back; z <= front; z++) {
 			for (int x = left; x <= right; x++) {
 				int id = land(m, x, z);
-				if (id != 5 && visible(x, z, 1.5f)) {
+				if (ground_kind[id] != 5 && visible(x, z, 1.5f)) {
 					shore_edges(m, x, z, id);
 				}
 			}
@@ -1182,9 +1199,9 @@ static void scenery(const Map *m) {
 			}
 			int id = c->ground;
 			int ord = (x * 731 + z * 73 + x * z * 11) % 19;
-			if (!ruby_terrain && id != 5) {
+			if (!ruby_terrain && ground_kind[id] != 5) {
 				shore_edges(m, x, z, id);
-			} else if (id == 5) {
+			} else if (ground_kind[id] == 5) {
 				float wave = .12f * sinf(frame * .058f + ord), px = x + ord * .031f - .27f + wave, pz = z + ord * .04f - .34f;
 				float w = .16f + wave;
 				quad(pt(px - w, -.37f, pz), pt(px, -.37f, pz - .031f), pt(px + w, -.37f, pz), pt(px, -.37f, pz + .024f), 0xabe4eed3);

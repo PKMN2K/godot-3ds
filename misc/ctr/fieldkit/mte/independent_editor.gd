@@ -15,6 +15,8 @@ var slot: OptionButton
 var kit: OptionButton
 var brush: OptionButton
 var apply: Button
+var palette: Button
+var importing_terrain := false
 var preview: TextureRect
 var assigned: Label
 var animate: CheckBox
@@ -188,7 +190,10 @@ func _load_form() -> void:
 		current.watercolor = on
 		_preview()
 		status.text = "Save settings to keep the model style.")
-	_label(right,"Tile libraries",true)
+	var library_header := HBoxContainer.new()
+	right.add_child(library_header)
+	_label(library_header,"Tile libraries",true).size_flags_horizontal = SIZE_EXPAND_FILL
+	_button(library_header,"Import terrain…",_choose.bind("terrain"))
 	kit = OptionButton.new()
 	brush = OptionButton.new()
 	kit.fit_to_longest_item = false
@@ -198,7 +203,9 @@ func _load_form() -> void:
 	kit.item_selected.connect(func(_i): _brushes())
 	brush.item_selected.connect(func(_i): _brush_preview())
 	apply = _button(right,"Assign selected object",_apply)
-	var hint := _label(right,"Import a named Blender scene, OBJ or .mtetiles library once. Choose a mesh or embedded GLB for 3D terrain, characters and creatures. Assigned images stay flat. Edit the launcher in Presentation → HOME Menu banner & icon. Use images for the title and battle impacts. A transparent square PNG works best for impacts.")
+	palette = _button(right,"Add terrain to palette",_toggle_palette)
+	palette.tooltip_text = "Add all single-cell ground brushes without replacing existing assignments."
+	var hint := _label(right,"Import terrain adds all ground brushes from a .blend, .obj or .mtetiles file. Save settings to use them in Maps & terrain. To change a single shared slot, use Assign selected object. Assigned images stay flat. Edit the launcher in Presentation → HOME Menu banner & icon. Use images for the title and battle impacts. A transparent square PNG works best for impacts.")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var models := Context.root.path_join("models")
 	for path in DirAccess.get_files_at(models):
@@ -267,8 +274,9 @@ func _register(relative: String) -> void:
 
 func _brushes() -> void:
 	brush.clear()
-	var enabled := not Project.image_only(_key()) and kit.item_count > 0
+	var enabled := kit.item_count > 0
 	kit.disabled = not enabled
+	palette.disabled = true
 	brush.disabled = not enabled
 	apply.disabled = true
 	if not enabled:
@@ -288,10 +296,33 @@ func _brushes() -> void:
 	if current.get("file") == relative:
 		selected = int(current.get("brush",0))
 	brush.select(selected if selected < brush.item_count else 0)
-	apply.disabled = false
+	apply.disabled = Project.image_only(_key())
+	palette.disabled = false
+	palette.text = "Remove terrain from palette" if _palette_keys(relative) else "Add terrain to palette"
+
+func _palette_keys(path: String) -> Array:
+	var assets: Dictionary = cfg.standalone.assets
+	return assets.keys().filter(func(k): return Project.Terrain.from_slot(k) != "" and assets[k].file == path)
+
+func _toggle_palette(add_only := false) -> void:
+	if palette.disabled: return
+	var path: String = kit.get_selected_metadata()
+	var keys := _palette_keys(path)
+	var assets: Dictionary = cfg.standalone.assets
+	if keys.is_empty() or add_only:
+		status.text = Project.Terrain.add_library(assets,path,art.kit(path).all)
+	else:
+		var used := Project.Terrain.used(Context.read_table("maps"))
+		for key in keys:
+			if used.has(Project.Terrain.from_slot(key)):
+				status.text = "This terrain is still painted on a map. Replace those cells before removing it."
+				return
+		for key in keys: assets.erase(key)
+		status.text = "Removed terrain from the palette. The library and shared slots are unchanged. Save settings to keep this change."
+	_brushes()
 
 func _brush_preview() -> void:
-	if apply.disabled:
+	if brush.disabled:
 		return
 	var entry := art.resolve({"file":kit.get_selected_metadata(),"brush":brush.selected})
 	if not entry.is_empty():
@@ -303,7 +334,7 @@ func _apply() -> void:
 		_bind({"file":kit.get_selected_metadata(),"brush":brush.selected})
 
 func _show_image(entry: Dictionary) -> void:
-	var ground := _key().begins_with("tile:") and _key().right(1) in "gpscwb"
+	var ground := Project.Terrain.role(entry) != "." if entry.has("role") else (_key().begins_with("tile:") and _key().right(1) in "gpscwb")
 	var img := Art.thumbnail(entry,ground,128) if entry.has("faces") else entry.tex as Image
 	preview.show()
 	preview.texture = ImageTexture.create_from_image(img)
@@ -391,10 +422,14 @@ func _sync_numbers(settings: Dictionary, saved: Dictionary) -> Dictionary:
 
 func _choose(kind: String) -> void:
 	action = kind
+	if kind != "blender": importing_terrain = kind == "terrain"
 	dialog.clear_filters()
 	dialog.current_file = ""
 	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	match kind:
+		"terrain":
+			dialog.title = "Add a terrain library"
+			dialog.add_filter("*.mtetiles,*.blend,*.obj","Terrain libraries")
 		"asset":
 			dialog.title = "Choose artwork for "+slot.text
 			dialog.add_filter("*.png,*.jpg,*.jpeg,*.webp","Images")
@@ -426,7 +461,10 @@ func _selected(path: String) -> void:
 	if result.path.ends_with(".mtetiles"):
 		_register(result.path)
 		_brushes()
-		if not apply.disabled:
+		if importing_terrain:
+			_toggle_palette(true)
+			_brush_preview()
+		elif not apply.disabled:
 			_brush_preview()
 			status.text = "Choose an object, then assign it to "+slot.text+"."
 	else:

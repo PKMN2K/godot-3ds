@@ -51,6 +51,9 @@ var size_picker := OptionButton.new()
 var events_button: Button
 var tiles := {}
 var custom_brushes := {}
+var imported := {}
+var filter := LineEdit.new()
+var auto_borders := CheckBox.new()
 var info := Label.new()
 var draft := Timer.new()
 var creation: ConfirmationDialog
@@ -75,15 +78,33 @@ func _load_art() -> void:
 		return
 	var assets: Dictionary = Context.read_table("adventure").get("standalone",{}).get("assets",{})
 	var art := Art.new()
+	var libraries := {}
 	for key in assets:
-		if key != "hero" and not key.begins_with("tile:"):
+		var extra := Brush.Terrain.from_slot(key)
+		if key != "hero" and not key.begins_with("tile:") and extra == "":
 			continue
 		var entry := art.resolve(assets[key],key)
 		if not entry.is_empty():
 			var code: String = "spawn" if key == "hero" else key.right(1)
+			if extra != "":
+				code = extra
+				imported[code] = entry.name
+				if Brush.Terrain.base(code) == "p":
+					var file: String = assets[key].file
+					if not libraries.has(file): libraries[file] = {}
+					var name: String = entry.name.strip_edges().to_lower()
+					libraries[file][name] = "" if libraries[file].has(name) else code
 			if key != "hero" and entry.has("role"):
 				custom_brushes[code] = entry.name
-			Tiles.overrides[code] = ImageTexture.create_from_image(Art.thumbnail(entry,code in Tiles.GROUND))
+			Tiles.overrides[code] = ImageTexture.create_from_image(Art.thumbnail(entry,extra != "" or code in Tiles.GROUND))
+	for file in libraries:
+		board.borders.register(libraries[file])
+		var path: Dictionary = assets.get("tile:p",{})
+		if path.get("file") == file:
+			var label: String = custom_brushes.get("p","").strip_edges().to_lower()
+			var alias: String = libraries[file].get(label,"")
+			if board.borders.families.has(alias):
+				board.borders.families["p"] = board.borders.families[alias]
 
 func _ready() -> void:
 	_load_art()
@@ -273,6 +294,18 @@ func _sidebar(parent: Node) -> void:
 	event_tab = _toggle(bar, "Events", false, _set_tab.bind(true))
 	terrain_tab.size_flags_horizontal = SIZE_EXPAND_FILL
 	event_tab.size_flags_horizontal = SIZE_EXPAND_FILL
+	filter.placeholder_text = "Find terrain"
+	filter.clear_button_enabled = true
+	filter.text_changed.connect(func(_text): _filter_tiles())
+	stack.add_child(filter)
+	auto_borders.text = "Auto borders"
+	auto_borders.tooltip_text = "Connect roads from the same library in eight directions. Turn off to place exact variants."
+	auto_borders.button_pressed = true
+	auto_borders.toggled.connect(func(on):
+		board.end_stroke()
+		board.automatic = on
+		_pick(board.code))
+	stack.add_child(auto_borders)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -283,13 +316,16 @@ func _sidebar(parent: Node) -> void:
 	tile_grid.add_theme_constant_override("h_separation", 5)
 	scroll.add_child(tile_grid)
 	var standalone := not Context.root.is_empty() and Context.read_table("adventure").has("standalone")
-	for key in TERRAIN.merged(EVENTS):
+	for key in imported.merged(TERRAIN).merged(EVENTS):
 		if Brush.TRAVEL.has(key) and not standalone:
 			continue
 		var label: String = TERRAIN.get(key, EVENTS.get(key, ""))
 		var hint := _terrain_hint(key, label)
 		if custom_brushes.has(key):
 			label = custom_brushes[key]
+			if imported.has(key):
+				hint = TERRAIN[Brush.Terrain.base(key)]
+				if board.borders.families.has(key): hint += "  /  Auto borders"
 			hint = label + "  /  " + hint
 			if label.length() > 10:
 				label = label.left(9) + "…"
@@ -371,14 +407,25 @@ func _set_tab(on: bool) -> void:
 	event_mode = on
 	terrain_tab.set_pressed_no_signal(not on)
 	event_tab.set_pressed_no_signal(on)
-	for key in tiles:
-		tiles[key].visible = (key in EVENTS) == on
+	filter.visible = not on and not imported.is_empty()
+	auto_borders.visible = not on and not board.borders.families.is_empty()
+	filter.clear()
+	_filter_tiles()
 	for b in tool_buttons.values():
 		b.disabled = on
 	if on:
 		board.events = true
 		events_button.set_pressed_no_signal(true)
-	_pick("select" if on else "p")
+	var default_ground := "p"
+	if board.automatic and not board.borders.families.is_empty() and not board.borders.families.has("p"):
+		default_ground = board.borders.families.values()[0].id
+	_pick("select" if on else default_ground)
+
+
+func _filter_tiles() -> void:
+	var q := filter.text.strip_edges().to_lower()
+	for key in tiles:
+		tiles[key].visible = (key in EVENTS) == event_mode and (event_mode or q in tiles[key].tooltip_text.to_lower())
 
 
 func _pick(key: String) -> void:
@@ -391,7 +438,9 @@ func _pick(key: String) -> void:
 		board.tool = "brush"
 	_tool(board.tool)
 	info.text = _terrain_hint(key, "Click a tile to place an event." if event_mode else "Right-click to erase this layer. Alt-click to sample.")
-	if custom_brushes.has(key):
+	if board.automatic and board.borders.families.has(key):
+		info.text = "Auto borders  /  Paint roads. Disable to place exact tiles."
+	elif custom_brushes.has(key):
 		info.text = custom_brushes[key] + "  /  " + info.text
 	board.queue_redraw()
 
@@ -404,9 +453,9 @@ func _tool(key: String) -> void:
 	size_picker.disabled = event_mode or key in ["fill", "rect"]
 	if not board.map.is_empty():
 		var size := board.area.size
-		var label: String = EVENTS.get(board.code, TERRAIN.get(board.code, ""))
+		var label: String = EVENTS.get(board.code, imported.get(board.code, TERRAIN.get(board.code, "")))
 		if not event_mode:
-			label = Brush.layer(board.code).capitalize() + "   /   " + label
+			label = Brush.layer(board.code).capitalize() + "   /   " + label.left(30)
 		title.text = "%d × %d    ·    %s" % [size.x, size.y, label]
 
 

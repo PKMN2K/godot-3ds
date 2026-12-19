@@ -89,7 +89,7 @@ func kit(relative: String) -> Dictionary:
 				points.append(clampf(value,0,limit))
 				if j % 5 == 1:
 					height = maxf(height,value)
-		brushes.append({"name":name,"role":role,"size":Vector3(w,height,d),"tex":atlas,"faces":points})
+		brushes.append({"name":name,"role":role,"solid":bool(solid),"size":Vector3(w,height,d),"tex":atlas,"faces":points})
 	if src.get_available_bytes() != 32:
 		return _fail("Unexpected data after brush library.")
 	kits[relative] = {"all":brushes}
@@ -264,6 +264,32 @@ func resolve(binding: Dictionary, slot := "") -> Dictionary:
 		return {}
 	cache[key] = entry
 	return entry
+
+# One MTB1 file can hold dozens of materials in a 512x512 atlas. Pack only
+# each brush's UV rectangle with two guard texels, without resampling it.
+static func ground_region(entry: Dictionary) -> Dictionary:
+	var atlas: Image = entry.tex
+	var edge := atlas.get_width()
+	var coords: PackedFloat32Array = entry.faces.duplicate()
+	var lo := Vector2i(edge,edge)
+	var hi := Vector2i.ZERO
+	for i in range(0,coords.size(),16):
+		for j in [i+3,i+8,i+13]:
+			var pixel := Vector2i(Vector2(coords[j],coords[j+1])*edge).min(Vector2i.ONE*(edge-1))
+			lo = lo.min(pixel)
+			hi = hi.max(pixel)
+	var dim := (hi-lo+Vector2i.ONE*5).min(Vector2i.ONE*edge)
+	dim = Vector2i(maxi(8,nearest_po2(dim.x)),maxi(8,nearest_po2(dim.y)))
+	lo = (lo - Vector2i.ONE*2).clamp(Vector2i.ZERO,Vector2i.ONE*edge-dim)
+	if dim == Vector2i.ONE*edge: return entry
+	for i in range(0,coords.size(),16):
+		for j in [i+3,i+8,i+13]:
+			coords[j] = (coords[j]*edge-lo.x)/dim.x
+			coords[j+1] = (coords[j+1]*edge-lo.y)/dim.y
+	var result := entry.duplicate()
+	result.faces = coords
+	result.tex = atlas.get_region(Rect2i(lo,dim))
+	return result
 
 # Orthographic swatches are editor previews. Native games receive the mesh, including the ground.
 static func thumbnail(entry: Dictionary, ground: bool, edge := 48) -> Image:

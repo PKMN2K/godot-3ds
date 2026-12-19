@@ -434,7 +434,7 @@ static var overrides := {}
 
 static func paint(canvas: CanvasItem, code: String, rect: Rect2, seed_value: int = 0) -> void:
 	code = ALIASES.get(code, code)
-	if not SYMBOLS.has(code) and code not in "#^v<>|-":
+	if not overrides.has(code) and not SYMBOLS.has(code) and code not in "#^v<>|-":
 		return
 	if canvas.texture_filter == CanvasItem.TEXTURE_FILTER_PARENT_NODE:
 		canvas.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST

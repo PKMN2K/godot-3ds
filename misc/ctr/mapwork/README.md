@@ -423,6 +423,19 @@ After building, open the resulting .3ds in Azahar in a separate profile. Show bo
 
 To practice independently, open MapWorkshop/Porymap3D.exe. Launch through MTE-OR for automatic project sync. See MapWorkshop/QUICKSTART.md for the detailed Porymap3D controls.
 
+### Paint a terrain library
+
+1. In a standalone project, open **Assets → Game artwork → Import terrain…**. Choose a .mtetiles file, a named Blender scene or an OBJ with its materials. For a library you already imported, select it under **Tile libraries** and choose **Add terrain to palette**.
+2. Choose **Save settings**, then open **World → Maps & terrain**. Use **Find terrain** to search by name or ground type. Each walkable single-cell ground brush gets its own swatch. Water gets a swatch with its usual Surf rules. The six shared ground slots and five detail slots keep their assignments. Use **Assign selected object** for a shared slot, including trees, rocks and tall grass.
+3. For a complete road set such as Kanto Roads, turn on **Auto borders** and select **01 Dirt Road**. Drag for a lane, paint a rectangle for a broad road, or use Fill on a connected area. Paint **00 Spring Grass** over a road to cut it back. The eraser restores the underlying ground. Undo reverses a stroke and all the border changes it made.
+4. Turn off **Auto borders** for exact placement. A later automatic stroke can reconnect nearby pieces. To remove a library from the palette, repaint its remaining cells on every map first.
+
+Roads connect to other road brushes in the same library. The editor recognizes the complete set of 47 named PATH brushes listed in `addons/map_painter/road_masks.txt` in the editor files. Brush order and file name do not matter. Missing or duplicate names leave the set available for manual painting. The editor checks all eight neighbors. Diagonals affect inside corners only when both adjacent sides connect.
+
+Standalone supports up to 256 extra swatches per ground type. Only painted variants count toward the build's limit of 255 field and title graphics, which includes the eleven shared slots. Check **Build → Memory Usage Monitor…** before building a large map.
+
+In **New from 3DS**, open **Design map → Blender / OBJ…** and select your library. Use **Auto borders** in **Terrain** to paint the same roads across region boundaries. Right-click samples a tile in this editor. Paint grass to remove a road. Save the layout, then choose **Compile to zone**.
+
 ## Make a tileset from a Blender scene or OBJ
 
 Open a source-backed project and choose **World → Maps & terrain → Open map & events → Design map → Blender / OBJ…**. Pick a trusted .blend, .obj or .mtetiles file. On Windows, point the first conversion at your installed blender.exe. Blender 4.3.2 was used for testing. The converter runs Blender in the background with automatic script execution disabled. For headless use, put Blender on PATH or set MTE_BLENDER to the full path of its executable. A converted .mtetiles file and a restored checkpoint work without Blender.
@@ -509,7 +522,7 @@ godot --headless --script res://mte/ctr_cli.gd -- restore /games/test.mtepack /g
 godot --headless --script res://mte/ctr_cli.gd -- build /games/roundtrip/project.mteproj /games/source.3ds /games/Cedar.3ds
 ```
 
-Supply or create the layout before the compile step. For the reproducible fixture, compile mapwork/tests/*.java against the integrated JAR and app/lib/*. Run ctrmap.setup.FieldFixture with /games/test/MapWork and create after maps new, then run it with check after maps compile. After restoring, run maps prepare to rebuild the local workspace before another check. Run ctrmap.humaninterface.TilesetTest for a game-free palette check.
+Supply or create the layout before the compile step. For the reproducible fixture, compile mapwork/tests/*.java against the integrated JAR and app/lib/*. Run ctrmap.setup.FieldFixture with /games/test/MapWork and create after maps new, then run it with check after maps compile. After restoring, run maps prepare to rebuild the local workspace before another check. Run ctrmap.humaninterface.TilesetTest and ctrmap.humaninterface.RoadTest for game-free palette and road checks. The standalone equivalent is fieldkit/tests/terrain_test.gd. Both road tests accept an optional private .mtetiles path and a text file of 256 comma-separated brush numbers ordered by neighbor mask, starting with north at bit zero and continuing clockwise.
 
 To generate the game-free assets, run the following from misc/ctr. Use different empty test folders for OBJ and Blender inputs. For the optional private test, prepare the Cedar Run fixture in a disposable project, import one kit, run BlenderTest with sample, compile Millbrook.p3l and run BlenderTest with verify. Verification reads the packed native models, texture pixels, NPC, entrance and movement cells.
 

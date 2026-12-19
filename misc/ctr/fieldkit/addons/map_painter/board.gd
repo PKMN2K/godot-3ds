@@ -31,6 +31,9 @@ var anchor := NONE
 var last := NONE
 var moving := -1
 var drag_code := ""
+var borders := preload("borders.gd").new()
+var automatic := true
+var active_borders
 var panning := false
 var backdrop: Texture2D
 var auto_fit := true
@@ -152,7 +155,8 @@ func _gui_input(event: InputEvent) -> void:
 		hovered.emit(hover)
 		if anchor != NONE and moving < 0 and code.length() == 1 and tool in ["brush", "erase"]:
 			var clipped := point.clamp(area.position, area.end - Vector2i.ONE)
-			Brush.line(map, Brush.layer(code), last, clipped, drag_code, width)
+			Brush.line(map, Brush.layer(code), last, clipped, drag_code, width, active_borders)
+			if active_borders: active_borders.apply(map)
 			last = clipped
 		queue_redraw()
 		return
@@ -225,11 +229,13 @@ func start_stroke(at: Vector2i, erase: bool) -> void:
 	drag_code = "." if erase or tool == "erase" else code
 	doc.begin(id, [id])
 	var key := Brush.layer(code)
+	active_borders = borders if automatic and key == "ground" and not borders.families.is_empty() else null
 	if tool == "fill":
-		Brush.flood(map, key, at, drag_code)
+		Brush.flood(map, key, at, drag_code, active_borders)
 		end_stroke()
 	elif tool != "rect":
-		Brush.line(map, key, at, at, drag_code, width)
+		Brush.line(map, key, at, at, drag_code, width, active_borders)
+		if active_borders: active_borders.apply(map)
 	queue_redraw()
 
 
@@ -256,7 +262,10 @@ func end_stroke() -> void:
 		queue_redraw()
 		return
 	if tool == "rect" and hover != NONE:
-		Brush.rectangle(map, Brush.layer(code), first, hover, drag_code)
+		Brush.rectangle(map, Brush.layer(code), first, hover, drag_code, active_borders)
+	if active_borders:
+		active_borders.apply(map)
+		active_borders = null
 	if drag_code == "h" and map.get("encounters", []).is_empty():
 		for row in doc.maps.values():
 			if not row.get("encounters", []).is_empty():
@@ -337,7 +346,7 @@ func _draw() -> void:
 				Tiles.paint(self, detail, r, x * 13 + y)
 			if Brush.read(map, "block", p) == "#":
 				Tiles.paint(self, "#", r)
-			elif blocks and (ground == "w" or detail in "trf"):
+			elif blocks and (Brush.Terrain.base(ground) == "w" or detail in "trf"):
 				draw_rect(r, Color("ef486867"))
 	if blocks:
 		for box in map.get("barriers", []):

@@ -37,6 +37,11 @@ public final class BlenderTiles {
 		public final float[][] faces;
 		private final BufferedImage[] views = new BufferedImage[5];
 		private float maxHeight;
+		private Brush[] borders;
+
+		public boolean connects(Brush other) {
+			return borders != null && other != null && other.borders == borders;
+		}
 		private Brush(BlenderTiles set, int index, DataInputStream in) throws IOException {
 			tiles = set;
 			key = "mtb/" + set.id + "/" + index;
@@ -176,8 +181,61 @@ public final class BlenderTiles {
 			}
 			check(in.available() == 0, "Unexpected trailing tileset data.");
 			brushes = List.copyOf(items);
+			registerRoads();
 		}
 	}
+	// Share the standalone painter's mask convention. Only complete,
+	// labelled sets of PATH meshes participate, independently per library.
+	private void registerRoads() throws IOException {
+		if (brushes.size() < 47)
+			return;
+		Map<String, Brush> paths = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+		for (Brush b : brushes)
+			if (b.movement == TilePalette.PATH && paths.put(b.name.strip(), b) != null)
+				return;
+		Brush[] variants = new Brush[256];
+		try (var data = BlenderTiles.class.getResourceAsStream("/ctrmap/resources/road_masks.txt")) {
+			check(data != null, "Missing road masks. Reinstall MapWorkshop.");
+			for (String rule : new String(data.readAllBytes(), StandardCharsets.UTF_8).lines().toList()) {
+				Brush b = paths.get(rule.substring(4));
+				if (b == null)
+					return;
+				variants[Integer.parseInt(rule.substring(0, 3))] = b;
+			}
+		}
+		for (int mask = 0; mask < 256; mask++) {
+			int sides = mask & 0x55;
+			int adjacent = (sides << 1) & ((sides >> 1) | (sides << 7));
+			variants[mask] = variants[sides | (mask & adjacent)];
+			check(variants[mask] != null, "Incomplete road masks.");
+		}
+		for (Brush b : variants)
+			b.borders = variants;
+	}
+
+	private static final int[] DX = { 0, 1, 1, 1, 0, -1, -1, -1 };
+	private static final int[] DY = { -1, -1, 0, 1, 1, 1, 0, -1 };
+
+	public static boolean same(Brush a, Brush b, boolean automatic) {
+		return a == b || (automatic && a != null && a.connects(b));
+	}
+
+	public static void retile(MapLayout map, int x, int y) {
+		for (int v = Math.max(0, y - 1); v <= Math.min(y + 1, map.height - 1); v++)
+			for (int u = Math.max(0, x - 1); u <= Math.min(x + 1, map.width - 1); u++) {
+				Brush b = map.surface[v][u];
+				if (b == null || b.borders == null)
+					continue;
+				int mask = 0;
+				for (int i = 0; i < 8; i++) {
+					int nx = u + DX[i], ny = v + DY[i];
+					if (nx >= 0 && ny >= 0 && nx < map.width && ny < map.height && b.connects(map.surface[ny][nx]))
+						mask |= 1 << i;
+				}
+				map.surface[v][u] = b.borders[mask];
+			}
+	}
+
 	public String summary() {
 		long terrain = brushes.stream().filter(b -> b.movement != null).count();
 		return terrain + " terrain brushes and " + (brushes.size() - terrain) + " objects. " + edge + " × " + edge + " texture atlas.";

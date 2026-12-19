@@ -6,6 +6,7 @@ const Rules = preload("pokemon_rules.gd")
 const Sequence = preload("res://opening/sequence.gd")
 const HomeArt = preload("home_art.gd")
 const TARGET := "standalone-3ds"
+const Terrain = preload("res://addons/map_painter/terrain.gd")
 const TERRAIN := "gpscwbtrfxh"
 const TILE_NAMES := ["Lawn", "Path", "Sand", "Stone", "Water", "Bridge", "Tree", "Rock", "Fence", "Flowers", "Tall grass"]
 const ACTORS := ["guide", "trainer", "rival", "nurse", "shop", "hero"]
@@ -149,11 +150,22 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 	if not dir or dir.is_link("models") or dir.is_link("opening") or dir.is_link("data"):
 		return "Keep the data and assets inside the project."
 	var verified := {}
+	var library_slots := {}
 	for slot in data.assets:
 		var ref = data.assets[slot]
-		if not choices.has(slot) or not ref is Dictionary or not ref.get("file") is String or not media_path(ref.file) or not is_integer(ref.get("brush",0), 127):
+		var ground := Terrain.from_slot(slot)
+		if (not choices.has(slot) and ground == "") or not ref is Dictionary or not ref.get("file") is String or not media_path(ref.file) or not is_integer(ref.get("brush",0), 127):
 			return "Invalid artwork for " + str(slot)
 		var rel: String = ref.file
+		if ground != "":
+			if not rel.ends_with(".mtetiles") or not ref.has("brush"):
+				return "Invalid library assignment for " + slot
+			if not library_slots.has(rel):
+				library_slots[rel] = {}
+			var index := int(ref.brush)
+			if library_slots[rel].has(index):
+				return "Duplicate terrain brush in " + slot
+			library_slots[rel][index] = ground
 		if ref.has("watercolor") and (not ref.watercolor is bool or not character_glb(slot,rel)):
 			return "Watercolor and ink requires a character GLB."
 		if ref.has("animated") and (not ref.animated is bool or not slot.begins_with("species:") or not rel.ends_with(".glb")):
@@ -166,6 +178,17 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 		if dir.is_link(rel) or not file or file.get_length() > MAX_ART or FileAccess.get_sha256(Context.root.path_join(rel)) != rel.get_file().get_basename():
 			return "Missing, linked, changed or oversized asset for " + slot
 		verified[rel] = true
+	for path in library_slots:
+		var art = load("res://mte/independent_art.gd").new()
+		var library: Dictionary = art.kit(path)
+		if library.is_empty(): return art.error
+		for index in library_slots[path]:
+			var code: String = library_slots[path][index]
+			if index >= library.all.size() or Terrain.role(library.all[index]) != Terrain.base(code):
+				return "Wrong terrain type or missing brush for " + Terrain.slot(code)
+	for code in Terrain.used(maps):
+		if not data.assets.has(Terrain.slot(code)):
+			return "Missing terrain brush " + Terrain.slot(code)
 	return ""
 
 static func is_integer(v, limit: int) -> bool:

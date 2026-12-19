@@ -15,6 +15,10 @@ godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- new /
 godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- cia /tmp/cove/project.mteproj /tmp/cove.cia
 ```
 
+### Imported ground
+
+Each map cell still uses four bytes. The first byte selects the artwork. IDs 1–6 are the original ground types and IDs 7–11 remain details. Additional ground meshes use material tags 6–11 to record their underlying type in the order lawn, path, sand, stone, water and bridge. The loader records that type separately for movement, shoreline checks, battle rules and minimap colors. The compiler includes only painted variants and tracks their resident textures per map. See [Paint a terrain library](../fieldkit/mte/README.md#paint-a-terrain-library).
+
 ### Private UI gameplay checks
 
 Standalone gameplay tests use actual Omega Ruby Rev 2 field materials and props by default. This applies to the field, trainer introductions and battle stages. An ordinary project build and a new empty project keep the author’s settings.

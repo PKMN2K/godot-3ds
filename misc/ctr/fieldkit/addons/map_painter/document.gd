@@ -172,7 +172,7 @@ static func free_at(map: Dictionary, point: Vector2) -> bool:
 			if x < 0 or z < 0 or x >= area.size.x or z >= area.size.y or not _touches(local, Rect2(x, z, 1, 1)):
 				continue
 			for layer in LAYERS:
-				if paint.has(layer) and paint[layer][z][x] in "wtrf#^v<>|-":
+				if paint.has(layer) and Brush.Terrain.base(paint[layer][z][x]) in "wtrf#^v<>|-":
 					return false
 	return true
 
@@ -184,6 +184,7 @@ static func _rect_valid(a) -> bool:
 # Structural checks run before the UI reads a loaded map or recovered draft.
 # Gameplay checks run on save, so a work-in-progress draft can still be fixed.
 static func _structure(table: Dictionary) -> String:
+	var imported := {}
 	for id in table:
 		var row = table[id]
 		if not (id is String or id is StringName) or str(id).strip_edges().is_empty():
@@ -237,8 +238,16 @@ static func _structure(table: Dictionary) -> String:
 				if line == previous: continue
 				previous = line
 				for value in line:
+					if layer == "ground" and Brush.Terrain.extra(value):
+						imported[value] = true
+						continue
 					if value not in LAYERS[layer]:
 						return "%s has an unknown %s brush '%s'." % [id, layer, value]
+	if not imported.is_empty():
+		var assets: Dictionary = preload("res://mte/context.gd").read_table("adventure").get("standalone",{}).get("assets",{})
+		for code in imported:
+			if not assets.has(Brush.Terrain.slot(code)):
+				return "Missing terrain brush %s. Restore the matching project palette." % Brush.Terrain.slot(code)
 	return ""
 
 
@@ -256,7 +265,7 @@ static func _travel_error(row: Dictionary) -> String:
 			var at := origin + Vector2i(x, y)
 			if not row.get("world", {}).get("cycle", true):
 				return "Enable cycling in Map Properties to use rails or slopes."
-			if Brush.read(row, "ground", at) == "w" or Brush.read(row, "block", at) == "#":
+			if Brush.Terrain.base(Brush.read(row, "ground", at)) == "w" or Brush.read(row, "block", at) == "#":
 				return "Paint rails and slopes on clear ground or bridges at %s." % at
 			for wall in row.get("barriers", []):
 				if _box(wall).intersects(Rect2(Vector2(at), Vector2.ONE)):

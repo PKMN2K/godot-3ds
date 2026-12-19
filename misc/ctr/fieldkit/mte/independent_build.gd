@@ -108,7 +108,7 @@ func _text(s) -> void:
 static func rgb565(c: Color) -> int:
 	return ((c.r8>>3)<<11) | ((c.g8>>2)<<5) | (c.b8>>3)
 
-func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact := -1, ruby_brush := false) -> bool:
+func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact := -1, ruby_brush := false, ground_kind := 0) -> bool:
 	var tex: Image = entry.tex
 	var mesh := entry.has("faces")
 	if not mesh:
@@ -136,6 +136,11 @@ func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact 
 	if not ink.is_empty():
 		if ink.size()!=count*3 or ground or cover or impact>=0 or ruby_brush: return _fail("Invalid painted model.")
 		_word(5)
+	elif ground_kind:
+		# Tags 6–11 carry the underlying movement type of additional floors.
+		if not ground or not mesh or ground_kind < 1 or ground_kind > 6:
+			return _fail("Invalid imported ground.")
+		_word(5 + ground_kind)
 	else:
 		_word(4 if ruby_brush else (2+impact if impact>=0 else int(custom)))
 	var pixels := PackedByteArray()
@@ -204,11 +209,19 @@ func _partners(data: Dictionary, slots: Array) -> bool:
 	for n in textures.slice(maxi(0,textures.size()-7)): partner_texture += n
 	return true
 
-func _art(data: Dictionary,species: Dictionary) -> bool:
+func _art(data: Dictionary,species: Dictionary,maps: Dictionary) -> bool:
 	var entries := []
 	var partners := []
 	for code in Project.TERRAIN:
 		var slot := "tile:"+code
+		asset_ids[slot] = entries.size()+1
+		entries.append(slot)
+	# Only painted variants consume field IDs. Keep the first eleven slots
+	# fixed for older projects, props, travel and battle scenery.
+	for code in Brush.Terrain.used(maps):
+		var slot := Brush.Terrain.slot(code)
+		if not data.assets.has(slot):
+			return _fail("Missing terrain assignment " + slot)
 		asset_ids[slot] = entries.size()+1
 		entries.append(slot)
 	for slot in Project.slots(species):
@@ -221,7 +234,7 @@ func _art(data: Dictionary,species: Dictionary) -> bool:
 	for i in partners.size():
 		asset_ids[partners[i]] = entries.size()+1+i
 	if entries.size() > 255:
-		return _fail("Use at most 255 field and title graphics including the 11 brush slots." if large else "Use at most 255 native graphics including the 11 brush slots or choose Build large .cia for partners.")
+		return _fail("Used %d of 255 graphics. Reduce painted terrain variants or field artwork. The first 11 brush slots are reserved." % entries.size())
 	# Partner payloads immediately follow audio, preserving the 64-bit offsets
 	# even when an image crosses a bank. Keep descriptors in slot order.
 	var descriptors := PackedByteArray()
@@ -243,12 +256,17 @@ func _art(data: Dictionary,species: Dictionary) -> bool:
 				return _fail(slot+": "+art.error)
 		else:
 			entry = {"tex":Tiles._build(slot.right(1),0).get_image()}
-		var ground: bool = slot.begins_with("tile:") and slot.right(1) in "gpscwb"
+		var extra := Brush.Terrain.from_slot(slot)
+		var kind := 0
+		if extra != "":
+			kind = Brush.GROUND.find(Brush.Terrain.base(extra))+1
+			entry = Art.ground_region(entry)
+		var ground: bool = kind > 0 or (slot.begins_with("tile:") and slot.right(1) in Brush.GROUND)
 		var saved := buffer
 		if large:
 			buffer = StreamPeerBuffer.new()
 			world_triangles = 0
-		var ok := _sprite(entry,ground,slot=="cover",data.assets.has(slot),Project.IMPACTS.find(slot),ruby_terrain and slot.begins_with("tile:"))
+		var ok := _sprite(entry,ground,slot=="cover",data.assets.has(slot),Project.IMPACTS.find(slot),ruby_terrain and slot.begins_with("tile:"),kind)
 		if not ok:
 			buffer = saved
 			return false
@@ -332,7 +350,11 @@ func _map(row: Dictionary, species: Array, items: Array, trainers: Array, key: S
 			var code: String = paint.ground[y][x] if paint.has("ground") else "."
 			var detail: String = paint.detail[y][x] if paint.has("detail") else "."
 			var idx := (y*w+x)*4
-			cells[idx] = maxi(1,Project.TERRAIN.find(code)+1)
+			if Brush.Terrain.extra(code):
+				cells[idx] = asset_ids[Brush.Terrain.slot(code)]
+				code = Brush.Terrain.base(code)
+			else:
+				cells[idx] = maxi(1,Project.TERRAIN.find(code)+1)
 			cells[idx+1] = Brush.TRAVEL.get(detail, Project.TERRAIN.find(detail)+1)
 			cells[idx+3] = int(code=="w" and not detail in "trf" and (not paint.has("block") or paint.block[y][x]!="#"))
 			cells[idx+2] = int(code == "w" or detail in "trf" or (paint.has("block") and paint.block[y][x]=="#"))
@@ -624,7 +646,7 @@ func _compile_world(stream: Large) -> bool:
 	_text(cfg.players.hero)
 	_text(cfg.intro)
 	_account("Project and header")
-	if not _art(data,species):
+	if not _art(data,species,maps):
 		return false
 	_account("Artwork and partner index")
 	var starter := species.keys().find(cfg.starters[0])

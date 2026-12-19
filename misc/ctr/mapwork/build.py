@@ -194,6 +194,9 @@ def compile_jar(pory, tmp):
     script = pory.read("Porymap3D/blender/porymap_animation.py").decode("utf-8").replace("\r\n", "\n")
     modified["ctrmap/resources/mte_animation.py"] = standalone_exporter(script, change).encode("utf-8")
     modified["ctrmap/resources/mte_tiles.py"] = (ROOT / "blender/mte_tiles.py").read_bytes()
+    modified["ctrmap/resources/road_masks.txt"] = (
+        ROOT.parent / "fieldkit/addons/map_painter/road_masks.txt"
+    ).read_bytes()
     jar = io.BytesIO()
     with ZipFile(jar, "w", ZIP_DEFLATED) as out, ZipFile(io.BytesIO(original)) as old:
         for name in old.namelist():
@@ -305,6 +308,9 @@ for addon, files in {
         "plugin.gd",
         "board.gd",
         "brush.gd",
+        "borders.gd",
+        "terrain.gd",
+        "road_masks.txt",
         "document.gd",
         "painter.gd",
         "placements.gd",

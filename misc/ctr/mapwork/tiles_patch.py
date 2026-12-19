@@ -38,11 +38,28 @@ def patch(path, s):
     }
 
     public void fill(int x, int y, TilePalette tile, int elevation, BlenderTiles.Brush brush) {
+        fill(x,y,tile,elevation,brush,false);
+    }
+
+    public void fill(int x, int y, TilePalette tile, int elevation, BlenderTiles.Brush brush, boolean automatic) {
         BlenderTiles.Brush oldBrush = surface[y][x];
         TilePalette oldTile = ground[y][x];""",
         )
-        sub("oldTile == tile)", "(oldTile == tile && oldBrush == brush))")
-        sub("ground[ny][nx] != oldTile)", "(ground[ny][nx] != oldTile || surface[ny][nx] != oldBrush))")
+        sub("oldTile == tile)", "(oldTile == tile && BlenderTiles.same(oldBrush,brush,automatic)))")
+        sub(
+            "ground[ny][nx] != oldTile)",
+            "(ground[ny][nx] != oldTile || !BlenderTiles.same(surface[ny][nx],oldBrush,automatic)))",
+        )
+        # Retile after the flood so the brush identity used as the visited
+        # marker cannot change during traversal.
+        sub(
+            "queue[size++] = ny*width+nx;\n            }\n        }",
+            """queue[size++] = ny*width+nx;
+            }
+        }
+        if(automatic && !paintLevel)
+            for(int i=0;i<size;i++) BlenderTiles.retile(this,queue[i]%width,queue[i]/width);""",
+        )
         for coord in ("[y][x]", "[ny][nx]"):
             sub(f"else ground{coord} = tile;", f"else {{ground{coord} = tile; surface{coord} = brush;}}")
         sub(
@@ -72,7 +89,7 @@ def patch(path, s):
         sub(
             "TilePalette terrain = TilePalette.PATH;",
             """TilePalette terrain = TilePalette.PATH;
-    ctrmap.BlenderTiles.Brush surface;""",
+    ctrmap.BlenderTiles.Brush surface;\n    boolean autoBorders = true;""",
         )
         sub(
             "terrain=layout.ground[p.y][p.x];",
@@ -81,16 +98,26 @@ def patch(path, s):
                         surface=layout.surface[p.y][p.x];
                     }""",
         )
-        sub("terrain : null,elevation);", "terrain : null,elevation,surface);")
+        sub("terrain : null,elevation);", "terrain : null,elevation,surface,autoBorders);")
         sub(
             "layout.ground[y][x]=terrain;",
             """layout.ground[y][x]=terrain;
-            layout.surface[y][x]=surface;""",
+            layout.surface[y][x]=surface;
+            if(original==null && autoBorders) ctrmap.BlenderTiles.retile(layout,x,y);""",
         )
         sub(
             "System.arraycopy(layout.ground[y]",
             """System.arraycopy(layout.surface[y],0,next.surface[y],0,Math.min(layout.width,width));
             System.arraycopy(layout.ground[y]""",
+        )
+        sub(
+            "before=layout;\n        layout=next;",
+            """if(autoBorders) {
+            if(width<layout.width) for(int y=0;y<height;y++) ctrmap.BlenderTiles.retile(next,width,y);
+            if(height<layout.height) for(int x=0;x<width;x++) ctrmap.BlenderTiles.retile(next,x,height);
+        }
+        before=layout;
+        layout=next;""",
         )
         sub(
             "layout.ground[p.y][p.x].label",
@@ -133,6 +160,19 @@ def patch(path, s):
             2,
         )
         sub("tiles.setListData(sets.terrain());", "tiles.setListData(sets.combined());")
+        sub(
+            'palette.addTab("Terrain",new JScrollPane(tiles));',
+            """JPanel groundPanel = new JPanel(new BorderLayout());
+        groundPanel.add(new JScrollPane(tiles),BorderLayout.CENTER);
+        if(!patch) {
+            JCheckBox borders = new JCheckBox("Auto borders",canvas.autoBorders);
+            borders.setName("autoBorders");
+            borders.setToolTipText("Join labelled roads in the same library. Turn off to place exact variants.");
+            borders.addActionListener(e->canvas.autoBorders=borders.isSelected());
+            groundPanel.add(borders,BorderLayout.NORTH);
+        }
+        palette.addTab("Terrain",groundPanel);""",
+        )
         sub(
             "for (BuildingCatalog.Entry e:BuildingCatalog.entries())",
             """for (var b:sets.custom())

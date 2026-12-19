@@ -162,6 +162,11 @@ func _mesh(key: String) -> Mesh:
 func _build(row: Dictionary) -> void:
 	var assets: Dictionary = Context.read_table("adventure").get("standalone",{}).get("assets",{})
 	var art := Art.new()
+	for code in Brush.Terrain.used({"current":row}):
+		var key := Brush.Terrain.slot(code)
+		if not assets.has(key): continue
+		var entry := art.resolve(assets[key],key)
+		if not entry.is_empty(): models[code] = _asset(Art.ground_region(entry),true,1.0)
 	for key in assets:
 		if key!="hero" and not key.begins_with("actor:") and not key.begins_with("tile:"): continue
 		var entry := art.resolve(assets[key],key)
@@ -177,10 +182,11 @@ func _build(row: Dictionary) -> void:
 			var g: String = layers.ground[y][x] if layers.has("ground") else "."
 			var obj: String = layers.detail[y][x] if layers.has("detail") else "."
 			if g==".": g = "g"
-			var p := Vector3(x+0.5,-0.33 if g=="w" else (0.05 if g=="b" else 0.0),y+0.5)
+			var kind := Brush.Terrain.base(g)
+			var p := Vector3(x+0.5,-0.33 if kind=="w" else (0.05 if kind=="b" else 0.0),y+0.5)
 			tile_count += 1
 			if models.has(g): _add(g,p)
-			else: _add(g,p-Vector3.UP*0.23,Vector3(1,0.46,1))
+			else: _add(kind,p-Vector3.UP*0.23,Vector3(1,0.46,1))
 			if layers.has("block") and layers.block[y][x]=="#":
 				_add("wall",p+Vector3.UP*0.24,Vector3(0.91,0.48,0.91))
 			if obj==".": continue

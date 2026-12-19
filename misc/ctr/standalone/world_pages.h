@@ -85,10 +85,10 @@ static bool read_page(Map *m, bool modern) {
 	for (int j = 0; j < m->w * m->h; j++) {
 		const Cell *c = m->cells + j;
 		bool track = rail(c->detail) || slope(c->detail);
-		if (track && (c->wall || c->reserved || c->ground == 5 || !(m->flags & BIKE_OK) || j == m->y * m->w + m->x)) {
+		if (track && (c->wall || c->reserved || ground_kind[c->ground] == 5 || !(m->flags & BIKE_OK) || j == m->y * m->w + m->x)) {
 			return 0;
 		}
-		if (c->ground < 1 || c->ground > 6 || (!track && c->detail && (c->detail < 7 || c->detail > 11))) {
+		if (!ground_kind[c->ground] || (!track && c->detail && (c->detail < 7 || c->detail > 11))) {
 			return 0;
 		}
 	}

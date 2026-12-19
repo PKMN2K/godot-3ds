@@ -2,7 +2,8 @@
 extends RefCounted
 ## A cell is identified by the integer world coordinates of its NW corner.
 ## Only added strokes belong to paint. Erasing '.' exposes the original map.
-const GROUND := "gpscwb"
+const Terrain = preload("terrain.gd")
+const GROUND := Terrain.BASES
 # Arrows point uphill. The packed tags describe the downhill direction.
 const TRAVEL := {"^":0x6c, "v":0x6b, "<":0x69, ">":0x6a, "|":0x6d, "-":0x6e}
 const DOWNHILL := {"^":Vector2i.DOWN, "v":Vector2i.UP, "<":Vector2i.RIGHT, ">":Vector2i.LEFT}
@@ -11,7 +12,7 @@ const LAYERS := ["ground", "detail", "block"]
 
 
 static func layer(code: String) -> String:
-	if code in GROUND:
+	if code in GROUND or Terrain.extra(code):
 		return "ground"
 	return "detail" if code in DETAIL else "block"
 
@@ -46,35 +47,43 @@ static func _write(map: Dictionary, key: String, p: Vector2i, code: String) -> v
 	rows[q.y] = row.left(q.x) + code + row.substr(q.x + 1)
 
 
-static func line(map: Dictionary, key: String, a: Vector2i, b: Vector2i, code: String, width: int) -> void:
+static func line(map: Dictionary, key: String, a: Vector2i, b: Vector2i, code: String, width: int, borders = null) -> void:
 	# Interpolate when a fast mouse crosses several cells between input events.
 	var steps := maxi(absi(a.x - b.x), absi(a.y - b.y))
 	var extent := Vector2i.ONE * (width >> 1)
 	for i in steps + 1:
 		var point := Vector2i(Vector2(a).lerp(Vector2(b), float(i) / maxi(1, steps)).round())
-		rectangle(map, key, point - extent, point - extent + Vector2i.ONE * (width - 1), code)
+		rectangle(map, key, point - extent, point - extent + Vector2i.ONE * (width - 1), code, borders)
 
 
-static func rectangle(map: Dictionary, key: String, a: Vector2i, b: Vector2i, code: String) -> void:
+static func rectangle(map: Dictionary, key: String, a: Vector2i, b: Vector2i, code: String, borders = null) -> void:
 	var area := Rect2i(a, Vector2i.ZERO).expand(b)
 	area.size += Vector2i.ONE
 	area = area.intersection(bounds(map))
 	for y in range(area.position.y, area.end.y):
 		for x in range(area.position.x, area.end.x):
-			_write(map, key, Vector2i(x, y), code)
+			var at := Vector2i(x, y)
+			_write(map, key, at, code)
+			if borders:
+				borders.touch(at)
 
 
-static func flood(map: Dictionary, key: String, at: Vector2i, code: String) -> void:
+static func flood(map: Dictionary, key: String, at: Vector2i, code: String, borders = null) -> void:
 	var box := bounds(map)
 	var old := read(map, key, at)
-	if old == code or not box.has_point(at):
+	if old == code or not box.has_point(at) or (borders and borders.same(old,code)):
 		return
 	var frontier := [at]
 	while not frontier.is_empty():
 		var p: Vector2i = frontier.pop_back()
-		if not box.has_point(p) or read(map, key, p) != old:
+		if not box.has_point(p):
+			continue
+		var current := read(map,key,p)
+		if current != old and not (borders and borders.same(old,current)):
 			continue
 		_write(map, key, p, code)
+		if borders:
+			borders.touch(p)
 		for vec in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
 			frontier.append(p + vec)
 

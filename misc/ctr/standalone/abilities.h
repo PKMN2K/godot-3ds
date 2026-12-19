@@ -44,7 +44,7 @@ static const Text weather_names[] = { "Clear", "Rain", "Sun", "Snow", "Sandstorm
 static const Text terrain_names[] = { "Lawn", "Path", "Sand", "Stone", "Water", "Bridge", "Tall grass", "Electric", "Grassy", "Misty", "Psychic" };
 static int tile_terrain(void) {
 	const Cell *c = cell(&maps[game.map], game.x, game.y);
-	return c->detail == 11 ? 6 : c->ground - 1;
+	return c->detail == 11 ? 6 : ground_kind[c->ground] - 1;
 }
 static bool set_status(Partner *p, int condition) {
 	const Ability *a = ability_of(p);

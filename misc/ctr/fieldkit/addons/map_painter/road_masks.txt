@@ -1,0 +1,47 @@
+255 01 Dirt Road
+017 02 Road Lane NS
+068 03 Road Lane EW
+124 04 Road Edge N
+241 05 Road Edge E
+199 06 Road Edge S
+031 07 Road Edge W
+112 08 Road Outer NE
+193 09 Road Outer SE
+007 10 Road Outer SW
+028 11 Road Outer NW
+253 12 Road Inner NE
+247 13 Road Inner SE
+223 14 Road Inner SW
+127 15 Road Inner NW
+001 16 Road End to N
+004 17 Road End to E
+016 18 Road End to S
+064 19 Road End to W
+005 20 Road Bend NE
+020 21 Road Bend SE
+080 22 Road Bend SW
+065 23 Road Bend NW
+084 24 Road T gap N
+081 25 Road T gap E
+069 26 Road T gap S
+021 27 Road T gap W
+087 28 Road Cross fill NE
+093 29 Road Cross fill SE
+117 30 Road Cross fill SW
+213 31 Road Cross fill NW
+092 32 Road T N fill SE
+113 33 Road T E fill SW
+197 34 Road T S fill NW
+023 35 Road T W fill NE
+116 36 Road T N fill SW
+209 37 Road T E fill NW
+071 38 Road T S fill NE
+029 39 Road T W fill SE
+095 40 Road Cross pair E
+125 41 Road Cross pair S
+245 42 Road Cross pair W
+215 43 Road Cross pair N
+119 44 Road Cross pair NE SW
+221 45 Road Cross pair SE NW
+085 46 Road Cross
+000 47 Road Isolated

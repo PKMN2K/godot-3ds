@@ -177,6 +177,9 @@ typedef struct {
 static Map maps[MAX_MAPS];
 #define ART_SLOTS (256 + MAX_SPECIES)
 static Art art[ART_SLOTS];
+// A cell's ground byte is an art ID. Keep movement and minimap colours
+// independent of the larger library. Zero marks non-terrain art.
+static uint8_t ground_kind[256];
 static int last_art;
 static int impact_art[2];
 static Trainer trainers[MAX_TRAINERS];
@@ -449,6 +452,7 @@ static int load_world(void) {
 	player_name = text();
 	intro = text();
 	art_count = bounded(11, 255);
+	memset(ground_kind, 0, sizeof ground_kind);
 	memset(impact_art, 0, sizeof impact_art);
 	for (int i = 1; i <= art_count && !failures; i++) {
 		Art *a = art + i;
@@ -457,7 +461,17 @@ static int load_world(void) {
 		a->count = bounded(0, 8192);
 		// Ruby brushes use the existing RGB565 layout. The entire fixed
 		// terrain range must opt in together, including on streamed maps.
-		int tag = bounded(0, ART_PAINTED);
+		int tag = bounded(0, ART_PAINTED + 6);
+		if (i <= 6) {
+			ground_kind[i] = i;
+		}
+		if (tag > ART_PAINTED) {
+			if (i <= 11 || !a->count) {
+				return 0;
+			}
+			ground_kind[i] = tag - ART_PAINTED;
+			tag = 1;
+		}
 		if (i == 1) {
 			ruby_terrain = tag == 4;
 		}
@@ -488,6 +502,9 @@ static int load_world(void) {
 	}
 	player = bounded(0, art_count);
 	cover = bounded(0, art_count);
+	if (ground_kind[cover] || ground_kind[player]) {
+		return 0;
+	}
 	game.coins = bounded(0, 9999999);
 	if (paged_world) {
 		for (int i = 1; i <= art_count; i++) {
@@ -1963,8 +1980,8 @@ static void nav(void) {
 			const Cell *c = cell(m, (start_x + x) / mag, (start_y + y) / mag);
 			bottom[lcd_index(left + x, up + y)] = rail(c->detail) ? RGB(0x3f536e) : slope(c->detail) ? RGB(0xc47239)
 					: c->detail == 11																 ? RGB(0x299460)
-					: c->wall && c->ground != 5														 ? RGB(0x427a60)
-																									 : colors[c->ground];
+					: c->wall && ground_kind[c->ground] != 5										 ? RGB(0x427a60)
+																									 : colors[ground_kind[c->ground]];
 		}
 	}
 	for (int j = 0; j < m->n; j++) {

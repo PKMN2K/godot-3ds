@@ -61,7 +61,7 @@ func show_map(row: Dictionary, standalone: Dictionary, center: bool) -> void:
 		for y in grid.y:
 			for x in grid.x:
 				var p := Vector2i(x,y)+offset
-				var g := Brush.read(standalone,"ground",p)
+				var g := Brush.Terrain.base(Brush.read(standalone,"ground",p))
 				if g=="w": img.set_pixel(x,y,Color("6fb8ea"))
 				elif not Brush.read(standalone,"detail",p) in "trf" and Brush.read(standalone,"block",p)!="#":
 					img.set_pixel(x,y,Color("f0cd93") if g in "psb" else OPEN)
