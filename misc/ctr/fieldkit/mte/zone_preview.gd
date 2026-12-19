@@ -1,6 +1,7 @@
 extends Window
 ## Static editor inspection of the current paint buffer. Uses the same local
 ## coordinates, scaled mesh vertices and brush texture data as the exporter.
+const Scenery = preload("res://addons/map_painter/scenery.gd")
 const Brush = preload("res://addons/map_painter/brush.gd")
 const Context = preload("context.gd")
 const Art = preload("independent_art.gd")
@@ -219,6 +220,24 @@ func _build(row: Dictionary) -> void:
 				"x":
 					for delta in [-0.24,0.18]:
 						_add("x",p+Vector3(delta,0.18,delta),Vector3.ONE*0.34)
+	for key in Scenery.used(row):
+		if not assets.has(key): continue
+		var entry := art.resolve(assets[key],key)
+		if not entry.is_empty():
+			models[key] = _asset(entry,false,Scenery.scale_for(entry.size,row.scenery_palette[key]))
+		art.cache.clear()
+		if art.kits.size()>2: art.kits.clear()
+	for item in row.get("scenery",[]):
+		var slot := Scenery.key(int(item[2]))
+		if not models.has(slot): continue
+		var dim: Array = row.scenery_palette[slot]
+		var x := int(item[0])-bounds.position.x
+		var y := int(item[1])-bounds.position.y
+		var kind := Brush.Terrain.base(layers.ground[y][x]) if layers.has("ground") else "g"
+		var p := Vector3(x+dim[0]*0.5,-0.33 if kind=="w" else (0.05 if kind=="b" else 0.0),y+dim[1]*0.5)
+		_add(slot,p)
+		if dim[2]:
+			_add("wall",p+Vector3.UP*0.24,Vector3(dim[0]-0.09,0.48,dim[1]-0.09))
 	for event in row.events:
 		var pt := Vector3(event.at[0]-bounds.position.x,0,event.at[1]-bounds.position.y)
 		var key := "actor:"+str(event.get("actor",""))

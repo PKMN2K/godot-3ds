@@ -51,6 +51,11 @@ static void check_area(int id) {
 	bool expected[MAX_MAPS] = { false };
 	bool art_needed[256] = { false };
 	art_needed[5] = art_needed[player] = true;
+	if (ruby_terrain) {
+		for (int i = 1; i <= 11; i++) {
+			art_needed[i] = true;
+		}
+	}
 	art_needed[impact_art[0]] = art_needed[impact_art[1]] = true;
 	expected[id] = true;
 	int count = 1;
@@ -70,7 +75,7 @@ static void check_area(int id) {
 			bytes += pages[i].bytes + maps[i].n * sizeof(Event);
 		} else {
 			CHECK(!maps[i].wild && !maps[i].methods);
-			CHECK(!maps[i].events);
+			CHECK(!maps[i].events && !maps[i].palette && !maps[i].placements);
 		}
 	}
 	cache_peak = max2(cache_peak, count);
@@ -91,10 +96,38 @@ static void check_area(int id) {
 			vertices += meshes[i].n;
 		}
 	}
+	bool active[MAP_MODELS] = { false }, materials[MAP_MODELS] = { false };
+	for (int i = 0; i < map->model_count; i++) {
+		int id = model_slot[i];
+		CHECK(id >= ART_SLOTS && id < GRAPHICS_SLOTS);
+		if (id < ART_SLOTS || id >= GRAPHICS_SLOTS) {
+			return;
+		}
+		int slot = id - ART_SLOTS;
+		CHECK(!active[slot] && model_owner[slot] == 1 + (map->palette[i].descriptor & 4095));
+		active[slot] = true;
+		int material = meshes[id].tex ? (int)(meshes[id].tex - texture) - ART_SLOTS : -1;
+		CHECK(material >= 0 && material < MAP_MODELS);
+		if (material < 0 || material >= MAP_MODELS) {
+			return;
+		}
+		materials[material] = true;
+		CHECK(material_owner[material] == 1 + object_assets[map->palette[i].descriptor & 4095].material);
+		CHECK(meshes[id].n == 3 * art[id].count && meshes[id].n);
+		vertices += meshes[id].n;
+	}
+	for (int i = 0; i < MAP_MODELS; i++) {
+		CHECK(active[i] == !!model_owner[i]);
+		CHECK(active[i] == !!meshes[ART_SLOTS + i].tex);
+		CHECK(materials[i] == !!material_owner[i] && materials[i] == !!texture[ART_SLOTS + i].data);
+	}
 	CHECK(vertices == staticEnd);
 }
 
-int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
+#ifndef SCENERY_TEST
+#define stream_play play
+#endif
+int stream_play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	int r = application_play(upper, lower, 0, -1, -1);
 	if (frame < 2 || frame % 2 || stream_error || first_error || visits > num_maps * 2) {
 		return r;

@@ -6,6 +6,7 @@ const Rules = preload("pokemon_rules.gd")
 const Sequence = preload("res://opening/sequence.gd")
 const HomeArt = preload("home_art.gd")
 const TARGET := "standalone-3ds"
+const Scenery = preload("res://addons/map_painter/scenery.gd")
 const Terrain = preload("res://addons/map_painter/terrain.gd")
 const TERRAIN := "gpscwbtrfxh"
 const TILE_NAMES := ["Lawn", "Path", "Sand", "Stone", "Water", "Bridge", "Tree", "Rock", "Fence", "Flowers", "Tall grass"]
@@ -154,9 +155,18 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 	for slot in data.assets:
 		var ref = data.assets[slot]
 		var ground := Terrain.from_slot(slot)
-		if (not choices.has(slot) and ground == "") or not ref is Dictionary or not ref.get("file") is String or not media_path(ref.file) or not is_integer(ref.get("brush",0), 127):
+		var prop := Scenery.valid_key(slot)
+		if (not prop and not choices.has(slot) and ground == "") or not ref is Dictionary or not ref.get("file") is String or not media_path(ref.file) or not is_integer(ref.get("brush",0), 127):
 			return "Invalid artwork for " + str(slot)
 		var rel: String = ref.file
+		if prop:
+			if not label(ref.get("label"),120) or not Scenery.valid_size(ref.get("footprint")):
+				return "Invalid scenery properties for "+slot
+			if rel.ends_with(".mtetiles") and ref.has("brush"):
+				if not library_slots.has(rel): library_slots[rel] = {}
+				library_slots[rel]["p"+str(int(ref.brush))] = slot
+			elif not rel.ends_with(".glb") or ref.has("brush"):
+				return "Invalid scenery model for "+slot
 		if ground != "":
 			if not rel.ends_with(".mtetiles") or not ref.has("brush"):
 				return "Invalid library assignment for " + slot
@@ -184,8 +194,14 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 		if library.is_empty(): return art.error
 		for index in library_slots[path]:
 			var code: String = library_slots[path][index]
+			if index is String:
+				if index.substr(1).to_int()>=library.all.size(): return "Missing object brush for "+code
+				continue
 			if index >= library.all.size() or Terrain.role(library.all[index]) != Terrain.base(code):
 				return "Wrong terrain type or missing brush for " + Terrain.slot(code)
+	for row in maps.values():
+		var issue := Scenery.validate(row,data.assets)
+		if issue: return row.name+" • "+issue
 	for code in Terrain.used(maps):
 		if not data.assets.has(Terrain.slot(code)):
 			return "Missing terrain brush " + Terrain.slot(code)

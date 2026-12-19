@@ -310,6 +310,8 @@ for addon, files in {
         "brush.gd",
         "borders.gd",
         "terrain.gd",
+        "scenery.gd",
+        "object_palette.gd",
         "road_masks.txt",
         "document.gd",
         "painter.gd",

@@ -70,7 +70,7 @@ static Clip clips[MAX_CLIPS + 1];
 static int cry[MAX_SPECIES], themes[MAX_MAPS][7], match[MAX_TRAINERS][4];
 typedef struct {
 	uint16_t clip, next;
-	uint8_t command, event;
+	uint16_t command, event;
 } Cue;
 // One-based links keep silent maps inexpensive, even in large projects.
 static uint16_t cue_head[MAX_MAPS];

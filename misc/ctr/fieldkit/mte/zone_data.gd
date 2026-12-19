@@ -94,7 +94,7 @@ static func connect_pair(maps: Dictionary, a: String, ap: Vector2i, b: String, b
 	var doors := []
 	for pair in [[a,ap],[b,bp]]:
 		var row: Dictionary = maps[pair[0]]
-		if row.events.size()>=256:
+		if row.events.size()>=Document.Scenery.MAX_EVENTS:
 			return "No free events on "+row.name
 		var tile := Vector2(pair[1])+Vector2(row.bounds[0],row.bounds[1])
 		var at := tile+Vector2(0.5,0.5)

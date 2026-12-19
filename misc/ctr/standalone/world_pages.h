@@ -34,7 +34,7 @@
 // Warps, event identities and map settings are always available to the atlas,
 // saves and evolution checks. The heavy rows only live in three map pages.
 enum { PAGE_COUNT = 3,
-	MAX_PAGE = 256 * 256 * 4 + MAX_EVENTS * (40 + 4096) + 128 * 20 };
+	MAX_PAGE = 256 * 256 * 8 + 8 + MAP_MODELS * 8 + MAX_EVENTS * (40 + 4096) + 128 * 20 };
 typedef struct {
 	uint64_t offset;
 	unsigned bytes;
@@ -56,7 +56,7 @@ static int page_slot(const int *ids, int count, int id) {
 static bool map_directory(int id, bool modern) {
 	Map *m = &maps[id];
 	MapPage *p = &pages[id];
-	m->n = bounded(0, MAX_EVENTS);
+	m->n = bounded(0, event_stride());
 	m->ne = bounded(0, 128);
 	m->event_index = take(m->n * sizeof(uint32_t));
 	if (!m->event_index) {
@@ -77,6 +77,55 @@ static bool map_directory(int id, bool modern) {
 	return !failures;
 }
 
+static int object_width(unsigned descriptor) {
+	return 1 + ((descriptor >> 12) & 15);
+}
+static int object_depth(unsigned descriptor) {
+	return 1 + ((descriptor >> 16) & 15);
+}
+static bool read_objects(Map *m) {
+	m->model_count = bounded(0, MAP_MODELS);
+	m->placement_count = bounded(0, m->w * m->h);
+	m->palette = take(m->model_count * sizeof(ObjectBrush));
+	m->placements = take(m->placement_count * sizeof(uint32_t));
+	if (!m->palette || !m->placements || failures || m->model_count > m->placement_count) {
+		return false;
+	}
+	for (int i = 0; i < m->model_count; i++) {
+		const ObjectBrush *b = m->palette + i;
+		if ((b->descriptor & 4095) >= (unsigned)object_count || b->descriptor >> 21 || !(b->scale > 0 && b->scale <= 24)) {
+			return false;
+		}
+	}
+	// Validate row order, footprints, and the compiled collision mask.
+	static uint32_t occupied[256 * 256 / 32];
+	memset(occupied, 0, ((m->w * m->h + 31) / 32) * sizeof(*occupied));
+	for (int i = 0; i < m->placement_count; i++) {
+		unsigned v = m->placements[i];
+		int x = (v >> 8) & 255, y = v >> 16, slot = v & 255;
+		if (slot >= m->model_count || y >= m->h || (i && v <= m->placements[i - 1])) {
+			return false;
+		}
+		unsigned d = m->palette[slot].descriptor;
+		int right = x + object_width(d), bottom = y + object_depth(d);
+		if (right > m->w || bottom > m->h) {
+			return false;
+		}
+		for (int row = y; row < bottom; row++) {
+			for (int col = x; col < right; col++) {
+				int at = row * m->w + col;
+				uint32_t bit = 1u << (at % 32);
+				const Cell *cell_at = m->cells + at;
+				if ((occupied[at / 32] & bit) || ((d & (1u << 20)) && (!cell_at->wall || cell_at->reserved))) {
+					return false;
+				}
+				occupied[at / 32] |= bit;
+			}
+		}
+	}
+	return true;
+}
+
 static bool read_page(Map *m, bool modern) {
 	m->cells = take(m->w * m->h * sizeof(Cell));
 	if (!m->cells) {
@@ -92,8 +141,11 @@ static bool read_page(Map *m, bool modern) {
 			return 0;
 		}
 	}
+	if (object_format && !read_objects(m)) {
+		return false;
+	}
 	if (!paged_world) {
-		m->n = bounded(0, MAX_EVENTS);
+		m->n = bounded(0, event_stride());
 		if (m->n && !(m->events = calloc(m->n, sizeof(Event)))) {
 			return false;
 		}
@@ -147,6 +199,9 @@ static void release_map(int id) {
 	}
 	Map *m = &maps[id];
 	m->cells = NULL;
+	m->palette = NULL;
+	m->placements = NULL;
+	m->model_count = m->placement_count = 0;
 	m->wild = NULL;
 	m->methods = NULL;
 	m->events = NULL;

@@ -109,7 +109,7 @@ static int valid_test(const Requirement *test) {
 			return a > 0 && a <= MAX_TRAINERS;
 		case 45:
 		case 46: {
-			int m = a / MAX_EVENTS, i = a % MAX_EVENTS;
+			int m = a / event_stride(), i = a % event_stride();
 			if (m >= num_maps || i >= maps[m].n) {
 				return 0;
 			}
@@ -163,7 +163,7 @@ typedef struct {
 } History;
 typedef struct {
 	History partners[MAX_SPECIES];
-	uint32_t story[LEGACY_MAPS][MAX_EVENTS / 32];
+	uint32_t story[LEGACY_MAPS][LEGACY_EVENTS / 32];
 } EvolutionProgress;
 static EvolutionProgress journey;
 

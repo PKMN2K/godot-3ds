@@ -95,7 +95,7 @@ static FieldLog field_log;
 _Static_assert(sizeof(SearchSave) == 202396, "Legacy standalone save layout");
 #define ATLAS_SAVE_MAGIC 0x3153414dU
 typedef struct {
-	uint32_t pickups[MAX_EVENTS / 32], story[MAX_EVENTS / 32];
+	uint32_t pickups[LEGACY_EVENTS / 32], story[LEGACY_EVENTS / 32];
 } MapFlags;
 typedef struct {
 	uint32_t magic;
@@ -115,6 +115,19 @@ static uint32_t *pickup_flags(int id) {
 }
 static uint32_t *story_flags(int id) {
 	return id < LEGACY_MAPS ? journey.story[id] : map_flags[id - LEGACY_MAPS].story;
+}
+// Keep the first 256 pickup and conversation bits in their original save
+// positions. An optional checksummed tail holds the remaining 768 of each.
+_Static_assert(sizeof(AtlasSave) == 461468, "Legacy atlas save layout");
+typedef struct {
+	uint32_t bits[2][(MAX_EVENTS - LEGACY_EVENTS) / 32];
+} ExtraFlags;
+static ExtraFlags extended_flags[MAX_MAPS];
+static uint32_t *event_word(int map, int index, bool story) {
+	if (index < LEGACY_EVENTS) {
+		return (story ? story_flags(map) : pickup_flags(map)) + index / 32;
+	}
+	return &extended_flags[map].bits[story][(index - LEGACY_EVENTS) / 32];
 }
 static int met_location(const Partner *p) {
 	return p->training.location | ((int)p->location_high << 8);
@@ -456,6 +469,7 @@ static bool restore_field(const FieldSave *save, u64 bytes, const AtlasSave *atl
 	surf_rider = at->reserved ? (rider < 0 ? pending.team[0].id : rider) : -1;
 	game = *p;
 	roster = pending;
+	memset(extended_flags, 0, sizeof extended_flags);
 	memset(visited, 0, sizeof visited);
 	if (bytes >= sizeof(WorldSave)) {
 		memcpy(visited, world->seen_maps, sizeof world->seen_maps);
@@ -510,6 +524,18 @@ static void make_atlas_save(AtlasSave *save) {
 static bool restore_atlas(const AtlasSave *save) {
 	return save->magic == ATLAS_SAVE_MAGIC && save->sum == checksum(save, offsetof(AtlasSave, sum)) && restore_search(&save->old, save);
 }
+static unsigned expanded_bytes(void) {
+	for (int i = num_maps - 1; i >= 0; i--) {
+		if (maps[i].n > LEGACY_EVENTS) {
+			return sizeof(AtlasSave) + (i + 1) * sizeof(ExtraFlags) + sizeof(uint32_t);
+		}
+	}
+	return 0;
+}
+static bool has_extended_tail(u64 bytes) {
+	const unsigned header = sizeof(AtlasSave) + sizeof(uint32_t);
+	return bytes > header && bytes <= header + sizeof extended_flags && (bytes - header) % sizeof(ExtraFlags) == 0;
+}
 static int persist(int write) {
 	char path[48];
 	snprintf(path, sizeof path, "/mte-%05lx-%08lx.save", (unsigned long)game.uid, (unsigned long)game.project);
@@ -517,34 +543,52 @@ static int persist(int write) {
 	if (FSUSER_OpenFileDirectly(&h, ARCHIVE_SDMC, (FS_Path){ PATH_EMPTY, 1, "" }, (FS_Path){ PATH_ASCII, strlen(path) + 1, path }, write ? FS_OPEN_CREATE | FS_OPEN_WRITE : FS_OPEN_READ, 0) < 0) {
 		return 0;
 	}
-	static union {
-		SearchSave small;
-		AtlasSave atlas;
-	} disk;
-	bool ok;
+	u64 bytes = expanded_bytes();
+	if (!bytes) {
+		bytes = num_maps > LEGACY_MAPS ? sizeof(AtlasSave) : sizeof(SearchSave);
+	}
+	if (!write && (FSFILE_GetSize(h, &bytes) < 0 || (!has_extended_tail(bytes) && bytes != sizeof(AtlasSave) && bytes != sizeof(SearchSave) && !readable_size(bytes)))) {
+		FSFILE_Close(h);
+		return 0;
+	}
+	uint32_t size = (uint32_t)bytes, done = 0;
+	uint8_t *disk = malloc(size);
+	if (!disk) {
+		FSFILE_Close(h);
+		return 0;
+	}
+	bool ok, wide = has_extended_tail(bytes);
+	uint32_t *sum = (uint32_t *)(disk + size - sizeof(uint32_t));
 	if (write) {
-		bool expanded = num_maps > LEGACY_MAPS;
-		uint32_t size = expanded ? sizeof(AtlasSave) : sizeof(SearchSave), done = 0;
-		if (expanded) {
-			make_atlas_save(&disk.atlas);
+		if (wide || bytes == sizeof(AtlasSave)) {
+			make_atlas_save((AtlasSave *)disk);
+			if (wide) {
+				memcpy(disk + sizeof(AtlasSave), extended_flags, size - sizeof(AtlasSave) - sizeof(*sum));
+				*sum = checksum(disk, size - sizeof(*sum));
+			}
 		} else {
-			make_search_save(&disk.small);
+			make_search_save((SearchSave *)disk);
 		}
-		ok = FSFILE_Write(h, &done, 0, &disk, size, FS_WRITE_FLUSH) >= 0 && done == size && FSFILE_SetSize(h, size) >= 0;
+		ok = FSFILE_Write(h, &done, 0, disk, size, FS_WRITE_FLUSH) >= 0 && done == size && FSFILE_SetSize(h, size) >= 0;
 	} else {
-		u64 bytes = 0;
-		ok = FSFILE_GetSize(h, &bytes) >= 0 && (bytes == sizeof(AtlasSave) || bytes == sizeof(SearchSave) || readable_size(bytes)) && read_all(h, 0, &disk, bytes);
-		if (ok && bytes == sizeof(AtlasSave)) {
-			ok = restore_atlas(&disk.atlas);
+		ok = read_all(h, 0, disk, size);
+		if (ok && wide) {
+			ok = *sum == checksum(disk, size - sizeof(*sum)) && restore_atlas((const AtlasSave *)disk);
+			if (ok) {
+				memcpy(extended_flags, disk + sizeof(AtlasSave), size - sizeof(AtlasSave) - sizeof(*sum));
+			}
+		} else if (ok && bytes == sizeof(AtlasSave)) {
+			ok = restore_atlas((const AtlasSave *)disk);
 		} else if (ok && bytes == sizeof(SearchSave)) {
-			ok = restore_search(&disk.small, NULL);
+			ok = restore_search((const SearchSave *)disk, NULL);
 		} else if (ok) {
-			ok = restore_save(&disk.small.base, bytes);
+			ok = restore_save((const FieldSave *)disk, bytes);
 			if (ok) {
 				memset(search_level, 0, sizeof search_level);
 			}
 		}
 	}
+	free(disk);
 	FSFILE_Close(h);
 	return ok;
 }

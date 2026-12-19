@@ -1,6 +1,7 @@
 extends Control
 ## Tile picker for both halves of a connection. The workshop sends a cropped
 ## bit mask, so an exterior can share a large matrix with other locations.
+const Scenery = preload("res://addons/map_painter/scenery.gd")
 const Brush = preload("res://addons/map_painter/brush.gd")
 const OPEN := Color("99d3b6")
 const CLOSED := Color("477675")
@@ -65,6 +66,12 @@ func show_map(row: Dictionary, standalone: Dictionary, center: bool) -> void:
 				if g=="w": img.set_pixel(x,y,Color("6fb8ea"))
 				elif not Brush.read(standalone,"detail",p) in "trf" and Brush.read(standalone,"block",p)!="#":
 					img.set_pixel(x,y,Color("f0cd93") if g in "psb" else OPEN)
+		for item in standalone.get("scenery",[]):
+			var dim: Array = standalone.scenery_palette[Scenery.key(int(item[2]))]
+			if dim[2]:
+				var box: Rect2i = Scenery.rect(item,dim)
+				box.position -= offset
+				img.fill_rect(box,CLOSED)
 	else:
 		img.fill(OPEN)
 	texture = ImageTexture.create_from_image(img)

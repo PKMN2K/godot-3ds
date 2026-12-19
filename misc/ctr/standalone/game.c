@@ -47,7 +47,15 @@
 #define MAX_TRAINERS 512
 #define MAX_SPECIES 512
 #define MAX_MOVES 1024
-#define MAX_EVENTS 256
+#define LEGACY_EVENTS 256
+#define MAX_EVENTS 1024
+#define MAX_OBJECTS 4096
+#define MAP_MODELS 256
+#define OBJECT_MAGIC 0x4f45544d
+static bool object_format;
+static int event_stride(void) {
+	return object_format ? MAX_EVENTS : LEGACY_EVENTS;
+}
 #define WORLD_MAGIC 0x3645544d
 #define RULES_MAGIC 0x3745544d
 #define SURF_MAGIC 0x4345544d
@@ -148,12 +156,20 @@ enum { INDOORS = 1,
 	FLY_IN = 32,
 	ROPE_OK = 64 };
 typedef struct {
+	uint32_t descriptor; // 12-bit model, width-1, depth-1, solid.
+	float scale;
+} ObjectBrush;
+typedef struct {
 	Text name, group, greeting, farewell;
 	int flags, lighting, camera, backdrop, pin_x, pin_y, chance, entry, exit, return_map;
 	int w, h, x, y, n, ne;
 	bool adaptive;
 	uint8_t curves[3], horde_rate;
 	const Cell *cells;
+	int model_count, placement_count;
+	const ObjectBrush *palette;
+	const uint32_t *placements; // row, column, palette index
+
 	const uint32_t *event_index;
 	Event *events;
 	const Encounter *wild;
@@ -171,12 +187,21 @@ typedef struct {
 	uint32_t magic, uid, project;
 	int map, x, y, id, level, hp, coins, xp;
 	int stock[MAX_ITEMS], seen[MAX_SPECIES], won[MAX_TRAINERS];
-	uint32_t pickups[LEGACY_MAPS][MAX_EVENTS / 32];
+	uint32_t pickups[LEGACY_MAPS][LEGACY_EVENTS / 32];
 	uint32_t check;
 } Progress;
 static Map maps[MAX_MAPS];
 #define ART_SLOTS (256 + MAX_SPECIES)
-static Art art[ART_SLOTS];
+// Only the current map's models need GPU slots. The library is independent
+// of the fixed field graphics and the partner animation tables.
+#define GRAPHICS_SLOTS (ART_SLOTS + MAP_MODELS)
+static Art art[GRAPHICS_SLOTS];
+typedef struct {
+	uint64_t start;
+	uint16_t w, h, faces, material;
+} ObjectAsset;
+static int object_count;
+static ObjectAsset object_assets[MAX_OBJECTS];
 // A cell's ground byte is an art ID. Keep movement and minimap colours
 // independent of the larger library. Zero marks non-terrain art.
 static uint8_t ground_kind[256];
@@ -432,6 +457,13 @@ static int load_world(void) {
 		}
 		format = word();
 	}
+	object_format = format == OBJECT_MAGIC;
+	if (object_format) {
+		if (!paged_world) {
+			return 0;
+		}
+		format = word();
+	}
 	bool surf_paces = format == SURF_MAGIC;
 	if (surf_paces) {
 		format = word();
@@ -500,6 +532,18 @@ static int load_world(void) {
 	if (large_build && !read_partners()) {
 		return 0;
 	}
+	object_count = object_format ? bounded(0, MAX_OBJECTS) : 0;
+	for (int i = 0; i < object_count; i++) {
+		ObjectAsset *model = object_assets + i;
+		model->w = bounded(1, 512);
+		model->h = bounded(1, 512);
+		model->faces = bounded(1, 8192);
+		model->material = bounded(0, i);
+		const ObjectAsset *source = object_assets + model->material;
+		if (failures || source->material != model->material || source->w != model->w || source->h != model->h) {
+			return 0;
+		}
+	}
 	player = bounded(0, art_count);
 	cover = bounded(0, art_count);
 	if (ground_kind[cover] || ground_kind[player]) {
@@ -510,6 +554,13 @@ static int load_world(void) {
 		for (int i = 1; i <= art_count; i++) {
 			partner_data[i].start = stream_range(pixel_bytes(art + i) + art[i].count * sizeof(Face));
 		}
+	}
+	for (int i = 0; i < object_count; i++) {
+		ObjectAsset *model = object_assets + i;
+		if (model->material == i) {
+			stream_range((model->w * model->h * 2 + 3) & ~3);
+		}
+		model->start = stream_range(model->faces * sizeof(Face));
 	}
 	game.id = bounded(0, MAX_SPECIES - 1);
 	home = bounded(0, MAX_MAPS - 1);
@@ -1088,7 +1139,7 @@ static void feedback_line(Text line) {
 	snprintf(feedback, sizeof feedback, "%s", line);
 }
 static int picked(int i) {
-	return (pickup_flags(game.map)[i / 32] >> (i % 32)) & 1;
+	return (*event_word(game.map, i, false) >> (i % 32)) & 1;
 }
 static int can_enter(int x, int y, bool afloat) {
 	if (!in_map(game.map, x, y)) {
@@ -1235,7 +1286,7 @@ static void interact(void) {
 	char line[124];
 	switch (v->kind) {
 		case TALK:
-			story_flags(game.map)[best / 32] |= 1u << (best % 32);
+			*event_word(game.map, best, true) |= 1u << (best % 32);
 			evolution_pending = 1u << EVO_EVENT;
 			say(v->name, v->text, FIELD);
 			break;
@@ -1248,7 +1299,7 @@ static void interact(void) {
 			break;
 		case PICKUP:
 			evolution_pending = 1u << EVO_EVENT;
-			pickup_flags(game.map)[best / 32] |= 1u << (best % 32);
+			*event_word(game.map, best, false) |= 1u << (best % 32);
 			game.stock[v->ref] = min2(9999, game.stock[v->ref] + v->dx);
 			snprintf(line, sizeof line, "Received %d x %s.", v->dx, items[v->ref].name);
 			say(player_name, line, FIELD);

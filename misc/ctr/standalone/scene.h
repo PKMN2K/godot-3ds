@@ -62,8 +62,8 @@ static int locModel, locCamera, locTint, locPaint;
 static float cameraLens;
 static WorldVertex *stream;
 static int cursor3d, staticEnd, vertexLimit;
-static C3D_Tex paper, overlay, texture[ART_SLOTS];
-static Mesh meshes[ART_SLOTS];
+static C3D_Tex paper, overlay, texture[GRAPHICS_SLOTS];
+static Mesh meshes[GRAPHICS_SLOTS];
 static bool partners_ready;
 typedef struct {
 	const TrainerClip *clip;
@@ -129,7 +129,7 @@ static int textureInit(C3D_Tex *tex, int w, int h, int smooth, GPU_TEXCOLOR form
 	C3D_TexSetWrap(tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
 	return 1;
 }
-static C3D_Tex *sheet(int id) {
+static C3D_Tex *sheet(int id, const Art *a) {
 	if (!id) {
 		return &paper;
 	}
@@ -137,7 +137,6 @@ static C3D_Tex *sheet(int id) {
 	if (tex->data) {
 		return tex;
 	}
-	const Art *a = art + id;
 	int w = 8, h = 8;
 	while (w < a->w) {
 		w *= 2;
@@ -348,10 +347,10 @@ static uint32_t ink_normal(const Vertex *v) {
 	float amount = unit * (.83f - .17f * y * unit);
 	return ink_vector(pt(x * amount, y * amount, z * amount));
 }
-static int prepare_mesh(int id) {
+static int prepare_mesh(int id, C3D_Tex *material) {
 	const Art *a = art + id;
 	Mesh *m = meshes + id;
-	m->tex = sheet(id);
+	m->tex = material ? material : sheet(id, a);
 	if (!m->tex || cursor3d + 3 * a->count > 300000) {
 		return 0;
 	}
@@ -383,18 +382,100 @@ static int prepare_mesh(int id) {
 	return 1;
 }
 
-static void release_mesh(int id) {
+static void release_texture(int id) {
 	if (texture[id].data) {
 		C3D_TexDelete(texture + id);
 	}
 	texture[id] = (C3D_Tex){ 0 };
+}
+static void release_mesh(int id) {
+	release_texture(id);
 	meshes[id] = (Mesh){ 0 };
 }
 
+// Slot ownership is independent of a map's palette order. Keep shared
+// meshes across transitions, release stale textures before allocating more.
+static uint16_t model_owner[MAP_MODELS], model_slot[MAP_MODELS], material_owner[MAP_MODELS];
+static void select_objects(const Map *map) {
+	bool keep[MAP_MODELS] = { false }, keep_texture[MAP_MODELS] = { false };
+	for (int i = 0; i < map->model_count; i++) {
+		unsigned owner = 1 + (map->palette[i].descriptor & 4095);
+		model_slot[i] = 0;
+		for (int j = 0; j < MAP_MODELS; j++) {
+			if (material_owner[j] == 1 + object_assets[owner - 1].material) {
+				keep_texture[j] = true;
+			}
+			if (model_owner[j] == owner) {
+				keep[j] = true;
+				model_slot[i] = ART_SLOTS + j;
+			}
+		}
+	}
+	for (int j = 0; j < MAP_MODELS; j++) {
+		if (material_owner[j] && !keep_texture[j]) {
+			release_texture(ART_SLOTS + j);
+			material_owner[j] = 0;
+		}
+		if (model_owner[j] && !keep[j]) {
+			meshes[ART_SLOTS + j] = (Mesh){ 0 };
+			model_owner[j] = 0;
+		}
+	}
+	int free_slot = 0;
+	for (int i = 0; i < map->model_count; i++) {
+		if (!model_slot[i]) {
+			while (model_owner[free_slot]) {
+				free_slot++;
+			}
+			model_owner[free_slot] = 1 + (map->palette[i].descriptor & 4095);
+			model_slot[i] = ART_SLOTS + free_slot;
+		}
+	}
+}
+static int prepare_objects(const Map *map) {
+	for (int i = 0; i < map->model_count; i++) {
+		int id = model_slot[i];
+		if (meshes[id].tex) {
+			continue;
+		}
+		const ObjectAsset *source = object_assets + (map->palette[i].descriptor & 4095);
+		Art *a = art + id;
+		*a = (Art){ source->w, source->h, source->faces, 1, NULL, NULL };
+		int slot = -1;
+		for (int j = 0; j < MAP_MODELS; j++) {
+			if (material_owner[j] == 1 + source->material) {
+				slot = j;
+				break;
+			}
+			if (slot < 0 && !material_owner[j]) {
+				slot = j;
+			}
+		}
+		if (slot < 0) {
+			return 0;
+		}
+		if (!material_owner[slot]) {
+			unsigned bytes = pixel_bytes(a);
+			a->pixels = (const Pixel *)mesh_bytes(object_assets[source->material].start - bytes, bytes, true);
+			if (!a->pixels || !sheet(ART_SLOTS + slot, a)) {
+				return 0;
+			}
+			a->pixels = NULL;
+			material_owner[slot] = 1 + source->material;
+		}
+		a->faces = (const Face *)mesh_bytes(source->start, source->faces * sizeof(Face), true);
+		if (!a->faces || !prepare_mesh(id, texture + ART_SLOTS + slot)) {
+			return 0;
+		}
+		a->faces = NULL;
+	}
+	return 1;
+}
 static int prepare_meshes(void) {
 	bool used[256] = { false };
 	if (paged_world) {
 		const Map *map = &maps[game.map];
+		select_objects(map);
 		used[player] = true;
 		used[5] = true; // The out-of-bounds water surface.
 		if (ruby_terrain) {
@@ -427,7 +508,7 @@ static int prepare_meshes(void) {
 		int start = 0;
 		for (;;) {
 			Mesh *next = NULL;
-			for (int id = 1; id <= art_count; id++) {
+			for (int id = 1; id < GRAPHICS_SLOTS; id++) {
 				Mesh *m = meshes + id;
 				if (m->n && m->start >= start && (!next || m->start < next->start)) {
 					next = m;
@@ -446,7 +527,7 @@ static int prepare_meshes(void) {
 		if (id == cover || (paged_world && (!used[id] || meshes[id].tex))) {
 			continue;
 		}
-		if ((paged_world && !load_art(id)) || !prepare_mesh(id)) {
+		if ((paged_world && !load_art(id)) || !prepare_mesh(id, NULL)) {
 			return 0;
 		}
 		TrainerMotion *rig = motions + id;
@@ -460,6 +541,9 @@ static int prepare_meshes(void) {
 			}
 			rig->weights = active;
 		}
+	}
+	if (paged_world && !prepare_objects(&maps[game.map])) {
+		return 0;
 	}
 	staticEnd = cursor3d;
 	if (staticEnd) {
@@ -1135,6 +1219,37 @@ static bool obstructs(float x, float z, float radius, float height) {
 static const float propSize[] = { 0, 0, 0, 0, 0, 0, 0, 2.53f, 1.38f, 2.78f, .86f, .61f };
 static const float propWidth[] = { 0, 0, 0, 0, 0, 0, 0, .65f, .26f, .93f, .2f, .24f };
 
+static void draw_objects(const Map *m, int left, int right, int back, int front) {
+	// Binary search for the first anchor whose footprint can reach the view.
+	int first = 0, end = m->placement_count;
+	unsigned start_row = max2(0, back - 15);
+	while (first < end) {
+		int mid = (first + end) / 2;
+		if ((m->placements[mid] >> 16) < start_row) {
+			first = mid + 1;
+		} else {
+			end = mid;
+		}
+	}
+	for (int i = first; i < m->placement_count; i++) {
+		unsigned v = m->placements[i];
+		int row = v >> 16, col = (v >> 8) & 255, local = v & 255;
+		if (row > front) {
+			break;
+		}
+		const ObjectBrush *brush = m->palette + local;
+		int w = object_width(brush->descriptor), d = object_depth(brush->descriptor);
+		if (col + w <= left || col > right || row + d <= back) {
+			continue;
+		}
+		int id = model_slot[local];
+		float x = col + (w - 1) * .5f, z = row + (d - 1) * .5f;
+		float width = meshes[id].radius * brush->scale, height = meshes[id].height * brush->scale;
+		if (visible(x, z, fmaxf(width, height)) && !obstructs(x, z, width, height)) {
+			place_mesh(id, x, height_at(m, x, z), z, 0, brush->scale);
+		}
+	}
+}
 static void scenery(const Map *m) {
 	enum { RADIUS = 21,
 		SIDE = RADIUS * 2 + 1 };
@@ -1253,6 +1368,7 @@ static void scenery(const Map *m) {
 			}
 		}
 	}
+	draw_objects(m, left, right, back, front);
 	transform(0, 0, 0, 0, 1);
 }
 static void event_shapes(const Map *m, float player_x, float player_z) {
@@ -1665,7 +1781,7 @@ static bool prepare_partners(bool group, int near_id, int far_id) {
 		if (!id) {
 			continue;
 		}
-		if (id <= art_count || !load_art(id) || !prepare_mesh(id)) {
+		if (id <= art_count || !load_art(id) || !prepare_mesh(id, NULL)) {
 			return false;
 		}
 		TrainerMotion *rig = motions + id;

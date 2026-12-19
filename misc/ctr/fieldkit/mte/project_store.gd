@@ -22,7 +22,7 @@ const MAP_TABLE := "data/maps.json"
 const MAX_MAP_TABLE := 1024 * 1024 * 1024
 const MAX_WORLD_PACK := 1536 * 1024 * 1024
 const MAX_FILES := 4096
-const STANDALONE_FILES := MAX_FILES + Audio.TOTAL
+const STANDALONE_FILES := MAX_FILES + Audio.TOTAL + 4096 # Individual scenery GLBs.
 # ZIPReader can include the parent folders of assigned slots as entries.
 const MOTION_DIRS := ["animations/", Motion.FOLDER + "/"]
 var error := ""

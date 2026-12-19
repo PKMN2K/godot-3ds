@@ -662,6 +662,7 @@ func _show_page(page: String, force := false) -> void:
 		if not workspace.doc.dirty() and workspace.doc.maps.has(last_map):
 			workspace._show_map(last_map)
 		workspace.terrain_tab.pressed.connect(nav.mark.bind("maps"))
+		if workspace.object_tab: workspace.object_tab.pressed.connect(nav.mark.bind("maps"))
 		workspace.event_tab.pressed.connect(nav.mark.bind("events"))
 	if page=="database":
 		workspace.table.item_selected.connect(func(_index): _record_title())

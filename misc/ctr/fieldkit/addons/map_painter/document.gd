@@ -4,6 +4,7 @@ extends RefCounted
 ## History snapshots never share editable arrays with the working copy.
 
 const Records = preload("../field_guide/records.gd")
+const Scenery = preload("scenery.gd")
 const Brush = preload("brush.gd")
 const LAYERS := {"ground": ".gpscwb", "detail": "." + Brush.DETAIL, "block": ".#"}
 const RADIUS := 0.32
@@ -150,6 +151,9 @@ static func free_at(map: Dictionary, point: Vector2) -> bool:
 	var area := _box(map.bounds)
 	if not area.grow(-RADIUS).has_point(point):
 		return false
+	for item in map.get("scenery",[]):
+		var dim: Array = map.scenery_palette[Scenery.key(int(item[2]))]
+		if dim[2] and _touches(point,Rect2(Scenery.rect(item,dim))): return false
 	for wall in map.get("barriers", []):
 		if _touches(point, _box(wall)):
 			return false
@@ -243,6 +247,12 @@ static func _structure(table: Dictionary) -> String:
 						continue
 					if value not in LAYERS[layer]:
 						return "%s has an unknown %s brush '%s'." % [id, layer, value]
+	var models
+	for row in table.values():
+		if not row.has("scenery") and not row.has("scenery_palette") and row.events.size()<=Scenery.MAX_EVENTS: continue
+		if models==null: models = preload("res://mte/context.gd").read_table("adventure").get("standalone",{}).get("assets",{})
+		var problem := Scenery.validate(row,models)
+		if problem: return row.name+" • "+problem
 	if not imported.is_empty():
 		var assets: Dictionary = preload("res://mte/context.gd").read_table("adventure").get("standalone",{}).get("assets",{})
 		for code in imported:

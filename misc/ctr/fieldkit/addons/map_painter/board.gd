@@ -1,6 +1,7 @@
 @tool
 extends Control
 ## Zoomable XZ editing canvas. One drag is a single document transaction.
+const Scenery = preload("scenery.gd")
 const Brush = preload("brush.gd")
 const Tiles = preload("tiles.gd")
 const Document = preload("document.gd")
@@ -153,7 +154,13 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		hover = point
 		hovered.emit(hover)
-		if anchor != NONE and moving < 0 and code.length() == 1 and tool in ["brush", "erase"]:
+		if anchor != NONE and code.begins_with("prop:"):
+			var clipped := point.clamp(area.position, area.end - Vector2i.ONE)
+			var steps := maxi(absi(last.x-clipped.x), absi(last.y-clipped.y))
+			for step in range(1,steps+1):
+				_paint_object(Vector2i(Vector2(last).lerp(Vector2(clipped),float(step)/steps).round()),false)
+			last = clipped
+		elif anchor != NONE and moving < 0 and code.length() == 1 and tool in ["brush", "erase"]:
 			var clipped := point.clamp(area.position, area.end - Vector2i.ONE)
 			Brush.line(map, Brush.layer(code), last, clipped, drag_code, width, active_borders)
 			if active_borders: active_borders.apply(map)
@@ -184,6 +191,13 @@ func _gui_input(event: InputEvent) -> void:
 	if not area.has_point(hover):
 		return
 	if event.alt_pressed:
+		if code.begins_with("prop:"):
+			var index := Scenery.hit(map,hover)
+			if index >= 0:
+				sampled.emit(Scenery.key(int(map.scenery[index][2])))
+			else:
+				issue.emit("Alt-click an object to sample it.")
+			return
 		for key in ["block", "detail", "ground"]:
 			var picked := Brush.read(map, key, hover)
 			if picked != ".":
@@ -195,10 +209,29 @@ func _gui_input(event: InputEvent) -> void:
 	accept_event()
 
 
+func _paint_object(at: Vector2i, report: bool) -> void:
+	if drag_code == ".":
+		var index := Scenery.hit(map,at)
+		if index >= 0:
+			map.scenery.remove_at(index)
+			if map.scenery.is_empty(): map.erase("scenery")
+	else:
+		var problem := Scenery.stamp(map,drag_code,at)
+		if report and problem: issue.emit(problem)
+
+
 func start_stroke(at: Vector2i, erase: bool) -> void:
 	if anchor != NONE or not area.has_point(at):
 		return
 	hover = at
+	if code.begins_with("prop:"):
+		anchor = at
+		last = at
+		drag_code = "." if erase or tool == "erase" else code
+		doc.begin(id, [id])
+		_paint_object(at,true)
+		queue_redraw()
+		return
 	if code.length() > 1:
 		var index := event_at(at)
 		if erase or code == "select":
@@ -259,6 +292,10 @@ func end_stroke() -> void:
 			place.emit(first, map.events[index].kind, index)
 		elif area.has_point(hover):
 			_move_event(index, hover)
+		queue_redraw()
+		return
+	if code.begins_with("prop:"):
+		if doc.finish(): changed.emit()
 		queue_redraw()
 		return
 	if tool == "rect" and hover != NONE:
@@ -348,6 +385,17 @@ func _draw() -> void:
 				Tiles.paint(self, "#", r)
 			elif blocks and (Brush.Terrain.base(ground) == "w" or detail in "trf"):
 				draw_rect(r, Color("ef486867"))
+	var visible_cells := Rect2i(from,until-from)
+	for item in map.get("scenery",[]):
+		var slot := Scenery.key(int(item[2]))
+		var dim: Array = map.scenery_palette[slot]
+		var footprint := Scenery.rect(item,dim)
+		if not visible_cells.intersects(footprint): continue
+		var r := _rect(footprint.position)
+		r.size *= Vector2(footprint.size)
+		Tiles.paint(self,slot,r)
+		if blocks and dim[2]: draw_rect(r, Color("ef486867"))
+		if code.begins_with("prop:"): draw_rect(r, Color("10243980"),false,1)
 	if blocks:
 		for box in map.get("barriers", []):
 			_overlay(_zone(box), Color("f44d6777"))
@@ -375,7 +423,18 @@ func _draw() -> void:
 		_marker("spawn", _pt(map.spawn))
 	if area.has_point(hover):
 		var r := _rect(hover)
-		if anchor != NONE and tool == "rect":
+		if code.begins_with("prop:"):
+			if tool == "erase" or (anchor != NONE and drag_code == "."):
+				var index := Scenery.hit(map,hover)
+				if index >= 0:
+					var item: Array = map.scenery[index]
+					var footprint := Scenery.rect(item,map.scenery_palette[Scenery.key(int(item[2]))])
+					r = _rect(footprint.position)
+					r.size *= Vector2(footprint.size)
+			elif map.get("scenery_palette",{}).has(code):
+				var dim: Array = map.scenery_palette[code]
+				r.size *= Vector2(dim[0],dim[1])
+		elif anchor != NONE and tool == "rect":
 			r = r.merge(_rect(anchor))
 		elif tool in ["brush", "erase"] and code.length() == 1:
 			r = _rect(hover - Vector2i.ONE * (width >> 1))

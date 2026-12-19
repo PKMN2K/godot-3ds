@@ -6,6 +6,8 @@ var preview
 const Context = preload("res://mte/context.gd")
 ## Visual map editor shared by the editor workspace and standalone scene.
 const Art = preload("res://mte/independent_art.gd")
+const Scenery = preload("scenery.gd")
+const ObjectPalette = preload("object_palette.gd")
 const Board = preload("board.gd")
 const Brush = preload("brush.gd")
 const Document = preload("document.gd")
@@ -45,6 +47,11 @@ var redo_button: Button
 var check_button: Button
 var terrain_tab: Button
 var event_tab: Button
+var object_tab: Button
+var choose_button: Button
+var object_mode := false
+var object_models := {}
+var displayed_palette := {}
 var tile_grid := GridContainer.new()
 var tool_buttons := {}
 var size_picker := OptionButton.new()
@@ -77,6 +84,7 @@ func _load_art() -> void:
 	if Context.root.is_empty():
 		return
 	var assets: Dictionary = Context.read_table("adventure").get("standalone",{}).get("assets",{})
+	object_models = Scenery.catalog(assets)
 	var art := Art.new()
 	var libraries := {}
 	for key in assets:
@@ -143,7 +151,7 @@ func _ready() -> void:
 	board.zoomed.connect(func(v): zoom_label.text = "%d px" % int(v))
 	board.issue.connect(func(t): notify(t, true))
 	board.place.connect(func(at, kind, index): forms.place(doc.maps, board.id, at, kind, index))
-	board.sampled.connect(func(code): _set_tab(false); _pick(code))
+	board.sampled.connect(func(code): _set_tab(false,Scenery.valid_key(code)); _pick(code))
 	forms.applied.connect(_apply)
 	_reload()
 	_set_tab(false)
@@ -290,7 +298,12 @@ func _sidebar(parent: Node) -> void:
 	panel.add_child(stack)
 	var bar := HBoxContainer.new()
 	stack.add_child(bar)
+	var standalone := not Context.root.is_empty() and Context.read_table("adventure").has("standalone")
 	terrain_tab = _toggle(bar, "Terrain", true, _set_tab.bind(false))
+	if standalone:
+		object_tab = _toggle(bar, "Objects", false, _set_tab.bind(false,true))
+		object_tab.size_flags_horizontal = SIZE_EXPAND_FILL
+		choose_button = _button(stack,"Choose objects…",_choose_objects,"Choose up to 256 objects and set footprints for this map.")
 	event_tab = _toggle(bar, "Events", false, _set_tab.bind(true))
 	terrain_tab.size_flags_horizontal = SIZE_EXPAND_FILL
 	event_tab.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -315,7 +328,6 @@ func _sidebar(parent: Node) -> void:
 	tile_grid.add_theme_constant_override("v_separation", 5)
 	tile_grid.add_theme_constant_override("h_separation", 5)
 	scroll.add_child(tile_grid)
-	var standalone := not Context.root.is_empty() and Context.read_table("adventure").has("standalone")
 	for key in imported.merged(TERRAIN).merged(EVENTS):
 		if Brush.TRAVEL.has(key) and not standalone:
 			continue
@@ -402,17 +414,84 @@ func _hover(point: Vector2i) -> void:
 	coords.text = "X  %d     Z  %d" % [point.x, point.y] if board.area.has_point(point) else ""
 
 
-func _set_tab(on: bool) -> void:
+func _choose_objects() -> void:
+	board.end_stroke()
+	if board.map.is_empty(): return
+	if object_models.is_empty():
+		notify("Import object models in Game artwork and save settings first.",true)
+		return
+	var dialog := ObjectPalette.new()
+	add_child(dialog)
+	dialog.applied.connect(_apply_palette)
+	dialog.open_map(object_models,board.map)
+
+
+func _apply_palette(palette: Dictionary) -> void:
+	doc.begin(board.id,[board.id])
+	if palette.is_empty(): board.map.erase("scenery_palette")
+	else: board.map.scenery_palette = palette
+	if doc.finish():
+		_bind_objects()
+		_edited()
+
+
+func _bind_objects() -> void:
+	if not object_tab: return
+	var palette: Dictionary = board.map.get("scenery_palette",{})
+	if palette == displayed_palette: return
+	for key in displayed_palette:
+		Tiles.overrides.erase(key)
+		if tiles.has(key):
+			tiles[key].hide()
+			tiles[key].queue_free()
+			tiles.erase(key)
+	displayed_palette = palette.duplicate(true)
+	var art := Art.new()
+	for key in palette:
+		if not object_models.has(key): continue
+		var model: Dictionary = object_models[key]
+		var dim: Array = palette[key]
+		var entry := art.resolve(model,key)
+		if not entry.is_empty():
+			Tiles.overrides[key] = ImageTexture.create_from_image(Art.thumbnail(entry,false))
+		art.cache.clear()
+		if art.kits.size()>2: art.kits.clear()
+		var label: String = model.label
+		var hint := "%s  /  #%04d  /  %d × %d  /  %s" % [label,key.right(4).to_int(),dim[0],dim[1],"Solid" if dim[2] else "Walkable"]
+		var b := _toggle(tile_grid,"",false,_pick.bind(key),hint)
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(85,58)
+		b.draw.connect(_draw_swatch.bind(b,key,label if label.length()<=10 else label.left(9)+"…"))
+		tiles[key] = b
+	_filter_tiles()
+	if object_mode: _pick(_first_object())
+
+
+func _first_object() -> String:
+	if displayed_palette.has(board.code): return board.code
+	return "prop:none" if displayed_palette.is_empty() else displayed_palette.keys()[0]
+
+
+func _set_tab(on: bool, objects := false) -> void:
 	board.end_stroke()
 	event_mode = on
-	terrain_tab.set_pressed_no_signal(not on)
+	object_mode = objects
+	if object_tab:
+		object_tab.set_pressed_no_signal(objects)
+		choose_button.visible = objects
+	terrain_tab.set_pressed_no_signal(not on and not objects)
 	event_tab.set_pressed_no_signal(on)
-	filter.visible = not on and not imported.is_empty()
-	auto_borders.visible = not on and not board.borders.families.is_empty()
+	filter.placeholder_text = "Find objects" if objects else "Find terrain"
+	filter.visible = objects or (not on and not imported.is_empty())
+	auto_borders.visible = not objects and not on and not board.borders.families.is_empty()
 	filter.clear()
 	_filter_tiles()
-	for b in tool_buttons.values():
-		b.disabled = on
+	for key in tool_buttons:
+		tool_buttons[key].disabled = on or (objects and key in ["fill","rect"])
+	if objects:
+		board.tool = "brush"
+		_pick(_first_object())
+		return
 	if on:
 		board.events = true
 		events_button.set_pressed_no_signal(true)
@@ -425,7 +504,7 @@ func _set_tab(on: bool) -> void:
 func _filter_tiles() -> void:
 	var q := filter.text.strip_edges().to_lower()
 	for key in tiles:
-		tiles[key].visible = (key in EVENTS) == event_mode and (event_mode or q in tiles[key].tooltip_text.to_lower())
+		tiles[key].visible = (key in EVENTS) == event_mode and key.begins_with("prop:") == object_mode and (event_mode or q.is_empty() or q in tiles[key].tooltip_text.to_lower())
 
 
 func _pick(key: String) -> void:
@@ -434,11 +513,13 @@ func _pick(key: String) -> void:
 	for k in tiles:
 		tiles[k].set_pressed_no_signal(k == key)
 		tiles[k].queue_redraw()
-	if key.length() == 1 and board.tool == "erase":
+	if (key.length() == 1 or object_mode) and board.tool == "erase":
 		board.tool = "brush"
 	_tool(board.tool)
 	info.text = _terrain_hint(key, "Click a tile to place an event." if event_mode else "Right-click to erase this layer. Alt-click to sample.")
-	if board.automatic and board.borders.families.has(key):
+	if object_mode:
+		info.text = tiles[key].tooltip_text if tiles.has(key) else "Import models in Game artwork, then choose objects for this map."
+	elif board.automatic and board.borders.families.has(key):
 		info.text = "Auto borders  /  Paint roads. Disable to place exact tiles."
 	elif custom_brushes.has(key):
 		info.text = custom_brushes[key] + "  /  " + info.text
@@ -446,15 +527,18 @@ func _pick(key: String) -> void:
 
 
 func _tool(key: String) -> void:
+	if object_mode and key in ["fill","rect"]: return
 	board.end_stroke()
 	board.tool = key
 	for k in tool_buttons:
 		tool_buttons[k].set_pressed_no_signal(not event_mode and k == key)
-	size_picker.disabled = event_mode or key in ["fill", "rect"]
+	size_picker.disabled = event_mode or object_mode or key in ["fill", "rect"]
 	if not board.map.is_empty():
 		var size := board.area.size
 		var label: String = EVENTS.get(board.code, imported.get(board.code, TERRAIN.get(board.code, "")))
-		if not event_mode:
+		if object_mode:
+			label = "Objects   /   %d placed" % board.map.get("scenery",[]).size()
+		elif not event_mode:
 			label = Brush.layer(board.code).capitalize() + "   /   " + label.left(30)
 		title.text = "%d × %d    ·    %s" % [size.x, size.y, label]
 
@@ -471,6 +555,7 @@ func _show_map(key: String) -> void:
 	if not doc.maps.has(key):
 		return
 	board.display(key, key != board.id)
+	_bind_objects()
 	if climate:
 		climate.select(int(doc.maps[key].get("weather",0)))
 		landmark.select(int(doc.maps[key].get("landmark",0)))
@@ -489,6 +574,10 @@ func _show_map(key: String) -> void:
 
 
 func _refresh() -> void:
+	if choose_button:
+		choose_button.disabled = board.map.is_empty()
+		choose_button.text = "Choose objects…  %d/256" % displayed_palette.size()
+	if object_mode and board.anchor == board.NONE: _tool(board.tool)
 	save_button.disabled = not doc.dirty()
 	undo_button.disabled = not doc.can_undo()
 	redo_button.disabled = not doc.can_redo()

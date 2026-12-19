@@ -11,6 +11,11 @@ const HomeMenu = preload("home_menu.gd")
 var large: Large
 const Rig = preload("trainer_rig.gd")
 const Art = preload("independent_art.gd")
+const Scenery = preload("res://addons/map_painter/scenery.gd")
+const OBJECT_MAGIC := 0x4f45544d # MTEO, optional paged scenery and 10-bit event references.
+var object_ids := {}
+var object_sizes := {}
+var object_format := false
 const Brush = preload("res://addons/map_painter/brush.gd")
 const Tiles = preload("res://addons/map_painter/tiles.gd")
 const AbilityRules = preload("ability_rules.gd")
@@ -108,7 +113,7 @@ func _text(s) -> void:
 static func rgb565(c: Color) -> int:
 	return ((c.r8>>3)<<11) | ((c.g8>>2)<<5) | (c.b8>>3)
 
-func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact := -1, ruby_brush := false, ground_kind := 0) -> bool:
+func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact := -1, ruby_brush := false, ground_kind := 0, omit_pixels := false) -> bool:
 	var tex: Image = entry.tex
 	var mesh := entry.has("faces")
 	if not mesh:
@@ -143,16 +148,17 @@ func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact 
 		_word(5 + ground_kind)
 	else:
 		_word(4 if ruby_brush else (2+impact if impact>=0 else int(custom)))
-	var pixels := PackedByteArray()
-	pixels.resize((total*2+3)&~3)
-	for y in height:
-		for x in width:
-			var c := tex.get_pixel(x,y)
-			if impact>=0:
-				pixels.encode_u16((y*width+x)*2, (c.r8>>4)<<12 | (c.g8>>4)<<8 | (c.b8>>4)<<4 | (c.a8>>4))
-			else:
-				pixels.encode_u16((y*width+x)*2,0 if c.a < 0.45 and not ground else maxi(1,rgb565(c)))
-	buffer.put_data(pixels)
+	if not omit_pixels:
+		var pixels := PackedByteArray()
+		pixels.resize((total*2+3)&~3)
+		for y in height:
+			for x in width:
+				var c := tex.get_pixel(x,y)
+				if impact>=0:
+					pixels.encode_u16((y*width+x)*2, (c.r8>>4)<<12 | (c.g8>>4)<<8 | (c.b8>>4)<<4 | (c.a8>>4))
+				else:
+					pixels.encode_u16((y*width+x)*2,0 if c.a < 0.45 and not ground else maxi(1,rgb565(c)))
+		buffer.put_data(pixels)
 	if mesh:
 		var size: Vector3 = entry.size
 		var scale := 1024.0 / maxf(0.00001,maxf(size.x,maxf(size.y,size.z)))
@@ -283,6 +289,72 @@ func _art(data: Dictionary,species: Dictionary,maps: Dictionary) -> bool:
 	if large: buffer.put_data(descriptors)
 	return true
 
+# Store the used library separately from the byte-sized terrain table.
+# Neither unpainted brushes nor repeated instances duplicate a mesh in the ROM.
+func _object_library(assets: Dictionary) -> bool:
+	_word(object_ids.size())
+	var source := Art.new()
+	var materials := {}
+	for slot in object_ids:
+		if not assets.has(slot): return _fail("Missing object "+slot)
+		var binding: Dictionary = assets[slot]
+		var entry := source.resolve(binding,slot)
+		if not entry.has("faces"): return _fail(binding.label+" • "+source.error)
+		if entry.has("role"): entry = Art.ground_region(entry)
+		var saved := buffer
+		buffer = StreamPeerBuffer.new()
+		world_triangles = 0
+		# The same atlas rectangle can supply hundreds of different meshes.
+		var tex: Image = entry.tex
+		var digest := HashingContext.new()
+		digest.start(HashingContext.HASH_SHA256)
+		digest.update(tex.get_data())
+		var key := str(tex.get_size())+digest.finish().hex_encode()
+		var shared := materials.has(key)
+		if not shared: materials[key] = object_ids[slot]
+		var ok := _sprite(entry,false,false,true,-1,false,0,shared)
+		var sprite := buffer.data_array
+		buffer = saved
+		if not ok: return false
+		buffer.put_data(sprite.slice(0,12))
+		_word(materials[key])
+		if not large.append(sprite.slice(16)): return _fail(large.error)
+		var bytes := sprite.size()-16
+		usage.scenery += bytes
+		field_cost[slot] = {"bytes":bytes,"tri":world_triangles,"tex":_texture_size(entry),"material":materials[key],"shared":shared}
+		object_sizes[slot] = entry.size
+		# Bound the editor cache even for thousands of distinct GLBs.
+		source.cache.clear()
+		if source.kits.size()>4: source.kits.clear()
+	return true
+
+func _objects(row: Dictionary, cells: PackedByteArray, w: int) -> PackedByteArray:
+	var used := Scenery.used(row)
+	var records := StreamPeerBuffer.new()
+	records.put_u32(used.size())
+	records.put_u32(row.get("scenery",[]).size())
+	for slot in used:
+		var dim: Array = row.scenery_palette[slot]
+		records.put_u32(object_ids[slot] | ((int(dim[0])-1)<<12) | ((int(dim[1])-1)<<16) | (int(dim[2])<<20))
+		records.put_float(Scenery.scale_for(object_sizes[slot],dim))
+	var order := PackedInt32Array()
+	for item in row.get("scenery",[]):
+		var slot := Scenery.key(int(item[2]))
+		var dim: Array = row.scenery_palette[slot]
+		var left := int(item[0]-row.bounds[0])
+		var top := int(item[1]-row.bounds[1])
+		# Row order lets the renderer skip off-camera bands without reading their instances.
+		order.append((top<<16) | (left<<8) | int(used[slot]))
+		if dim[2]:
+			for y in range(top,top+int(dim[1])):
+				for x in range(left,left+int(dim[0])):
+					var at := 4*(y*w+x)
+					cells[at+2] = 1
+					cells[at+3] = 0
+	order.sort()
+	for value in order: records.put_u32(value)
+	return records.data_array
+
 # Limit simultaneous draws, not the sum of artwork across unrelated areas.
 func _map_cost(row: Dictionary, cells: PackedByteArray, bytes: int) -> void:
 	var selected := {5:true} # Water supplies the off-map surface.
@@ -297,13 +369,22 @@ func _map_cost(row: Dictionary, cells: PackedByteArray, bytes: int) -> void:
 	for at in range(0,cells.size(),4):
 		selected[cells[at]]=true
 		if cells[at+1]>=7 and cells[at+1]<=11: selected[cells[at+1]]=true
+	for slot in Scenery.used(row): selected[slot] = true
 	var geometry := 0
 	var textures := 0
 	var triangles := 0
+	var materials := {}
 	for id in selected:
 		var cost: Dictionary = field_cost[id]
 		geometry += cost.bytes
-		textures += cost.tex
+		if cost.has("material"):
+			if not cost.shared: geometry -= cost.tex
+			if not materials.has(cost.material):
+				materials[cost.material] = true
+				textures += cost.tex
+				geometry += cost.tex
+		else:
+			textures += cost.tex
 		triangles += cost.tri
 	usage.pages += bytes
 	usage.maps.append({"name":row.name,"page":bytes,"events":row.events.size()*EVENT_BYTES,"art":geometry,"tex":textures,"tri":triangles,"ids":selected.keys()})
@@ -331,8 +412,8 @@ func _party(trainer: Dictionary, ids: Array, alternative: int) -> void:
 func _map(row: Dictionary, species: Array, items: Array, trainers: Array, key: String, all_maps: Dictionary) -> bool:
 	var w := int(row.bounds[2]-row.bounds[0])
 	var h := int(row.bounds[3]-row.bounds[1])
-	if w < 1 or h < 1 or w > 256 or h > 256 or row.events.size() > 256 or row.get("encounters",[]).size() > 128:
-		return _fail(row.name + " exceeds 256 × 256 tiles, 256 events or 128 encounter entries.")
+	if w < 1 or h < 1 or w > 256 or h > 256 or row.events.size() > Scenery.MAX_EVENTS or row.get("encounters",[]).size() > 128:
+		return _fail(row.name + " exceeds 256 × 256 tiles, 1,024 events or 128 encounter entries.")
 	var origin := Vector2(row.bounds[0],row.bounds[1])
 	var spawn := Vector2i((Vector2(row.spawn[0],row.spawn[1])-origin).floor())
 	_text(row.name)
@@ -369,6 +450,11 @@ func _map(row: Dictionary, species: Array, items: Array, trainers: Array, key: S
 			for x in range(maxi(0,floori(rect[0]-origin.x)),mini(w,ceili(rect[2]-origin.x))):
 				cells[(y*w+x)*4+2] = 1
 				cells[(y*w+x)*4+3] = 0
+	var objects := PackedByteArray()
+	if object_format:
+		var problem := Scenery.validate(row)
+		if problem: return _fail(row.name+" • "+problem)
+		objects = _objects(row,cells,w)
 	if cells[(spawn.y*w+spawn.x)*4+2]:
 		return _fail(row.name + " needs a walkable starting tile.")
 	if large:
@@ -382,6 +468,7 @@ func _map(row: Dictionary, species: Array, items: Array, trainers: Array, key: S
 	if large:
 		buffer = StreamPeerBuffer.new()
 	buffer.put_data(cells)
+	if object_format: buffer.put_data(objects)
 	if not large: _word(row.events.size())
 	for event in row.events:
 		var kind := KINDS.find(event.kind)
@@ -501,7 +588,7 @@ func _evolutions(species: Dictionary, moves: Dictionary, items: Dictionary, maps
 		_word(m.get("landmark",0))
 		for i in m.events.size():
 			var key := str(id)+"/"+str(m.events[i].id)
-			refs.event[key] = map_indices[id]*256+i
+			refs.event[key] = map_indices[id]*(Scenery.MAX_EVENTS if object_format else 256)+i
 	for id in species:
 		var mon: Dictionary = species[id]
 		var paths: Array = mon.get("evolutions",[])
@@ -591,6 +678,15 @@ func _compile_world(stream: Large) -> bool:
 		var issue:=preload("ruby_terrain.gd").verify(data)
 		if issue: return _fail(issue)
 	var maps := Context.read_table("maps")
+	object_ids.clear()
+	object_sizes.clear()
+	object_format = false
+	for row in maps.values():
+		if row.events.size()>256: object_format = true
+		for slot in Scenery.used(row):
+			if not object_ids.has(slot): object_ids[slot] = object_ids.size()
+	object_format = object_format or not object_ids.is_empty()
+	if object_format and not large: return _fail("Use either streamed CIA build for scenery or expanded events.")
 	var species := Context.read_table("species")
 	var moves := Context.read_table("moves")
 	var items := Context.read_table("items")
@@ -634,6 +730,7 @@ func _compile_world(stream: Large) -> bool:
 	var ui := preload("ui_art.gd").new()
 	if not ui.open_project(Context.root,false) or not ui.compile(buffer): return _fail(ui.error)
 	if not ui.edits.is_empty(): _account("UI artwork")
+	if object_format: _word(OBJECT_MAGIC)
 	# Optional size metadata is independent of battle rules and animation format.
 	var surf_paces := species.values().any(func(s): return s.get("surf_pace",0)!=0)
 	if surf_paces: _word(0x4345544d)
@@ -649,6 +746,9 @@ func _compile_world(stream: Large) -> bool:
 	if not _art(data,species,maps):
 		return false
 	_account("Artwork and partner index")
+	if object_format:
+		if not _object_library(data.assets): return false
+		_account("Scenery index")
 	var starter := species.keys().find(cfg.starters[0])
 	for value in [asset_ids.get("hero",0),asset_ids.get("cover",0),cfg.funds,starter,map_indices[cfg.home]]:
 		_word(value)
@@ -759,6 +859,8 @@ func _compile_world(stream: Large) -> bool:
 			page.weights = 0
 			for id in page.ids: page.weights += actor_cost.get(id,0)
 			usage.peak = maxi(usage.peak,page.cache)
+			if not maps[ids[i]].get("scenery",[]).is_empty() and page.tex+partner_texture>16*1024*1024:
+				usage.warnings.append(page.name+" and partners exceed 16 MiB in textures. Use smaller object textures.")
 			if page.tri+partner_triangles>100000:
 				usage.warnings.append(page.name+" and the seven largest partners exceed 100,000 triangles.")
 		if usage.bytes>LIMIT: usage.warnings.append("The resident world exceeds 20 MiB. Shorten text or reduce database records.")

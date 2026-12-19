@@ -22,7 +22,7 @@ func check(ok: bool, reason: String) -> void:
 		failures += 1
 
 # A small, generated MTB1 interchange fixture. Never boot it as gameplay.
-func fixture(path: String) -> void:
+static func fixture(path: String) -> void:
 	var buf := StreamPeerBuffer.new()
 	buf.big_endian = true
 	buf.put_data("MTB1".to_ascii_buffer())

@@ -139,13 +139,12 @@ static bool satisfies(const Requirement *test, bool day) {
 			return reputation() >= a;
 		case 45:
 		case 46: {
-			int m = a / MAX_EVENTS, i = a % MAX_EVENTS;
+			int m = a / event_stride(), i = a % event_stride();
 			unsigned key = event_key(maps + m, i);
 			if ((key & 255) == TRAINER) {
 				return game.won[key >> 8] != 0;
 			}
-			const uint32_t *bits = k == 45 ? pickup_flags(m) : story_flags(m);
-			return (bits[i / 32] & (1u << (i % 32))) != 0;
+			return (*event_word(m, i, k == 46) & (1u << (i % 32))) != 0;
 		}
 		case 49:
 			return day;

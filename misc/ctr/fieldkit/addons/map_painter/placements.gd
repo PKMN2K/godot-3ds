@@ -418,6 +418,9 @@ func _save_event() -> void:
 	if _index >= 0:
 		map.events[_index] = event
 	else:
+		if map.events.size()>=Document.Scenery.MAX_EVENTS:
+			_notice.text = "This map already has 1,024 events."
+			return
 		map.events.append(event)
 	_commit(changes)
 
@@ -491,6 +494,7 @@ func _link(changes: Dictionary, event: Dictionary) -> String:
 			continue
 		back.id = _unique(to, "warp")
 		changes[to] = _maps[to].duplicate(true)
+		if changes[to].events.size()>=Document.Scenery.MAX_EVENTS: return "The return map already has 1,024 events."
 		changes[to].events.append(back)
 		return ""
 	return "No adjacent tile is free. Change the arrival point or turn off the return exit."

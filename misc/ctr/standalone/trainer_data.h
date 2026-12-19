@@ -138,30 +138,52 @@ static int read_partners(void) {
 
 // The CPU only needs one raw mesh at a time. The renderer copies vertices
 // and textures into GPU memory before this scratch buffer can be reused.
-static bool load_art(int id) {
-	static int loaded;
+// Coalesce small neighboring scenery reads in the existing one-mesh buffer.
+// No raw pointers survive a refill. GPU textures and vertices are independent.
+static int loaded_art;
+static const uint8_t *mesh_bytes(uint64_t offset, unsigned size, bool scenery_read) {
 	static uint8_t *buffer;
-	if (loaded == id) {
-		return true;
+	static uint64_t base;
+	static unsigned valid;
+	if (offset >= base && offset + size <= base + valid) {
+		return buffer + (unsigned)(offset - base);
 	}
 	if (!buffer) {
 		buffer = malloc(512 * 512 * 2 + 8192 * sizeof(Face));
 		if (!buffer) {
 			stream_error = true;
-			return false;
+			return NULL;
 		}
 	}
+	if (loaded_art) {
+		art[loaded_art].pixels = NULL;
+		art[loaded_art].faces = NULL;
+		loaded_art = 0;
+	}
+	if (scenery_read && size < 65536 && offset + 65536 <= stream_size) {
+		size = 65536;
+	}
+	valid = 0;
+	if (!stream_read(offset, buffer, size)) {
+		return NULL;
+	}
+	base = offset;
+	valid = size;
+	return buffer;
+}
+
+static bool load_art(int id) {
+	if (loaded_art == id) {
+		return true;
+	}
 	Art *a = art + id;
-	if (!stream_read(partner_data[id].start, buffer, pixel_bytes(a) + a->count * sizeof(Face))) {
+	const uint8_t *data = mesh_bytes(partner_data[id].start, pixel_bytes(a) + a->count * sizeof(Face), false);
+	if (!data) {
 		return false;
 	}
-	if (loaded) {
-		art[loaded].pixels = NULL;
-		art[loaded].faces = NULL;
-	}
-	a->pixels = (const Pixel *)buffer;
-	a->faces = (const Face *)(buffer + pixel_bytes(a));
-	loaded = id;
+	a->pixels = (const Pixel *)data;
+	a->faces = (const Face *)(data + pixel_bytes(a));
+	loaded_art = id;
 	return true;
 }
 

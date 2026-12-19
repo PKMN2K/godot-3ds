@@ -436,6 +436,16 @@ Standalone supports up to 256 extra swatches per ground type. Only painted varia
 
 In **New from 3DS**, open **Design map → Blender / OBJ…** and select your library. Use **Auto borders** in **Terrain** to paint the same roads across region boundaries. Right-click samples a tile in this editor. Paint grass to remove a road. Save the layout, then choose **Compile to zone**.
 
+### Standalone scenery objects
+
+Both **Build .cia** and **Build large .cia** support a library of 4,096 scenery models per project, a palette of 256 models per map and 1,024 interactive events per map. Place the same model as many times as there is room for its footprint. A 256 × 256 map has room for 65,536 single-tile placements before allowing for play space.
+
+1. Open **Assets → Game artwork → Import objects…**. Choose a static GLB or import the scenery brushes from a .mtetiles, .blend or .obj library. Use **Add selected object** to add one library brush. Set defaults in **Manage object library…**, then choose **Save settings**.
+2. Open **World → Maps & terrain → Objects → Choose objects…**. Add models to this map, choose a width and depth from 1 to 16 tiles each and set **Block full footprint** for solid scenery. Apply changes. The map retains its own settings when you change library defaults.
+3. Click or drag to place from the upper-left tile. Alt-click samples a model. Right-click any part of a footprint to erase it. Undo reverses one drag. Use **F3** for the 3D view. Terrain, existing details and events remain independent. Changing the underlying ground still changes travel rules.
+4. Keep footprints inside the map and clear of other footprints. Keep solid objects off spawns, events, warp landings and bike tracks. For a building, put the door event on open ground at the entrance. Erase all copies on a map before changing its footprint or removing it from that palette. Remove the model from all palettes before deleting it from the library.
+5. Choose **Check map**, save, then open **Build → Memory Usage Monitor…**. Only placed models are packed. The active map reuses matching textures. Scenery uses its own model slots, separate from the 255 field and title graphics. Maps with scenery allow 16 MiB of active textures including battle partners. The 100,000-triangle and 20 MiB resident budgets still apply.
+
 ## Make a tileset from a Blender scene or OBJ
 
 Open a source-backed project and choose **World → Maps & terrain → Open map & events → Design map → Blender / OBJ…**. Pick a trusted .blend, .obj or .mtetiles file. On Windows, point the first conversion at your installed blender.exe. Blender 4.3.2 was used for testing. The converter runs Blender in the background with automatic script execution disabled. For headless use, put Blender on PATH or set MTE_BLENDER to the full path of its executable. A converted .mtetiles file and a restored checkpoint work without Blender.
