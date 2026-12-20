@@ -15,6 +15,14 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
+	var menu := OptionButton.new()
+	var catalog := {"a1640b":"Cry  /  1320.wav","a9999b":"Cry  /  1640.wav"}
+	var editor := preload("res://mte/audio_editor.gd")
+	editor._list(menu,catalog,"1640","a1640b",true)
+	check(menu.item_count==1 and editor._value(menu)=="a9999b","Partial internal ID must not steal a name match")
+	editor._list(menu,catalog,"a1640b","",true)
+	check(menu.item_count==1 and editor._value(menu)=="a1640b","Search by complete track ID")
+	menu.free()
 	var args := OS.get_cmdline_user_args()
 	var base := ProjectSettings.globalize_path("user://sound-"+Crypto.new().generate_random_bytes(8).hex_encode())
 	DirAccess.make_dir_recursive_absolute(base)

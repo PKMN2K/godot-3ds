@@ -326,11 +326,12 @@ func _added(id: String) -> void:
 static func _value(menu: OptionButton) -> String:
 	return str(menu.get_item_metadata(menu.selected)) if menu.selected>=0 else ""
 
-static func _list(menu: OptionButton, rows: Dictionary, text: String, focus: String) -> void:
+static func _list(menu: OptionButton, rows: Dictionary, text: String, focus: String, exact_id := false) -> void:
 	menu.clear()
 	for id in rows:
 		var caption: String = rows[id]
-		if not text.is_empty() and not caption.containsn(text) and not str(id).containsn(text):
+		var id_match := str(id)==text if exact_id else str(id).containsn(text)
+		if not text.is_empty() and not caption.containsn(text) and not id_match:
 			continue
 		menu.add_item(caption)
 		var i := menu.item_count-1
@@ -348,7 +349,9 @@ func _library() -> void:
 	for id in bank.tracks:
 		var r: Dictionary = bank.tracks[id]
 		rows[id] = r.kind+"  /  "+r.name
-	_list(recording,rows,search.text,track)
+	# Random track IDs can contain the digits in another recording's name.
+	# Only accept complete IDs here. Numeric destination lists still support partial IDs.
+	_list(recording,rows,search.text,track,true)
 	_select()
 
 func _select() -> void:
