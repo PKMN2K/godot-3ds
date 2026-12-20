@@ -67,6 +67,15 @@ for name in ctr_source ultra_sun ctr_maps mte_project paint_tools paint_document
     cp "fieldkit/$file" "$work/fieldkit/$file"
     editor_check --script "res://$file"
 done
+# Exercise the card writer with generated data, including a record split across chunks.
+if [[ "${MTE_TEST_FULL_CARD:-0}" == 1 ]]; then
+    python3 -B fieldkit/tests/ultra_fixture.py generate "$work"
+    timeout 360s "${GODOT:-godot}" --headless --path "$work/fieldkit" --script res://tests/ultra_sun_test.gd -- "$work" 2>&1 | tee "$work/output"
+    if grep -Eq '(^|[[:space:]])(SCRIPT ERROR:|ERROR:|FAIL )' "$work/output"; then
+        exit 1
+    fi
+    python3 -B fieldkit/tests/ultra_fixture.py verify "$work"
+fi
 # Private integration checks need developer-supplied assets and emulator captures.
 # Check that both scripts load against the packaged editor here.
 for name in ui_gameplay ui_capture; do

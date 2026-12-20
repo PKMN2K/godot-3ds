@@ -57,5 +57,80 @@ func _run() -> void:
 	Context.root = ""
 	Context.project_id = ""
 	store._clean(base)
+	var args := OS.get_cmdline_user_args()
+	if args.size() == 1:
+		await _fixture(args[0])
 	print("MTE-3DS Ultra Sun tests ", "PASS" if failures==0 else "%d errors" % failures)
 	quit(0 if failures==0 else 1)
+
+func _fixture(dir: String) -> void:
+	var path := dir.path_join("fixture.3ds")
+	var draft := dir.path_join("First")
+	var output := dir.path_join("edited.3ds")
+	var clean := dir.path_join("clean.3ds")
+	var studio = Studio.instantiate()
+	root.add_child(studio)
+	studio.card_path = path
+	studio.action = "card_folder"
+	studio._selected(draft+".mteproj")
+	var page = studio.workspace
+	while is_instance_valid(page) and page.busy():
+		await process_frame
+	if not check(is_instance_valid(page) and store.is_card() and page.options.visible,"import full 4 GiB card"):
+		printerr(studio.status.text)
+		studio.free()
+		return
+	var plan := Context.read_table("cartridge")
+	check(page.is_ultra() and page.card.root_size==2048 and page.card.files.size()>=4,"full Gen 7 card")
+	check(page.card.stats(807)==[50,51,52,53,54,55,80] and page.card.stats(808).is_empty(),"last National ID")
+	check(not studio.nav.available("maps") and studio.nav.available("pokemon"),"actual navigation profile")
+	check(Reference.reference_stats(path,807).get("base",{}).get("hp")==50,"standalone Gen 7 reference import")
+	var builder := Card.new()
+	check(builder.build(path,clean,plan) and builder.digest==plan.source_sha256,"byte-identical rebuild "+builder.error)
+	if FileAccess.file_exists(clean):
+		check(not builder.build(path,clean,plan),"refuse overwrite")
+		DirAccess.remove_absolute(clean)
+	studio._navigate("pokemon")
+	var panel = page.editor
+	if not check(is_instance_valid(panel),"open Ultra Sun Pokémon editor"):
+		studio.free()
+		return
+	panel._load("807")
+	panel.controls.HP.value = 101
+	panel.controls["Sp. Attack"].value = 111
+	check(panel.dirty() and not studio._can_leave(),"hold unsaved edits")
+	for i in 6:
+		panel._show_tab(i)
+	panel._tm(true,99)
+	panel.row.EV[3] = 3
+	panel.row.Egg[0] = 728
+	panel.row.Learn[0] = [0,728]
+	panel.row.Evolution[0] = [4,25,2,-1,25]
+	check(panel._save(),"save Gen 7 edits "+panel.info.text)
+	studio._navigate("pokedex")
+	check(page.editor.dex and page.editor.key=="807","switch to Pokédex")
+	page.editor.controls["Height (dm)"].value = 255
+	check(page.editor._save(),"save measurement without losing moves")
+	studio._navigate("settings")
+	page.english.text_changed.emit("Sun test")
+	check(page._save(),"save title")
+	var edited := Context.read_table("cartridge")
+	var wrong := edited.duplicate(true)
+	wrong.ultra["807"].Learn.pop_back()
+	check(not builder.build(path,output,wrong) and not FileAccess.file_exists(output),"reject changed slot count")
+	check(store.pack(dir.path_join("edit.mtepack")),"save edited checkpoint")
+	studio.free()
+	check(store.restore(dir.path_join("edit.mtepack"),dir.path_join("copy")),"restore edits")
+	check(edited == Context.read_table("cartridge"),"restored edit plan")
+	if check(builder.build(path,output,edited,Callable(),Context.root),"build edited card "+builder.error):
+		var reader := Card.new()
+		var file := FileAccess.open(output,FileAccess.READ)
+		if check(reader._scan(file),"check edited image"):
+			check(reader.english_name=="Sun test" and reader.code_hash==builder.code_hash,"title and program")
+			var row := reader.sun.original(807)
+			check(row.HP==101 and row["Sp. Attack"]==111 and row.TM[99]==1 and row.EV[3]==3,"chunk boundary and flags")
+			check(row.Egg[0]==728 and row.Learn[0]==[0,728] and row.Evolution[0]==[4,25,2,-1,25],"Gen 7 archives")
+			check(reader.sun.original(975).HP==50,"form record unchanged")
+	check(FileAccess.get_sha256(path)==plan.source_sha256,"source unchanged")
+	Context.root = ""
+	Context.project_id = ""

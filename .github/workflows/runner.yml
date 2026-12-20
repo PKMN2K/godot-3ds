@@ -32,7 +32,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/$archive" -d "$RUNNER_TEMP"
           echo "GODOT=$RUNNER_TEMP/${archive%.zip}" >> "$GITHUB_ENV"
       - name: Check editor files, checkpoints and 3DS output rules
-        run: bash misc/ctr/mapwork/check_editor.sh
+        run: MTE_TEST_FULL_CARD=1 bash misc/ctr/mapwork/check_editor.sh
       - name: Compile the standalone ARM application and build a ROM-free CIA
         run: |
           sudo apt-get update
