@@ -42,7 +42,7 @@ static func validate(plan: Dictionary) -> String:
 	if plan.get("version") != 1 or plan.get("product") not in [PRODUCT, Sun.PRODUCT]:
 		return "Expected an Omega Ruby or Ultra Sun version 1 build plan."
 	var ultra: bool = plan.product == Sun.PRODUCT
-	var optional := int(plan.has("ultra")) if ultra else int(plan.has("pokemon")) + int(plan.has("pokedex")) + int(plan.has("battle"))
+	var optional := int(plan.has("ultra")) + int(plan.has("tables")) if ultra else int(plan.has("pokemon")) + int(plan.has("pokedex")) + int(plan.has("battle"))
 	if plan.size() != 5 + optional:
 		return "Unexpected fields in the cartridge plan."
 	var sha = plan.get("source_sha256")
@@ -346,6 +346,8 @@ func _assemble(source: FileAccess, output: FileAccess, plan: Dictionary, callbac
 	var patches := {}
 	if sun:
 		var issue := sun.patches(plan.get("ultra",{}),CHUNK,patches)
+		if not issue:
+			issue = sun.tables.patches(sun,plan.get("tables",{}),CHUNK,patches)
 		if issue:
 			return _fail(issue)
 	else:
@@ -495,6 +497,8 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 			ok = _fail("Could not reopen the built Ultra Sun image. " + str(verify.error))
 		elif verify.product != product or verify.code_hash != code_hash or verify.files != files or verify.english_name != (english_name if plan.english_title.is_empty() else plan.english_title):
 			ok = _fail("The built Ultra Sun title, files or executable did not match.")
+		elif not sun.tables.verify(verify.sun.tables,plan.get("tables",{})):
+			ok = _fail("Could not verify the Ultra Sun database edits.")
 		else:
 			for key in plan.get("ultra",{}):
 				var expected := sun.original(int(key))
@@ -506,7 +510,7 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 	if ok:
 		_progress(callback, 90, "Checking the finished image")
 		digest = FileAccess.get_sha256(tmp)
-		if digest.is_empty() or (not has_ui and not has_audio and not has_project_edits and edits.is_empty() and plan.species.is_empty() and plan.get("ultra",{}).is_empty() and plan.get("pokemon",{}).is_empty() and plan.get("pokedex",{}).is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
+		if digest.is_empty() or (not has_ui and not has_audio and not has_project_edits and edits.is_empty() and plan.species.is_empty() and plan.get("ultra",{}).is_empty() and plan.get("tables",{}).is_empty() and plan.get("pokemon",{}).is_empty() and plan.get("pokedex",{}).is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
 			ok = _fail("Output checksum failed. No build was kept.")
 	if ok and (FileAccess.file_exists(destination) or DirAccess.rename_absolute(tmp, destination) != OK):
 		ok = _fail("The destination already exists or could not be finalized.")

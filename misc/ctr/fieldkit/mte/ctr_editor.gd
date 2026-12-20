@@ -108,6 +108,11 @@ func _ready() -> void:
 func is_ultra() -> bool:
 	return plan.get("product") == Card.Sun.PRODUCT
 
+func extra_pages() -> Array:
+	if is_ultra() and not busy() and not source_path.is_empty() and card.sun:
+		return card.sun.tables.available
+	return []
+
 func busy() -> bool:
 	return thread.is_started()
 
@@ -116,7 +121,7 @@ func dirty() -> bool:
 
 func _settings() -> void:
 	if is_instance_valid(editor):
-		if editor is PokemonEditor or editor is UltraEditor:
+		if editor is PokemonEditor or (editor is UltraEditor and not editor.table):
 			last_mon = editor.key
 		editor.hide()
 		editor.queue_free()
@@ -140,6 +145,10 @@ func navigate(command: String) -> void:
 		_settings()
 		return
 	if source_path.is_empty():
+		return
+	if is_ultra() and command in extra_pages():
+		_settings()
+		open_entries(command)
 		return
 	if is_ultra() and command not in ["build","title","pokemon","pokedex"]:
 		return
@@ -172,7 +181,7 @@ func open_entries(command: String) -> void:
 		return
 	entry_page = command
 	if is_ultra():
-		if command in ["pokemon","pokedex"]:
+		if command in ["pokemon","pokedex"] or command in extra_pages():
 			_show_entries()
 		return
 	if catalog == null:
@@ -193,7 +202,11 @@ func _show_entries() -> void:
 		editor = UltraEditor.new()
 		editor.book = card.sun
 		editor.dex = entry_page == "pokedex"
-		editor.key = last_mon
+		if entry_page in extra_pages():
+			editor.table = entry_page
+			editor.key = card.sun.tables.rows[entry_page].keys()[0]
+		else:
+			editor.key = last_mon
 	elif entry_page in Battle.PAGES:
 		editor = BattleEditor.new()
 		editor.page = entry_page
@@ -220,7 +233,10 @@ func _summary() -> void:
 	if is_ultra():
 		description.text = "Ultra Sun  ·  CTR-P-A2AA  ·  4 GiB  ·  Generation 7"
 		edits.text = "807 species   ·   168 additional records   ·   %d edited" % plan.get("ultra",{}).size()
-		help.text = "Open Database → Pokémon for stats, moves and evolutions, or Pokédex for size and color. Map, audio and artwork tools are unavailable for this title."
+		var count_tables := 0
+		for group in plan.get("tables",{}).values(): count_tables += group.size()
+		edits.text += "   ·   %d other database records edited" % count_tables
+		help.text = "Use Database for Pokémon, Pokédex measurements and supported game tables. Maps, audio and artwork tools are unavailable for Ultra Sun."
 		status.text = ""
 		return
 	description.text = "Omega Ruby  ·  CTR-P-ECRA  ·  Rev 2  ·  2 GiB"

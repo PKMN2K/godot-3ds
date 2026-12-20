@@ -111,6 +111,23 @@ func _fixture(dir: String) -> void:
 	check(page.editor.dex and page.editor.key=="807","switch to Pokédex")
 	page.editor.controls["Height (dm)"].value = 255
 	check(page.editor._save(),"save measurement without losing moves")
+	for route in ["moves","items","trainers"]:
+		if not check(studio.nav.available(route),"registered "+route):
+			continue
+		studio._navigate(route)
+		var record = page.editor
+		if route=="moves":
+			record._load("728")
+			record.controls.Power.value = 120
+			record.controls.Priority.value = -3
+		elif route=="items":
+			record._load("959")
+			record.controls["Price (×10)"].value = 340
+		else:
+			record.controls.Level.value = 50
+			record.controls.Species.value = 807
+			record.controls["Move 1"].value = 728
+		check(record._save(),"save "+route)
 	studio._navigate("settings")
 	page.english.text_changed.emit("Sun test")
 	check(page._save(),"save title")
@@ -131,6 +148,10 @@ func _fixture(dir: String) -> void:
 			check(row.HP==101 and row["Sp. Attack"]==111 and row.TM[99]==1 and row.EV[3]==3,"chunk boundary and flags")
 			check(row.Egg[0]==728 and row.Learn[0]==[0,728] and row.Evolution[0]==[4,25,2,-1,25],"Gen 7 archives")
 			check(reader.sun.original(975).HP==50,"form record unchanged")
+			var tables := reader.sun.tables
+			check(tables.original("moves","728").Priority==-3,"signed move priority")
+			check(tables.original("items","959")["Price (×10)"]==340,"item price")
+			check(tables.original("trainers","1.1").Level==50,"party slot edit")
 	check(FileAccess.get_sha256(path)==plan.source_sha256,"source unchanged")
 	Context.root = ""
 	Context.project_id = ""

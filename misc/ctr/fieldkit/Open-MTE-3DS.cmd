@@ -8,4 +8,12 @@ if not exist "%editor%" (
     pause
     exit /b 1
 )
+if not exist "%~dp0.godot\imported" (
+    start "" /wait "%editor%" --headless --path "%~dp0." --import
+    if errorlevel 1 (
+        echo Unable to import the editor resources. Extract the package to a writable folder.
+        pause
+        exit /b 1
+    )
+)
 start "Monster Tamer Essentials 3DS" "%editor%" --path "%~dp0." --rendering-method gl_compatibility res://mte/studio.tscn

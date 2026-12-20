@@ -199,7 +199,7 @@ func _reset_session() -> void:
 func _refresh() -> void:
 	mode = "" if Context.root.is_empty() else ("card" if store.is_card() else ("standalone" if store.is_independent() else "legacy"))
 	var card := active_page=="card" and is_instance_valid(workspace)
-	nav.configure(mode,Context.root,card and not workspace.source_path.is_empty(),(card and workspace.busy()) or large_job.is_started(),not last_build.is_empty(),card and workspace.is_ultra())
+	nav.configure(mode,Context.root,card and not workspace.source_path.is_empty(),(card and workspace.busy()) or large_job.is_started(),not last_build.is_empty(),card and workspace.is_ultra(),workspace.extra_pages() if card else [])
 
 func _card_view(command: String) -> void:
 	_refresh()

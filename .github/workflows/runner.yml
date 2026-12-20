@@ -71,6 +71,40 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  mte-windows-smoke:
+    name: Test the packaged MTE-3DS editor on Windows
+    needs: mte-editor
+    runs-on: windows-2022
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: MTE-3DS-Windows-x64
+          path: editor
+      - name: Import, open Studio and exercise the 3DS CLI
+        shell: pwsh
+        working-directory: editor
+        run: |
+          function Invoke-EditorCheck([string[]] $Arguments) {
+            $log = Join-Path $PWD 'check.log'
+            if (Test-Path $log) { Remove-Item -LiteralPath $log }
+            $options = @('--headless','--path','fieldkit','--log-file',$log) + $Arguments
+            $process = Start-Process -FilePath '.\Godot-CTR.exe' -ArgumentList $options -PassThru -Wait
+            if ($process.ExitCode -ne 0) { throw "Editor exited with $($process.ExitCode)" }
+            Get-Content -LiteralPath $log
+            if (Select-String -Path $log -Pattern 'SCRIPT ERROR:|ERROR:') { throw 'Editor error' }
+          }
+          Invoke-EditorCheck -Arguments @('--import')
+          Invoke-EditorCheck -Arguments @('--quit-after','4')
+          $project = Join-Path $PWD 'CleanProject'
+          $cli = @('--script','res://mte/ctr_cli.gd','--')
+          Invoke-EditorCheck -Arguments ($cli + @('new',$project,'Blank'))
+          $output = Join-Path $PWD 'Blank.cia'
+          Invoke-EditorCheck -Arguments ($cli + @('cia',"$project\project.mteproj",$output))
+          if ((Get-Item -LiteralPath $output).Length -eq 0) { throw 'Empty CIA' }
+
   # Platform builds cover engine changes, including mixed engine and MTE changes.
 
   android-build:

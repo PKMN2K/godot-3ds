@@ -50,6 +50,7 @@ var active := ""
 var mode := ""
 var linked := false
 var ultra := false
+var extra_pages := []
 var locked := false
 var output_ready := false
 var context_panel: PanelContainer
@@ -183,15 +184,18 @@ func reason(command: String) -> String:
 	if mode!="standalone" and command in STANDALONE and not (mode=="legacy" and command=="icon"):
 		return "Available in standalone projects."
 	if mode=="card":
+		if ultra and linked and command in extra_pages:
+			return ""
 		if ultra and command not in OFFLINE and command not in ["pokemon","pokedex","save","build","title"]:
-			return "Ultra Sun supports Pokémon, Pokédex measurements and the English app label."
+			return "This tool is unavailable for the linked Ultra Sun profile."
 		if command in ["moves","trainers","items","cover","intro","check"] or command in LOCAL_EVENTS:
 			return "Available in standalone projects."
 		if not linked and command not in OFFLINE:
 			return "Choose Game Settings → Select original .3ds first."
 	return ""
 
-func configure(kind: String, path: String, attached: bool, busy: bool, built: bool, ultra_sun := false) -> void:
+func configure(kind: String, path: String, attached: bool, busy: bool, built: bool, ultra_sun := false, tables := []) -> void:
+	extra_pages = tables
 	ultra = ultra_sun and kind=="card"
 	mode = kind
 	linked = attached

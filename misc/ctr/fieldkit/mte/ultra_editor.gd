@@ -2,6 +2,7 @@ extends HBoxContainer
 ## Gen 7 has its own slot counts, evolution fields and form indexes.
 signal saved(updated: Dictionary)
 const Sun = preload("ultra_sun.gd")
+const Tables = preload("ultra_tables.gd")
 const Store = preload("project_store.gd")
 const Context = preload("context.gd")
 const Rules = preload("pokemon_rules.gd")
@@ -12,6 +13,7 @@ var book: Sun
 var plan := {}
 var key := "1"
 var dex := false
+var table := ""
 var section := 0
 var prior := {}
 var row := {}
@@ -45,8 +47,8 @@ func _ready() -> void:
 	var rail := VBoxContainer.new()
 	rail.custom_minimum_size.x = 254
 	add_child(rail)
-	_text(rail,"Ultra Sun   /   " + ("Pokédex" if dex else "Pokémon"),19)
-	search.placeholder_text = "National number or form ID"
+	_text(rail,"Ultra Sun   /   " + (table.capitalize() if table else ("Pokédex" if dex else "Pokémon")),19)
+	search.placeholder_text = "Filter by ID" if table else "National number or form ID"
 	search.clear_button_enabled = true
 	rail.add_child(search)
 	search.text_changed.connect(func(_value): _refresh_menu())
@@ -68,12 +70,12 @@ func _ready() -> void:
 	top.add_child(header)
 	_button(top,"Reset to original",_reset)
 	_button(top,"Revert",func(): _load(key))
-	apply_button = _button(top,"Save entry" if dex else "Save Pokémon",_save)
+	apply_button = _button(top,"Save entry" if dex or table else "Save Pokémon",_save)
 	apply_button.add_theme_color_override("font_color",TEAL)
 	body.add_child(tabs)
 	for caption in SECTIONS:
 		tabs.add_tab(caption)
-	tabs.visible = not dex
+	tabs.visible = not dex and not table
 	tabs.tab_changed.connect(_show_tab)
 	pane.size_flags_vertical = SIZE_EXPAND_FILL
 	body.add_child(pane)
@@ -87,14 +89,24 @@ func _ready() -> void:
 func dirty() -> bool:
 	return prior != row
 
+func _label(id: String) -> String:
+	return Tables.label(table,id) if table else book.label(int(id))
+
+func _original() -> Dictionary:
+	return book.tables.original(table,key) if table else book.original(int(key))
+
+func _edits() -> Dictionary:
+	return plan.get("tables",{}).get(table,{}) if table else plan.get("ultra",{})
+
 func _refresh_menu() -> void:
 	menu.clear()
 	var query := search.text.strip_edges().trim_prefix("#")
-	var edits: Dictionary = plan.get("ultra",{})
-	for i in range(1,Sun.ROWS):
+	var edits := _edits()
+	var keys: Array = book.tables.rows[table].keys() if table else range(1,Sun.ROWS)
+	for i in keys:
 		var id := str(i)
 		if changed_only.button_pressed and not edits.has(id): continue
-		var title := book.label(i)
+		var title := _label(id)
 		if query and not title.containsn(query): continue
 		var index := menu.add_item(title)
 		menu.set_item_metadata(index,id)
@@ -113,15 +125,15 @@ func _choose(index: int) -> void:
 
 func _load(id: String) -> void:
 	key = id
-	header.text = book.label(int(id))
-	row = book.original(int(id))
-	row.merge(plan.get("ultra",{}).get(id,{}).duplicate(true),true)
+	header.text = _label(id)
+	row = _original()
+	row.merge(_edits().get(id,{}).duplicate(true),true)
 	prior = row.duplicate(true)
 	_refresh_menu()
 	_show_tab(section)
 
 func _reset() -> void:
-	var base := book.original(int(key))
+	var base := _original()
 	for field in base:
 		if (field in DEX) == dex:
 			row[field] = base[field]
@@ -131,9 +143,9 @@ func _save() -> bool:
 	if Context.read_table("cartridge") != plan:
 		info.text = "Another window changed the project. Reopen it before saving."
 		return false
-	var base := book.original(int(key))
+	var base := _original()
 	var updated := plan.duplicate(true)
-	var edits: Dictionary = updated.get("ultra",{})
+	var edits := _edits().duplicate(true)
 	var diff := {}
 	for field in row:
 		if row[field] != base[field]:
@@ -142,14 +154,21 @@ func _save() -> bool:
 		edits.erase(key)
 	else:
 		edits[key] = diff
-	if edits.is_empty():
+	if table:
+		var all_tables: Dictionary = updated.get("tables",{})
+		if edits.is_empty(): all_tables.erase(table)
+		else: all_tables[table] = edits
+		if all_tables.is_empty(): updated.erase("tables")
+		else: updated.tables = all_tables
+	elif edits.is_empty():
 		updated.erase("ultra")
 	else:
 		updated.ultra = edits
 	var problem := Sun.validate(updated)
-	if not problem: problem = book.check_changes(int(key),diff)
+	if not problem:
+		problem = book.tables.check_record(book,table,key,diff) if table else book.check_changes(int(key),diff)
 	if problem:
-		info.text = problem + " Check move IDs, level order and evolution targets."
+		info.text = problem if table else problem + " Check move IDs, level order and evolution targets."
 		return false
 	var store := Store.new()
 	if not store.save_card(updated):
@@ -160,7 +179,7 @@ func _save() -> bool:
 	saved.emit(plan)
 	_refresh_menu()
 	_changed()
-	info.text = "Saved " + book.label(int(key)) + " to this project."
+	info.text = "Saved " + _label(key) + " to this project."
 	return true
 
 func _changed() -> void:
@@ -193,12 +212,13 @@ func _field(parent: Control, field: String) -> void:
 	_text(parent,field)
 	var choices := []
 	match field:
-		"Primary type","Secondary type": choices = Rules.TYPES
+		"Primary type","Secondary type","Type": choices = Rules.TYPES
+		"Category": choices = ["Status","Physical","Special"]
 		"Growth": choices = Rules.GROWTH
 		"Egg group 1","Egg group 2": choices = Rules.GROUPS
 		"Color": choices = Rules.COLORS
 	if choices.is_empty():
-		var spec: Array = Sun.FIELDS[field]
+		var spec: Array = Tables.FIELDS[table][field] if table else Sun.FIELDS[field]
 		controls[field] = _spin(parent,row,field,spec[1],spec[2])
 		return
 	var picker := OptionButton.new()
@@ -221,6 +241,13 @@ func _show_tab(index: int) -> void:
 	controls.clear()
 	pane.set_deferred("scroll_vertical",0)
 	_changed()
+	if table:
+		var hint := _text(content,Tables.HINTS[table])
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var fields := _grid(4)
+		for field in Tables.FIELDS[table]:
+			_field(fields,field)
+		return
 	if dex:
 		_text(content,"Pokédex measurements and color",20)
 		var grid := _grid(2)

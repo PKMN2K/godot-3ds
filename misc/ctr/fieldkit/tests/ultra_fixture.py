@@ -73,6 +73,7 @@ def archives():
         "a/0/1/3": (0x20000, garc(learn)),
         "a/0/1/4": (0x40000, garc([bytes(64)] * N)),
         "a/0/1/7": (PERSONAL, garc(personal)),
+        "a/0/1/9": (0x80000, garc([bytes(36)] * 960)),
         "a/1/0/6": (0x60000, garc([bytes(20), bytes([1, 0, 0, 1]) + bytes(16)])),
         "a/1/0/7": (0x70000, garc([bytes(32), bytes(14) + bytes([20, 0, 1]) + bytes(15)])),
     }

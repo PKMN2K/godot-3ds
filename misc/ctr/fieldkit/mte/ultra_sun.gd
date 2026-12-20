@@ -1,6 +1,8 @@
 extends RefCounted
 ## Ultra Sun's unencrypted game card. Project files carry field values only.
 ## Offsets and archive membership are resolved from the selected card every time.
+const Tables = preload("ultra_tables.gd")
+var tables := Tables.new()
 const Rules = preload("pokemon_rules.gd")
 const PRODUCT := "CTR-P-A2AA"
 const SIZE := 4294967296
@@ -101,6 +103,7 @@ func read(src: FileAccess, files: Dictionary, base: int) -> String:
 			var id := first+variant-1
 			if id > SPECIES and id < ROWS:
 				forms[id] = [i,variant]
+	tables.read(self,src,files,base)
 	return ""
 
 func _member(path: String, id: int) -> PackedByteArray:
@@ -207,7 +210,7 @@ static func validate(plan: Dictionary) -> String:
 		for field in edits[key]:
 			if not field is String or not valid_field(field,edits[key][field]):
 				return "Check %s on Ultra Sun record %s." % [field,key]
-	return ""
+	return Tables.validate(plan.get("tables",{}))
 
 func check_changes(id: int, diff: Dictionary) -> String:
 	var source := original(id)
