@@ -14,7 +14,7 @@ jobs:
     uses: ./.github/workflows/static_checks.yml
 
   mte-editor:
-    name: MTE-OR editor and 3DS build interface
+    name: MTE-3DS editor and 3DS build interface
     needs: static-checks
     if: needs.static-checks.outputs.mte_changed == 'true'
     runs-on: ubuntu-24.04
@@ -55,6 +55,21 @@ jobs:
           "${editor[@]}" new "$RUNNER_TEMP/Blank Bay" "Blank Bay"
           "${editor[@]}" cia "$RUNNER_TEMP/Blank Bay/project.mteproj" "$RUNNER_TEMP/Blank Bay.cia"
           test -s "$RUNNER_TEMP/Blank Bay.cia"
+
+      - name: Stage the Windows x64 editor and standalone compiler
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/host.zip" \
+            "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_win64.exe.zip"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/makerom-win.zip" \
+            "https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.19.0/makerom-v0.19.0-win_x86_64.zip"
+          python3 -B misc/ctr/mapwork/stage_windows.py "$RUNNER_TEMP" "$RUNNER_TEMP/MTE-3DS"
+      - name: Archive the editor without private projects or game files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: MTE-3DS-Windows-x64
+          path: ${{ runner.temp }}/MTE-3DS/
+          if-no-files-found: error
+          retention-days: 14
 
   # Platform builds cover engine changes, including mixed engine and MTE changes.
 

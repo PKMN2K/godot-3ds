@@ -69,7 +69,7 @@ func _run() -> void:
 	root.add_child(studio)
 	check(ProjectSettings.get_setting("application/config/name") == "Monster Tamer Essentials 3DS", "Editor name")
 	check(studio.get_window().title == "Monster Tamer Essentials 3DS", "Window title")
-	check(Context.EDITION == "MTE-OR", "Omega Ruby edition")
+	check(Context.EDITION == "MTE-3DS", "Shared 3DS editor edition")
 	check(OS.get_user_data_dir().get_file() == "Bellshore Fieldkit", "Legacy playtest data directory")
 	studio._show_page("maps")
 	await process_frame
@@ -103,5 +103,5 @@ func _finish() -> void:
 	Context.root = ""
 	Context.project_id = ""
 	store._clean(base)
-	print("MTE-OR project test: ", "PASS" if failures == 0 else str(failures) + " errors")
+	print("MTE-3DS project test: ", "PASS" if failures == 0 else str(failures) + " errors")
 	quit(0 if failures == 0 else 1)
