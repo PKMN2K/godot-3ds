@@ -13,6 +13,12 @@ On Windows, after putting the fork's executable next to the Fieldkit folder, run
 
 Windows hosts Studio and MapWorkshop. The game target is a dual-screen Nintendo 3DS image. Use **Build → Build .cia…** for a standalone project and **Build → Build .3ds…** for a cartridge project. In Azahar select a layout that displays both screens and keep test saves in a separate profile. A map model preview is an authoring aid. Verify movement, events and touch input in the rebuilt game.
 
+## Standalone frame rate
+
+Choose **Game Settings → General → Frame rate**. Select **40 FPS**, click **Save settings**, then rebuild with **Build .cia** or **Build large .cia**. The setting applies to both screens, including battles. Choose **Default (up to 60 FPS)** to restore the original behavior. New and existing projects start with the default.
+
+The 40 FPS target alternates one and two display refreshes per frame. It can reduce rendering work when a scene runs above 40 FPS. Heavy scenes may run below the target. Input, game logic and audio continue on the usual update loop.
+
 ## UI Artwork
 
 Open or create a project and choose **Presentation → UI Artwork**. The editor changes images in the game. For the launcher, use **HOME Menu banner & icon** separately.

@@ -12,6 +12,7 @@ var large: Large
 const Rig = preload("trainer_rig.gd")
 const Art = preload("independent_art.gd")
 const Scenery = preload("res://addons/map_painter/scenery.gd")
+const FPS40_MAGIC := 0x3034544d # MT40, optional render cap before UI and world data.
 const OBJECT_MAGIC := 0x4f45544d # MTEO, optional paged scenery and 10-bit event references.
 var object_ids := {}
 var object_sizes := {}
@@ -768,6 +769,7 @@ func _compile_world(stream: Large) -> bool:
 	multi=Profiles.advanced(maps,species,trainers,moves,items)
 	field_rules = multi or FieldRules.needs_rules(maps,species,items,moves,data)
 	extended = field_rules or has_motion or AbilityRules.extended(battle.abilities,moves)
+	if data.get("render_fps",60)==40: _word(FPS40_MAGIC)
 	var ui := preload("ui_art.gd").new()
 	if not ui.open_project(Context.root,false) or not ui.compile(buffer): return _fail(ui.error)
 	if not ui.edits.is_empty(): _account("UI artwork")

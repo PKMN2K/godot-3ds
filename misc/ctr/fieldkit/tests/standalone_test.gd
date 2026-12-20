@@ -74,6 +74,33 @@ func check_field_settings() -> void:
 	check(native.image(PackedByteArray([1,2,3])).is_empty(),"Reject non-ELF launchers")
 	check(native.expand(PackedByteArray([1,2,3,4,5,6,7,8]),8).is_empty(),"Reject invalid compressed code")
 
+func check_frame_rate(page, store) -> void:
+	var initial := Context.read_table("adventure")
+	var rate: OptionButton = page.fields.render_fps
+	check(rate.get_selected_id()==60 and not page.dirty(),"Existing projects use full refresh")
+	for value in [0,30,40.5,61,"40",true,null]:
+		var invalid := initial.duplicate(true)
+		invalid.standalone.render_fps = value
+		check(not store.save_independent(invalid,initial),"Accepted invalid frame rate "+str(value))
+	for fps in [40,60]:
+		rate = page.fields.render_fps
+		rate.select(rate.get_item_index(fps))
+		rate.item_selected.emit(rate.selected)
+		check(page.dirty() and page._save() and not page.dirty(),"Save frame rate")
+		page._load_form()
+		check(page.fields.render_fps.get_selected_id()==fps,"Reload frame rate")
+		for inline_data in [true,false]:
+			var stream := Build.Large.new()
+			stream.counting = true
+			stream.inline_data = inline_data
+			var build := Build.new()
+			check(build._compile_world(stream),build.error)
+			var bytes := build.buffer.data_array
+			check(bytes.decode_u32(32)==int(not inline_data),"Preserve CIA storage mode")
+			check((bytes.decode_u32(36)==0x3034544d)==(fps==40),"MT40 tag in both CIA modes")
+			check(bytes.decode_u32(40 if fps==40 else 36)==0x3745544d,"World version after frame rate")
+	check(page.cfg.standalone.uid==initial.standalone.uid,"Changing frame rate preserves installation ID")
+
 func _run() -> void:
 	check_field_settings()
 	var base := ProjectSettings.globalize_path("user://standalone "+Crypto.new().generate_random_bytes(10).hex_encode())
@@ -87,6 +114,7 @@ func _run() -> void:
 	check(studio.nav.available("settings") and studio.nav.available("models") and not studio.nav.available("link"),"Wrong toolbar")
 	var page = studio.workspace
 	check(not page.dirty(),"Dirty on open")
+	check_frame_rate(page,store)
 	var uid: String = page.cfg.standalone.uid
 	check(Project.title_id(uid).begins_with("000400000E") and Project.product(uid).length()==10,"Identity")
 	var before := Context.read_table("adventure")

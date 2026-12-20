@@ -141,6 +141,20 @@ func _load_form() -> void:
 	_label(left,"Game identity",true)
 	_text(left,"Game title",cfg,"title",63)
 	_text(left,"Publisher",cfg.standalone,"publisher",63)
+	var rate := OptionButton.new()
+	rate.add_item("Default (up to 60 FPS)",60)
+	rate.add_item("40 FPS",40)
+	rate.select(rate.get_item_index(int(cfg.standalone.get("render_fps",60))))
+	rate.tooltip_text = "Both CIA builds use this target for both screens. Gameplay speed stays the same."
+	rate.item_selected.connect(func(index):
+		var fps := rate.get_item_id(index)
+		if fps == 60 and not original.standalone.has("render_fps"):
+			cfg.standalone.erase("render_fps")
+		else:
+			cfg.standalone.render_fps = float(fps)
+	)
+	_field(left,"Frame rate",rate)
+	fields.render_fps = rate
 	_identity()
 	var regen := _button(left,"Change installation ID…",_change_id)
 	regen.tooltip_text = "Keep the same ID for updates. A new ID installs a separate copy with its own saves."

@@ -50,6 +50,8 @@ extern "C" {
 #define MAX_EVENTS 1024
 #define MAX_OBJECTS 4096
 #define MAP_MODELS 256
+#define FPS40_MAGIC 0x3034544d
+static bool limit_fps;
 #define OBJECT_MAGIC 0x4f45544d
 static bool object_format;
 static int event_stride(void) {
@@ -449,6 +451,10 @@ static int load_world(void) {
 				return 0;
 			}
 		}
+		format = word();
+	}
+	limit_fps = format == FPS40_MAGIC;
+	if (limit_fps) {
 		format = word();
 	}
 	memset(ui_pixels, 0, sizeof ui_pixels);
@@ -2546,6 +2552,9 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 			rng ^= (uint32_t)osGetTime();
 			start_party();
 			audio_start();
+			if (limit_fps) {
+				C3D_FrameRate(40.0f);
+			}
 		}
 	}
 	if (loaded < 0 || stream_error) {
@@ -2607,6 +2616,20 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 		}
 		pump_sound();
 	}
+	if ((held & KEY_START) && (held & KEY_SELECT)) {
+		audio_finish();
+		return 1;
+	}
+	// Citro3D advances its presentation counter twice per three VBlanks
+	// at 40 FPS. Keep input, clocks and audio running on held refreshes.
+	if (limit_fps) {
+		static uint32_t last_present;
+		uint32_t present = C3D_FrameCounter(0);
+		if (frame != 1 && present == last_present) {
+			return PLAY_HOLD;
+		}
+		last_present = present;
+	}
 	begin_scene();
 	if (stream_error) {
 		C3D_FrameEnd(0);
@@ -2648,9 +2671,5 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 		}
 	}
 	end_scene(upper);
-	if ((held & KEY_START) && (held & KEY_SELECT)) {
-		audio_finish();
-		return 1;
-	}
 	return 0;
 }

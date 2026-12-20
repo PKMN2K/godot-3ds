@@ -17,6 +17,14 @@ godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- new /
 godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- cia /tmp/cove/project.mteproj /tmp/cove.cia
 ```
 
+### Optional 40 FPS target
+
+The compiler writes the optional four-byte `MT40` tag immediately before the UI or world tags, after the 36-byte MTEZ header for either CIA mode. The default omits the tag. Use the matching ARM runtime when enabling this option. Save data and storage modes are unchanged.
+
+Citro3D counts two out of every three VBlanks at 40 FPS. The game samples that counter after input and audio. If it has not advanced, `PLAY_HOLD` keeps both front buffers visible and waits for the next VBlank without drawing or swapping. A late frame draws once with the latest state. The launcher still waits once per loop.
+
+For a private comparison, save each rate in **Game Settings → General** and run the gameplay check below into separate directories. Compare the two CIA modes at full emulation speed. Check walking time, button presses, touch input and audio in the field and battle. Count actual buffer swaps over 600 refreshes in a light scene. Expect about 400 at the cap and up to 600 at the default.
+
 ### Imported ground
 
 Each map cell still uses four bytes. The first byte selects the artwork. IDs 1–6 are the original ground types and IDs 7–11 remain details. Additional ground meshes use material tags 6–11 to record their underlying type in the order lawn, path, sand, stone, water and bridge. The loader records that type separately for movement, shoreline checks, battle rules and minimap colors. The compiler includes only painted variants and tracks their resident textures per map. See [Paint a terrain library](../fieldkit/mte/README.md#paint-a-terrain-library).
