@@ -10,7 +10,7 @@ const SECTIONS := ["Stats","Details","Level up","Egg moves","TMs","Evolutions"]
 const DEX := ["Height (dm)","Weight (hg)","Color"]
 const TEAL := Color("007367")
 # English editor labels, kept independent of the card's language and text banks.
-static var labels: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://mte/ultra_labels.json"))
+const LABELS = preload("ultra_labels.gd").LOOKUP
 const METHODS := ["None","Friendship","Friendship, day","Friendship, night","Level","Trade","Trade with item",
 	"Paired trade","Use item","Attack > Defense","Attack = Defense","Attack < Defense","Personality A","Personality B",
 	"Main evolution","Extra evolution","Beauty","Use item, male","Use item, female","Hold item, day","Hold item, night",
@@ -120,12 +120,12 @@ func _label(id: String) -> String:
 	if table=="trainers":
 		var team: PackedByteArray = book.tables.rows.trainers[id][1]
 		var mon: int = _edits().get(id,{}).get("Species",team.decode_u16(16))
-		return Tables.label(table,id) + "  ·  " + labels.species[mon]
+		return Tables.label(table,id) + "  ·  " + LABELS.species[mon]
 	if table:
-		return Tables.label(table,id) + "   " + labels[table][int(id)]
+		return Tables.label(table,id) + "   " + LABELS[table][int(id)]
 	var n := int(id)
 	var base_id: int = book.forms[n][0] if book.forms.has(n) else n
-	return book.label(n) + ("   " + labels.species[base_id] if base_id<=Sun.SPECIES else "")
+	return book.label(n) + ("   " + LABELS.species[base_id] if base_id<=Sun.SPECIES else "")
 
 func _original() -> Dictionary:
 	return book.tables.original(table,key) if table else book.original(int(key))
@@ -246,7 +246,7 @@ func _spin(parent: Control, values, field, low: int, high: int) -> SpinBox:
 
 func _filter(query: String) -> void:
 	matches.clear()
-	var names: Array = labels[choices_key]
+	var names: Array = LABELS[choices_key]
 	for i in range(int(destination.min_value),names.size()):
 		var caption := "%03d    %s" % [i,names[i] if names[i] else ("None" if i==0 else "Unlisted")]
 		if query and not caption.containsn(query): continue
@@ -276,7 +276,7 @@ func _link(parent: Control, values, field, minimum: int, group: String) -> SpinB
 	var line := HBoxContainer.new()
 	line.size_flags_horizontal = SIZE_EXPAND_FILL
 	parent.add_child(line)
-	var box := _spin(line,values,field,minimum,labels[group].size()-1)
+	var box := _spin(line,values,field,minimum,LABELS[group].size()-1)
 	box.size_flags_horizontal = SIZE_FILL
 	box.custom_minimum_size.x = 85
 	var button := _button(line,"",_pick.bind(box,group))
@@ -284,7 +284,7 @@ func _link(parent: Control, values, field, minimum: int, group: String) -> SpinB
 	button.custom_minimum_size.x = 106
 	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var refresh := func(value):
-		var title: String = labels[group][int(value)]
+		var title: String = LABELS[group][int(value)]
 		button.text = title if title else ("None" if value==0 else "Unlisted")
 		button.tooltip_text = button.text + "  ·  Search by name or ID"
 	box.value_changed.connect(refresh)
@@ -374,7 +374,7 @@ func _show_tab(index: int) -> void:
 			var grid := _grid(3)
 			for i in 100:
 				var toggle := CheckBox.new()
-				toggle.text = "TM%02d   %s" % [i+1,labels.moves[int(labels.machines[i])]]
+				toggle.text = "TM%02d   %s" % [i+1,LABELS.moves[int(LABELS.machines[i])]]
 				toggle.tooltip_text = toggle.text
 				toggle.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 				toggle.size_flags_horizontal = SIZE_EXPAND_FILL

@@ -27,7 +27,7 @@ The GitHub Actions package includes the Windows editor, standalone compiler, mak
 | Game title | English short label in the application icon |
 | Standalone | **Copy 3DS stats** reads a National number up to 807 from Ultra Sun. Project names, assets, moves, abilities and Surf pace stay local. Both CIA sizes use the saved standalone data. |
 
-Moves, items and trainer slots appear when their archives pass layout checks. Unlisted item IDs stay numeric. The names are English lookup labels from [PokéAPI](https://github.com/PokeAPI/pokeapi). Source revision and redistribution terms are in `mte/ultra_labels.json`. Edits leave the game's localized text intact.
+Moves, items and trainer slots appear when their archives pass layout checks. Unlisted item IDs stay numeric. The names are English lookup labels from [PokéAPI](https://github.com/PokeAPI/pokeapi). Source revision and redistribution terms are in `mte/ultra_labels.gd`. Edits leave the game's localized text intact.
 
 Ultra Sun currently keeps the original archive sizes, move slot counts, trainer party sizes, ability logic and battle scripts. Map painting, events, encounters, motion replacement, sound replacement, UI texture changes, text editing and standalone Alola gameplay are outside this preview. The existing Omega Ruby workflows described below are specific to Omega Ruby. Studio prevents their changes from entering an Ultra Sun build.
 
