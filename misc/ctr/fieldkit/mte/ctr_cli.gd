@@ -55,6 +55,17 @@ func _run(args: PackedStringArray) -> String:
 			return native.error
 		print("Built ",args[2],"  ",Project.title_id(Context.read_table("adventure").standalone.uid),"  SHA-256 ",native.digest)
 		return ""
+	if args.size() == 2 and args[0] == "inspect":
+		var result := card.inspect(args[1],_progress)
+		if result.is_empty(): return card.error
+		var summary := {"product":card.product,"card_bytes":card.card_size,"files":card.files.size(),"species":card.max_species,"record_bytes":card.stride}
+		if card.sun:
+			summary["form_records"] = Card.Sun.ROWS-Card.Sun.SPECIES-1
+			summary["moves"] = card.sun.tables.rows.moves.size()
+			summary["items"] = card.sun.tables.rows.items.size()
+			summary["party_slots"] = card.sun.tables.rows.trainers.size()
+		print(JSON.stringify(summary))
+		return ""
 	if args.size() in [3, 4] and args[0] == "import":
 		var plan := card.inspect(args[1], _progress)
 		if plan.is_empty():
@@ -99,7 +110,7 @@ func _run(args: PackedStringArray) -> String:
 			return card.error
 		print("Built ", args[3], "  SHA-256 ", card.digest)
 		return ""
-	return "Use absolute paths after -- with gameplay-check PROJECT NEW_FOLDER [RUBY.3ds] or asset-backup PROJECT NEW_FOLDER [MB [SOURCE...]] or asset-restore ZIP NEW_FOLDER or new NEW_DIRECTORY TITLE or memory project.mteproj or cia|large-cia project.mteproj NEW_FILE.cia or import SOURCE.3ds NEW_DIRECTORY [ENGLISH_TITLE] or build project.mteproj SOURCE.3ds NEW_OUTPUT.3ds or checkpoint project.mteproj NEW_FILE.mtepack or restore CHECKPOINT NEW_DIRECTORY or maps MODE PROJECT SOURCE [OPTIONS] or unpack ZIP NEW_OUTPUT.3ds"
+	return "Use absolute paths after -- with gameplay-check PROJECT NEW_FOLDER [RUBY.3ds] or asset-backup PROJECT NEW_FOLDER [MB [SOURCE...]] or asset-restore ZIP NEW_FOLDER or new NEW_DIRECTORY TITLE or memory project.mteproj or cia|large-cia project.mteproj NEW_FILE.cia or inspect SOURCE.3ds or import SOURCE.3ds NEW_DIRECTORY [ENGLISH_TITLE] or build project.mteproj SOURCE.3ds NEW_OUTPUT.3ds or checkpoint project.mteproj NEW_FILE.mtepack or restore CHECKPOINT NEW_DIRECTORY or maps MODE PROJECT SOURCE [OPTIONS] or unpack ZIP NEW_OUTPUT.3ds"
 
 func _initialize() -> void:
 	print(ProjectSettings.get_setting("application/config/name"), " (", Context.EDITION, ")")

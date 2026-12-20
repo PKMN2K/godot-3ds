@@ -70,6 +70,8 @@ done
 # Exercise the card writer with generated data, including a record split across chunks.
 if [[ "${MTE_TEST_FULL_CARD:-0}" == 1 ]]; then
     python3 -B fieldkit/tests/ultra_fixture.py generate "$work"
+    editor_check --script res://mte/ctr_cli.gd -- inspect "$work/fixture.3ds"
+    grep -q '"product":"CTR-P-A2AA"' "$work/output"
     timeout 360s "${GODOT:-godot}" --headless --path "$work/fieldkit" --script res://tests/ultra_sun_test.gd -- "$work" 2>&1 | tee "$work/output"
     if grep -Eq '(^|[[:space:]])(SCRIPT ERROR:|ERROR:|FAIL )' "$work/output"; then
         exit 1

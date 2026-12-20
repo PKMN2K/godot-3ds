@@ -9,6 +9,19 @@ const Rules = preload("pokemon_rules.gd")
 const SECTIONS := ["Stats","Details","Level up","Egg moves","TMs","Evolutions"]
 const DEX := ["Height (dm)","Weight (hg)","Color"]
 const TEAL := Color("007367")
+# English editor labels, kept independent of the card's language and text banks.
+static var labels: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://mte/ultra_labels.json"))
+const METHODS := ["None","Friendship","Friendship, day","Friendship, night","Level","Trade","Trade with item",
+	"Paired trade","Use item","Attack > Defense","Attack = Defense","Attack < Defense","Personality A","Personality B",
+	"Main evolution","Extra evolution","Beauty","Use item, male","Use item, female","Hold item, day","Hold item, night",
+	"Know move","Party species","Male, level","Female, level","Magnetic field","Moss rock","Ice rock","Invert system",
+	"Affection and type","Dark type in party","Rain","Day","Night","Female to form 1","Reserved","Game version",
+	"Version, day","Version, night","Summit","Dusk","Ultra Space","Use item in Ultra Space"]
+var chooser := ConfirmationDialog.new()
+var query_box := LineEdit.new()
+var matches := ItemList.new()
+var destination: SpinBox
+var choices_key := ""
 var book: Sun
 var plan := {}
 var key := "1"
@@ -48,7 +61,7 @@ func _ready() -> void:
 	rail.custom_minimum_size.x = 254
 	add_child(rail)
 	_text(rail,"Ultra Sun   /   " + (table.capitalize() if table else ("Pokédex" if dex else "Pokémon")),19)
-	search.placeholder_text = "Filter by ID" if table else "National number or form ID"
+	search.placeholder_text = "Search by name or ID"
 	search.clear_button_enabled = true
 	rail.add_child(search)
 	search.text_changed.connect(func(_value): _refresh_menu())
@@ -84,13 +97,35 @@ func _ready() -> void:
 	pane.add_child(content)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(info)
+	add_child(chooser)
+	chooser.title = "Select a record"
+	chooser.ok_button_text = "Use selection"
+	var list_box := VBoxContainer.new()
+	chooser.add_child(list_box)
+	query_box.placeholder_text = "Search by name or number"
+	query_box.clear_button_enabled = true
+	list_box.add_child(query_box)
+	matches.size_flags_vertical = SIZE_EXPAND_FILL
+	list_box.add_child(matches)
+	query_box.text_changed.connect(_filter)
+	query_box.text_submitted.connect(func(_input): _accept())
+	matches.item_activated.connect(func(_index): _accept())
+	chooser.confirmed.connect(_accept)
 	_load(key)
 
 func dirty() -> bool:
 	return prior != row
 
 func _label(id: String) -> String:
-	return Tables.label(table,id) if table else book.label(int(id))
+	if table=="trainers":
+		var team: PackedByteArray = book.tables.rows.trainers[id][1]
+		var mon: int = _edits().get(id,{}).get("Species",team.decode_u16(16))
+		return Tables.label(table,id) + "  ·  " + labels.species[mon]
+	if table:
+		return Tables.label(table,id) + "   " + labels[table][int(id)]
+	var n := int(id)
+	var base_id: int = book.forms[n][0] if book.forms.has(n) else n
+	return book.label(n) + ("   " + labels.species[base_id] if base_id<=Sun.SPECIES else "")
 
 func _original() -> Dictionary:
 	return book.tables.original(table,key) if table else book.original(int(key))
@@ -110,11 +145,12 @@ func _refresh_menu() -> void:
 		if query and not title.containsn(query): continue
 		var index := menu.add_item(title)
 		menu.set_item_metadata(index,id)
+		menu.set_item_tooltip(index,title)
 		if edits.has(id):
 			menu.set_item_custom_fg_color(index,TEAL)
 		if id == key:
 			menu.select(index)
-	menu.ensure_current_is_visible()
+	if menu.item_count: menu.ensure_current_is_visible()
 
 func _choose(index: int) -> void:
 	if dirty():
@@ -208,6 +244,53 @@ func _spin(parent: Control, values, field, low: int, high: int) -> SpinBox:
 	)
 	return box
 
+func _filter(query: String) -> void:
+	matches.clear()
+	var names: Array = labels[choices_key]
+	for i in range(int(destination.min_value),names.size()):
+		var caption := "%03d    %s" % [i,names[i] if names[i] else ("None" if i==0 else "Unlisted")]
+		if query and not caption.containsn(query): continue
+		var index := matches.add_item(caption)
+		matches.set_item_metadata(index,i)
+		if i==int(destination.value): matches.select(index)
+	if matches.item_count:
+		if matches.get_selected_items().is_empty(): matches.select(0)
+		matches.ensure_current_is_visible()
+	chooser.get_ok_button().disabled = matches.item_count==0
+
+func _pick(box: SpinBox, group: String) -> void:
+	destination = box
+	choices_key = group
+	query_box.clear()
+	_filter("")
+	chooser.popup_centered(Vector2i(470,490))
+	query_box.grab_focus()
+
+func _accept() -> void:
+	var selected := matches.get_selected_items()
+	if is_instance_valid(destination) and not selected.is_empty():
+		destination.value = matches.get_item_metadata(selected[0])
+		chooser.hide()
+
+func _link(parent: Control, values, field, minimum: int, group: String) -> SpinBox:
+	var line := HBoxContainer.new()
+	line.size_flags_horizontal = SIZE_EXPAND_FILL
+	parent.add_child(line)
+	var box := _spin(line,values,field,minimum,labels[group].size()-1)
+	box.size_flags_horizontal = SIZE_FILL
+	box.custom_minimum_size.x = 85
+	var button := _button(line,"",_pick.bind(box,group))
+	button.size_flags_horizontal = SIZE_EXPAND_FILL
+	button.custom_minimum_size.x = 106
+	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var refresh := func(value):
+		var title: String = labels[group][int(value)]
+		button.text = title if title else ("None" if value==0 else "Unlisted")
+		button.tooltip_text = button.text + "  ·  Search by name or ID"
+	box.value_changed.connect(refresh)
+	refresh.call(box.value)
+	return box
+
 func _field(parent: Control, field: String) -> void:
 	_text(parent,field)
 	var choices := []
@@ -219,7 +302,8 @@ func _field(parent: Control, field: String) -> void:
 		"Color": choices = Rules.COLORS
 	if choices.is_empty():
 		var spec: Array = Tables.FIELDS[table][field] if table else Sun.FIELDS[field]
-		controls[field] = _spin(parent,row,field,spec[1],spec[2])
+		var group: String = {233:"abilities",728:"moves",807:"species",959:"items"}.get(spec[2],"")
+		controls[field] = _link(parent,row,field,spec[1],group) if group else _spin(parent,row,field,spec[1],spec[2])
 		return
 	var picker := OptionButton.new()
 	for title in choices:
@@ -265,7 +349,7 @@ func _show_tab(index: int) -> void:
 			for i in 6: _spin(evs,row.EV,i,0,3)
 			_text(content,"For a single type, set both types to the same value.")
 		1:
-			_text(content,"Use Generation 7 IDs for abilities, held items, crystals and moves.")
+			_text(content,"Select a name to search for an ability, item or move. You can also enter its ID.")
 			var grid := _grid(4)
 			for field in ["Ability 1","Ability 2","Hidden ability","Call rate","Gender ratio","Hatch cycles","Egg group 1","Egg group 2","Common item","Rare item","Very rare item","Z-Crystal","Base move","Z-Move"]:
 				_field(grid,field)
@@ -276,21 +360,24 @@ func _show_tab(index: int) -> void:
 			for i in row.Learn.size():
 				_text(grid,str(i+1))
 				_spin(grid,row.Learn[i],0,0,100)
-				_spin(grid,row.Learn[i],1,1,728)
+				_link(grid,row.Learn[i],1,1,"moves")
 			if row.Learn.is_empty(): _text(content,"This record has no editable level-up slots.")
 		3:
 			_text(content,"Replace existing egg moves by move ID. Form-specific slots use the egg archive's form index.")
 			var grid := _grid(4)
 			for i in row.Egg.size():
 				_text(grid,"Move %d" % (i+1))
-				_spin(grid,row.Egg,i,1,728)
+				_link(grid,row.Egg,i,1,"moves")
 			if row.Egg.is_empty(): _text(content,"This record has no separate egg move slots.")
 		4:
 			_text(content,"Select the Technical Machines this Pokémon can learn.")
-			var grid := _grid(5)
+			var grid := _grid(3)
 			for i in 100:
 				var toggle := CheckBox.new()
-				toggle.text = "TM%02d" % (i+1)
+				toggle.text = "TM%02d   %s" % [i+1,labels.moves[int(labels.machines[i])]]
+				toggle.tooltip_text = toggle.text
+				toggle.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+				toggle.size_flags_horizontal = SIZE_EXPAND_FILL
 				toggle.button_pressed = row.TM[i] != 0
 				toggle.toggled.connect(_tm.bind(i))
 				grid.add_child(toggle)
@@ -301,11 +388,21 @@ func _show_tab(index: int) -> void:
 			for i in 8:
 				_text(grid,str(i+1))
 				var slot: Array = row.Evolution[i]
-				_spin(grid,slot,0,0,42)
+				var method := OptionButton.new()
+				method.fit_to_longest_item = false
+				method.custom_minimum_size.x = 165
+				for j in METHODS.size(): method.add_item("%d  %s" % [j,METHODS[j]])
+				method.select(slot[0] if slot[0]<METHODS.size() else -1)
+				method.item_selected.connect(_method.bind(slot))
+				grid.add_child(method)
 				_spin(grid,slot,1,0,65535)
-				_spin(grid,slot,2,0,Sun.SPECIES)
+				_link(grid,slot,2,0,"species")
 				_spin(grid,slot,3,-1,127)
 				_spin(grid,slot,4,0,100)
+
+func _method(value: int, slot: Array) -> void:
+	slot[0] = value
+	_changed()
 
 func _tm(enabled: bool, index: int) -> void:
 	row.TM[index] = int(enabled)

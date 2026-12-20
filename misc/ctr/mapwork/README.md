@@ -1,6 +1,6 @@
-# Monster Tamer Essentials OR | Windows editor
+# Monster Tamer Essentials 3DS | Windows editor
 
-MTE-OR offers standalone games and edits to an existing Omega Ruby Rev 2 game. Source projects use Porymap3D 0.5 for native map and event editing. The companion runs in its own desktop window. Studio selects the project and zone, syncs saved edits, creates portable checkpoints and builds a dual-screen game card.
+MTE-3DS supports standalone games, Omega Ruby Rev 2 projects and an Ultra Sun compatibility preview. Open **Open-MTE-3DS.cmd**. See the editor guide in `fieldkit/mte/README.md` for supported games and the Ultra Sun data editors. MapWorkshop currently handles Omega Ruby maps and events. The companion runs in its own desktop window. Studio selects the project and zone, syncs saved edits, creates portable checkpoints and builds a dual-screen game card.
 
 ## UI Artwork
 

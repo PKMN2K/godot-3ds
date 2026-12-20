@@ -1,8 +1,41 @@
-# Monster Tamer Essentials OR (MTE-OR)
+# Monster Tamer Essentials 3DS (MTE-3DS)
 
-MTE-OR is the Omega Ruby edition of Monster Tamer Essentials. This edition integrates the Porymap3D 0.5 map window for source-backed projects. Existing `.mteproj` projects and `.mtepack` checkpoints open without conversion. The editor keeps the original Bellshore Fieldkit data directory so existing saves and map drafts stay accessible.
+Use **New standalone** to create your own dual-screen Nintendo 3DS game or **New from 3DS** to edit an Omega Ruby Rev 2 or Ultra Sun game card. Existing MTE-OR projects and checkpoints keep their format, paths and source fingerprints.
 
-Open the parent project in Godot 4.4+ with the Compatibility renderer. Import the resources and press F5. You can also launch MTE-OR from the repository root.
+## Windows quick start
+
+Extract the entire Windows x64 archive to a writable folder. Open **Open-MTE-3DS.cmd**. The first launch imports the editor resources. The previous **Open-MTE-OR.cmd** shortcut also works.
+
+The GitHub Actions package includes the Windows editor, standalone compiler, makerom and bannertool. Ultra Sun editing runs inside Studio. To keep Omega Ruby map, event, database, trainer animation, UI and audio editing in the Actions package, copy the **MapWorkshop** folder from your current MTE-OR installation next to **fieldkit**, or set **MTE_MAP_HOME** to that folder. Leave your original installation intact. Full packages built with the pinned Porymap3D distribution include this companion.
+
+## Ultra Sun compatibility preview
+
+1. Select **New from 3DS** and choose a complete, unencrypted 4 GiB `.3ds` or `.cci` game card with product code `CTR-P-A2AA`. For a multipart 7-Zip archive, extract it locally first. A CIA, a single split volume, a trimmed image and a separate downloaded update cannot serve as this source.
+2. Create a new project folder. Studio checks the game ID, filesystem boundaries and hashes, compares both personal tables, and fingerprints the source. Keep that file intact for relinking.
+3. Choose **Database → Pokémon**. Search by name or National number. Entries 1–807 are the base species. Additional records use the form pointers in the card. Click a name beside a number to search for a different ability, move, species or item. Choose **Save Pokémon** to store edits in the project. **Revert** reloads saved values. **Reset to original** restores the source values on the current Pokémon or Pokédex page, ready to save.
+4. Use **Build → Build .3ds** and choose a new file on NTFS or exFAT with at least 4 GiB free. The builder writes a temporary image, checks the original fingerprint and RomFS integrity tree, reopens the result and verifies changed records. It preserves the executable, other partitions and card size. A clean rebuild must be byte-identical.
+5. Keep checkpoints and builds private. Test each rebuilt image with both screens visible in a separate Azahar profile. A successful build verifies the file structure. Gameplay must still be tested on a complete game image.
+
+| Ultra Sun tool | Editable data |
+| --- | --- |
+| Pokémon | Base stats, EV yields, types, abilities, catch and call rates, growth, friendship, gender ratio, breeding, held items and signature Z-Move fields |
+| Moves learned | Existing level-up and egg move slots, all 100 TM flags and eight evolution slots with method, argument, target, form and level |
+| Pokédex | Height, weight and color |
+| Moves | Type, category, power, accuracy, PP, priority, effect and flinch chances, critical stage and Z-Move settings |
+| Items | Price, held argument, Fling and Natural Gift power |
+| Trainers | Species, form, level, held item, four moves and EVs in existing party slots |
+| Game title | English short label in the application icon |
+| Standalone | **Copy 3DS stats** reads a National number up to 807 from Ultra Sun. Project names, assets, moves, abilities and Surf pace stay local. Both CIA sizes use the saved standalone data. |
+
+Moves, items and trainer slots appear when their archives pass layout checks. Unlisted item IDs stay numeric. The names are English lookup labels from [PokéAPI](https://github.com/PokeAPI/pokeapi). Source revision and redistribution terms are in `mte/ultra_labels.json`. Edits leave the game's localized text intact.
+
+Ultra Sun currently keeps the original archive sizes, move slot counts, trainer party sizes, ability logic and battle scripts. Map painting, events, encounters, motion replacement, sound replacement, UI texture changes, text editing and standalone Alola gameplay are outside this preview. The existing Omega Ruby workflows described below are specific to Omega Ruby. Studio prevents their changes from entering an Ultra Sun build.
+
+For a read-only diagnostic, run `godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- inspect /absolute/path/game.3ds`. The summary contains the profile, size, file count and available record counts. The existing import, build, checkpoint and restore commands work with both profiles. On a development machine, `MTE_TEST_FULL_CARD=1 bash misc/ctr/mapwork/check_editor.sh` exercises a generated non-playable 4 GiB image and needs about 5 GiB of free scratch space.
+
+## Launch from source
+
+Open the parent project in Godot 4.4+ with the Compatibility renderer. Import the resources and press F5. You can also launch MTE-3DS from the repository root.
 
 ```sh
 godot --path misc/ctr/fieldkit --editor --import
@@ -700,7 +733,7 @@ For a source build compile misc/ctr/standalone with GNU Make. Put the resulting 
     godot --headless --script res://mte/ctr_cli.gd -- new /games/cove "Lantern Cove"
     godot --headless --script res://mte/ctr_cli.gd -- cia /games/cove/project.mteproj /games/cove.cia
 
-## Build a 3DS source project
+## Build an Omega Ruby source project
 
 Choose **New from 3DS** for a complete, unencrypted 2 GiB Omega Ruby image with product code `CTR-P-ECRA` and NCCH version 2. With the companion installed, select a ZIP or the first `.zip.001` part and choose a new `.3ds` filename for the extracted source. Keep all parts together. Give the project a new folder name outside the repository. The importer indexes the main RomFS, reads the executable and icon metadata, checks both copies of the personal data and fingerprints the entire source.
 

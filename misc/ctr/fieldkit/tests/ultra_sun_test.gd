@@ -28,6 +28,10 @@ func _run() -> void:
 		draft.ultra = invalid
 		check(Card.validate(draft) != "","reject "+str(invalid))
 	draft.ultra = valid
+	for bad_table in [{"moves":{"729":{"Power":10}}},{"items":{"0":{"Fling power":10}}},{"trainers":{"1.7":{"Species":1}}},{"trainers":{"1.1":{"Level":101}}},{"moves":{"1":{"offset":42}}}]:
+		draft.tables = bad_table
+		check(Card.validate(draft)!="","reject invalid data table")
+	draft.erase("tables")
 	draft.product = Card.PRODUCT
 	check(Card.validate(draft) != "","reject Sun rows in Omega Ruby")
 	draft.product = Sun.PRODUCT
@@ -85,6 +89,11 @@ func _fixture(dir: String) -> void:
 	check(page.card.stats(807)==[50,51,52,53,54,55,80] and page.card.stats(808).is_empty(),"last National ID")
 	check(not studio.nav.available("maps") and studio.nav.available("pokemon"),"actual navigation profile")
 	check(Reference.reference_stats(path,807).get("base",{}).get("hp")==50,"standalone Gen 7 reference import")
+	var personal: PackedByteArray = page.card.sun.archives[Sun.PERSONAL].duplicate()
+	check(Sun.index_garc(personal.slice(0,70)).is_empty(),"truncated archive")
+	var fat := 48+4*personal.decode_u16(44)
+	personal.encode_u32(fat+32,0)
+	check(Sun.index_garc(personal).is_empty(),"overlapping member offsets")
 	var builder := Card.new()
 	check(builder.build(path,clean,plan) and builder.digest==plan.source_sha256,"byte-identical rebuild "+builder.error)
 	if FileAccess.file_exists(clean):
@@ -95,7 +104,18 @@ func _fixture(dir: String) -> void:
 	if not check(is_instance_valid(panel),"open Ultra Sun Pokémon editor"):
 		studio.free()
 		return
+	panel.search.text = "Zeraora"
+	panel._refresh_menu()
+	check(panel.menu.item_count>=1 and panel.menu.get_item_metadata(0)=="807","find final species by English name")
+	panel.search.clear()
 	panel._load("807")
+	panel._show_tab(1)
+	var ability: SpinBox = panel.controls["Ability 1"]
+	panel._pick(ability,"abilities")
+	panel._filter("Neuroforce")
+	panel._accept()
+	check(ability.value==233 and panel.row["Ability 1"]==233,"ability lookup targets the matching ID")
+	panel._show_tab(0)
 	panel.controls.HP.value = 101
 	panel.controls["Sp. Attack"].value = 111
 	check(panel.dirty() and not studio._can_leave(),"hold unsaved edits")
@@ -118,10 +138,12 @@ func _fixture(dir: String) -> void:
 		var record = page.editor
 		if route=="moves":
 			record._load("728")
+			check(record.header.text.contains("Clangorous Soulblaze"),"move label")
 			record.controls.Power.value = 120
 			record.controls.Priority.value = -3
 		elif route=="items":
 			record._load("959")
+			check(record.header.text.contains("Roto Catch"),"Gen 7 item index")
 			record.controls["Price (×10)"].value = 340
 		else:
 			record.controls.Level.value = 50

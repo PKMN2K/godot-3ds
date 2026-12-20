@@ -179,6 +179,15 @@ def verify(path):
             assert front[row : row + 6] == bytes([101, 51, 52, 53, 111, 55])
             assert front[row + 11] & 0xF0 == 0xA0 and front[row + 52] == 0xB8
             assert unpack_from("<H", front, row + 36)[0] == 255
+        files = archives()
+        for name, field, value in [
+            ("a/0/1/1", 92 + 2924 + 40 * 728 + 3, 120),
+            ("a/0/1/1", 92 + 2924 + 40 * 728 + 6, 253),
+            ("a/1/0/7", 112 + 32 + 14, 50),
+        ]:
+            assert front[files[name][0] + field] == value
+        item = files["a/0/1/9"][0] + 72 + 960 * 20 + 959 * 36
+        assert unpack_from("<H", front, item)[0] == 340
         iv, parents, leaves = tree(front)
         assert head[ROM:BASE] == iv and head[0x11E0:0x1200] == sha(iv[:2048])
         assert head[APP + 0x1C0 : APP + 0x200] == head[0x11C0:0x1200]

@@ -46,6 +46,7 @@ def stage(inputs: Path, output: Path):
         raise ValueError("Missing standalone runtime")
     shutil.copyfile(runtime, tools / "mte.elf")
     shutil.copyfile(ROOT / "bannertool.txt", notices / "bannertool.txt")
+    shutil.copyfile(ROOT / "makerom.txt", notices / "makerom.txt")
     shutil.copyfile(ROOT.parent / "standalone/citro3d.txt", notices / "citro3d.txt")
     shutil.copyfile(ROOT.parents[2] / "LICENSE.txt", notices / "Godot.txt")
     shutil.copyfile(ROOT.parents[2] / "COPYRIGHT.txt", notices / "Godot-third-party.txt")
