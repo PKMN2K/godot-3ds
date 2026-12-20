@@ -6,6 +6,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache" XDG_CONFIG_HOME="$work/config"
 
+python3 -B -m unittest mapwork.tests.blender_tile_color
+
 # Copy exactly what the Windows editor ships. Keep the host runtime and
 # test fixtures out of the files being evaluated.
 python3 -B - "$work" <<'PY'

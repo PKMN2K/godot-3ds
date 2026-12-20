@@ -130,6 +130,10 @@ def srgb(v):
     return round(255 * (12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055))
 
 
+def encoded_byte(v):
+    return round(255 * v)
+
+
 def pixels(mat):
     # 60x60 interior and a duplicated two-pixel border to prevent sampling adjacent swatches.
     color, image = material_source(mat)
@@ -142,6 +146,9 @@ def pixels(mat):
         raise ValueError(f"Missing or oversized image {image.name}. Pack it in the scene, up to 16 megapixels.")
     buf = array("f", [0.0]) * (w * h * 4)
     image.pixels.foreach_get(buf)
+    # Blender exposes byte-backed sRGB images as normalized, already encoded
+    # samples. Float buffers and linear materials still need the transfer curve.
+    encode = encoded_byte if not image.is_float and image.colorspace_settings.name == "sRGB" else srgb
     block = bytearray()
     for y in range(64):
         for x in range(64):
@@ -149,7 +156,7 @@ def pixels(mat):
             i = (int((v + 0.5) * h / 60) * w + int((u + 0.5) * w / 60)) * 4
             if buf[i + 3] < 0.99:
                 raise ValueError(f"Bake the transparency of {image.name} onto an opaque background")
-            block.extend([srgb(buf[i]), srgb(buf[i + 1]), srgb(buf[i + 2]), 255])
+            block.extend([encode(buf[i]), encode(buf[i + 1]), encode(buf[i + 2]), 255])
     return bytes(block), True
 
 

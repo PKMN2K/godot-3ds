@@ -15,8 +15,12 @@ scene = bpy.context.scene
 scene["mte_tile_size"] = 1.0
 
 
+def srgb(hexcode):
+    return tuple(int(hexcode[i : i + 2], 16) / 255 for i in (0, 2, 4)) + (1.0,)
+
+
 def linear(hexcode):
-    return tuple((int(hexcode[i : i + 2], 16) / 255) ** 2.2 for i in (0, 2, 4)) + (1.0,)
+    return tuple(c**2.2 for c in srgb(hexcode))
 
 
 def make_material(name, color):
@@ -32,7 +36,7 @@ def painted(name, color_at):
     data = []
     for y in range(60):
         for x in range(60):
-            data.extend(linear(color_at(x, y)))
+            data.extend(srgb(color_at(x, y)))
     image.pixels.foreach_set(data)
     image.filepath_raw = str(out / (name + ".png"))
     image.file_format = "PNG"
