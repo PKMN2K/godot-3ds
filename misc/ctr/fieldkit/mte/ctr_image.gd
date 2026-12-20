@@ -1,5 +1,6 @@
 extends RefCounted
 ## Source-backed game card target. No key handling or signing.
+const Sun = preload("ultra_sun.gd")
 const Pokemon = preload("pokemon_card.gd")
 const Rules = preload("pokemon_rules.gd")
 const Motion = preload("motion_data.gd")
@@ -15,6 +16,12 @@ const HALFTABLE := 826 * 80
 const FIELDS := [0, 1, 2, 3, 4, 5, 8]
 const PERSONAL := "a/1/9/5"
 const LABEL_OFFSET := 8 + 512 # English short title inside SMDH
+var product := PRODUCT
+var card_size := SIZE
+var max_species := 721
+var stride := 80
+var root_size := 1024
+var sun: Sun
 var error := ""
 var files := {}
 var english_name := ""
@@ -32,8 +39,12 @@ var _records := PackedByteArray()
 var _prefix := PackedByteArray()
 
 static func validate(plan: Dictionary) -> String:
-	if plan.size() != 5 + int(plan.has("pokemon")) + int(plan.has("pokedex")) + int(plan.has("battle")) or plan.get("version") != 1 or plan.get("product") != PRODUCT:
-		return "Expected a version 1 CTR-P-ECRA build plan."
+	if plan.get("version") != 1 or plan.get("product") not in [PRODUCT, Sun.PRODUCT]:
+		return "Expected an Omega Ruby or Ultra Sun version 1 build plan."
+	var ultra: bool = plan.product == Sun.PRODUCT
+	var optional := int(plan.has("ultra")) if ultra else int(plan.has("pokemon")) + int(plan.has("pokedex")) + int(plan.has("battle"))
+	if plan.size() != 5 + optional:
+		return "Unexpected fields in the cartridge plan."
 	var sha = plan.get("source_sha256")
 	if not sha is String or sha.length() != 64 or not sha.is_valid_hex_number(false) or sha.begins_with("-") or sha.begins_with("+") or sha != sha.to_lower():
 		return "Missing or invalid source fingerprint."
@@ -46,6 +57,8 @@ static func validate(plan: Dictionary) -> String:
 	var changes = plan.get("species")
 	if not changes is Dictionary or changes.size() > 721:
 		return "Expected species overrides keyed by national number."
+	if ultra:
+		return Sun.validate(plan)
 	for key in changes:
 		var values = changes[key]
 		if not key is String or not key.is_valid_int() or key != str(int(key)) or int(key) < 1 or int(key) > 721:
@@ -81,9 +94,9 @@ static func _progress(callback: Callable, percent: int, message: String) -> void
 
 func stats(number: int) -> Array:
 	var row := []
-	if number >= 1 and number <= 721 and _records.size() == 2 * HALFTABLE:
+	if number >= 1 and number <= max_species and _records.size() == (Sun.ROWS * stride if sun else 2 * HALFTABLE):
 		for field in FIELDS:
-			row.append(_records[number * 80 + field])
+			row.append(_records[number * stride + field])
 	return row
 
 func inspect(path: String, callback := Callable()) -> Dictionary:
@@ -97,42 +110,63 @@ func inspect(path: String, callback := Callable()) -> Dictionary:
 	var hasher := HashingContext.new()
 	hasher.start(HashingContext.HASH_SHA256)
 	source.seek(0)
-	while source.get_position() < SIZE:
+	while source.get_position() < card_size:
 		var bytes := source.get_buffer(CHUNK)
 		if bytes.size() != CHUNK:
 			error = "Short read while fingerprinting the source."
 			return {}
 		hasher.update(bytes)
-		_progress(callback, int(source.get_position() * 100.0 / SIZE), "Checking the source image")
+		_progress(callback, int(source.get_position() * 100.0 / card_size), "Checking the source image")
 	digest = hasher.finish().hex_encode()
-	return {"version": 1, "product": PRODUCT, "source_sha256": digest, "english_title": "", "species": {}}
+	return {"version": 1, "product": product, "source_sha256": digest, "english_title": "", "species": {}}
 
 func _scan(src: FileAccess) -> bool:
 	files.clear()
 	_records.clear()
 	_person = 0
-	if src.get_length() != SIZE:
-		return _fail("Select the complete 2 GiB uncompressed Rev 2 .3ds image.")
+	sun = null
+	error = ""
+	english_name = ""
+	code_hash = ""
+	_prefix.clear()
+	card_size = src.get_length()
+	if card_size not in [SIZE, Sun.SIZE]:
+		return _fail("Select a complete uncompressed Omega Ruby Rev 2 (2 GiB) or Ultra Sun (4 GiB) .3ds or .cci file.")
+	src.seek(0)
 	var head := src.get_buffer(0x4000)
-	if head.size() != 0x4000 or head.slice(256, 260) != "NCSD".to_ascii_buffer() or head.decode_u32(260) * 512 != SIZE:
+	if head.size() != 0x4000 or head.slice(256, 260) != "NCSD".to_ascii_buffer() or head.decode_u32(260) * 512 != card_size:
 		return _fail("Invalid or incomplete NCSD card.")
 	_app = head.decode_u32(0x120) * 512
 	var app_size := head.decode_u32(0x124) * 512
-	if _app != 0x4000 or app_size < 0x4000 or app_size + _app > SIZE:
+	if _app != 0x4000 or app_size < 0x4000 or app_size + _app > card_size:
 		return _fail("Invalid application partition.")
 	var end := _app + app_size
 	for i in range(1, 8):
 		var start := head.decode_u32(0x120 + i * 8) * 512
 		var size := head.decode_u32(0x124 + i * 8) * 512
 		if size > 0:
-			if start < end or start + size > SIZE:
+			if start < end or start + size > card_size:
 				return _fail("Overlapping or truncated secondary partition.")
 			end = start + size
 	var h := src.get_buffer(512)
 	if h.size() != 512 or h.slice(256, 260) != "NCCH".to_ascii_buffer() or h.decode_u32(260) * 512 != app_size:
 		return _fail("Invalid application header.")
-	if h.slice(0x150, 0x160).get_string_from_ascii() != PRODUCT or h.decode_u16(0x112) != 2:
-		return _fail("This profile supports Omega Ruby CTR-P-ECRA revision 2.")
+	product = h.slice(0x150, 0x160).get_string_from_ascii()
+	if h.decode_u16(0x112) != 2:
+		return _fail("Unsupported NCCH format version.")
+	if product == Sun.PRODUCT and card_size == Sun.SIZE:
+		if h.decode_u64(0x118) != Sun.TITLE_ID or head.decode_u64(0x108) != Sun.TITLE_ID:
+			return _fail("Ultra Sun application and game card IDs must match.")
+		sun = Sun.new()
+		stride = Sun.STRIDE
+		max_species = Sun.SPECIES
+		root_size = 2048
+	elif product == PRODUCT and card_size == SIZE:
+		stride = 80
+		max_species = 721
+		root_size = 1024
+	else:
+		return _fail("Expected Omega Ruby CTR-P-ECRA (2 GiB) or Ultra Sun CTR-P-A2AA (4 GiB).")
 	if not (h[0x18f] & 4):
 		return _fail("This profile reads only unencrypted game data.")
 	_exe = _app + h.decode_u32(0x1a0) * 512
@@ -142,9 +176,9 @@ func _scan(src: FileAccess) -> bool:
 	_data = _rom + BLOCK
 	src.seek(0)
 	_prefix = src.get_buffer(_data)
-	if _prefix.size() != _data or h.decode_u32(0x1a8) != 1 or h.decode_u32(0x1b8) != 2:
+	if _prefix.size() != _data or h.decode_u32(0x1a8) != 1 or h.decode_u32(0x1b8) * 512 != root_size:
 		return _fail("Unsupported filesystem layout.")
-	if _sha(_prefix.slice(_app + 512, _app + 1536)) != h.slice(0x160, 0x180) or _sha(_prefix.slice(_exe, _exe + 512)) != h.slice(0x1c0, 0x1e0) or _sha(_prefix.slice(_rom, _rom + 1024)) != h.slice(0x1e0):
+	if _sha(_prefix.slice(_app + 512, _app + 1536)) != h.slice(0x160, 0x180) or _sha(_prefix.slice(_exe, _exe + 512)) != h.slice(0x1c0, 0x1e0) or _sha(_prefix.slice(_rom, _rom + root_size)) != h.slice(0x1e0):
 		return _fail("Application or filesystem header checksum failed.")
 	if _prefix.slice(0x11c0, 0x1200) != h.slice(0x1c0, 0x200):
 		return _fail("Card and application filesystem hashes disagree.")
@@ -161,7 +195,7 @@ func _scan(src: FileAccess) -> bool:
 		if iv.decode_u64(20 + i * 24) != current or iv.decode_u32(28 + i * 24) != 12:
 			return _fail("Invalid RomFS hash level.")
 		current = _align(current) >> 7
-	if current != iv.decode_u32(8) or current + 96 > 1024 or _data + _align(_length) + _align(iv.decode_u64(20)) + _align(iv.decode_u64(44)) != _app + app_size:
+	if current != iv.decode_u32(8) or current + 96 > root_size or _data + _align(_length) + _align(iv.decode_u64(20)) + _align(iv.decode_u64(44)) != _app + app_size:
 		return _fail("RomFS integrity levels do not fit the application.")
 	return _index(src)
 
@@ -250,6 +284,12 @@ func _index(src: FileAccess) -> bool:
 		if extent[0] < last and extent[1] > 0:
 			return _fail("Overlapping RomFS files.")
 		last = maxi(last, extent[0] + extent[1])
+	if sun:
+		var issue := sun.read(src, files, _data)
+		if not issue.is_empty():
+			return _fail(issue)
+		_records = sun.records
+		return true
 	if not files.has(PERSONAL) or files[PERSONAL][1] != 148764:
 		return _fail("Missing the expected personal data archive.")
 	src.seek(_data + files[PERSONAL][0])
@@ -303,8 +343,14 @@ func _assemble(source: FileAccess, output: FileAccess, plan: Dictionary, callbac
 	original.update(_prefix)
 	_title(plan.english_title)
 	output.store_buffer(_prefix)
-	var patches := _patches(plan.species)
-	Pokemon.patch_personal(plan,_records,_person,CHUNK,patches)
+	var patches := {}
+	if sun:
+		var issue := sun.patches(plan.get("ultra",{}),CHUNK,patches)
+		if issue:
+			return _fail(issue)
+	else:
+		patches = _patches(plan.species)
+		Pokemon.patch_personal(plan,_records,_person,CHUNK,patches)
 	var leaves := PackedByteArray()
 	var base_leaves := PackedByteArray()
 	source.seek(_data)
@@ -325,7 +371,7 @@ func _assemble(source: FileAccess, output: FileAccess, plan: Dictionary, callbac
 		output.store_buffer(bytes)
 		if output.get_error() != OK:
 			return _fail("Could not write the game data. Check free space.")
-		_progress(callback, int(85.0 * output.get_position() / SIZE), "Building RomFS and checking blocks")
+		_progress(callback, int(85.0 * output.get_position() / card_size), "Building RomFS and checking blocks")
 	_pad(leaves)
 	_pad(base_leaves)
 	var parents := _hash_blocks(leaves)
@@ -343,11 +389,11 @@ func _assemble(source: FileAccess, output: FileAccess, plan: Dictionary, callbac
 	output.store_buffer(parents)
 	output.store_buffer(leaves)
 	_put(_prefix, _rom + 96, master)
-	var root := _sha(_prefix.slice(_rom, _rom + 1024))
+	var root := _sha(_prefix.slice(_rom, _rom + root_size))
 	_put(_prefix, _app + 0x1e0, root)
 	_put(_prefix, 0x11e0, root)
-	while source.get_position() < SIZE:
-		var length := mini(CHUNK, SIZE - source.get_position())
+	while source.get_position() < card_size:
+		var length := mini(CHUNK, card_size - source.get_position())
 		var bytes := source.get_buffer(length)
 		if bytes.size() != length:
 			return _fail("A secondary partition or card padding is incomplete.")
@@ -355,23 +401,35 @@ func _assemble(source: FileAccess, output: FileAccess, plan: Dictionary, callbac
 		output.store_buffer(bytes)
 		if output.get_error() != OK:
 			return _fail("Could not finish writing the card image.")
-		_progress(callback, int(85.0 * output.get_position() / SIZE), "Preserving secondary partitions")
+		_progress(callback, int(85.0 * output.get_position() / card_size), "Preserving secondary partitions")
 	if original.finish().hex_encode() != plan.source_sha256:
 		return _fail("Source fingerprint mismatch. Select the exact image used to start this project.")
-	if output.get_position() != SIZE:
+	if output.get_position() != card_size:
 		return _fail("Unexpected final card length.")
 	output.seek(0)
 	output.store_buffer(_prefix)
 	output.flush()
-	if output.get_error() != OK or output.get_length() != SIZE:
+	if output.get_error() != OK or output.get_length() != card_size:
 		return _fail("Could not finalize the output header.")
 	return true
+
+static func check_extras(plan: Dictionary, project_root: String) -> String:
+	if plan.get("product") != Sun.PRODUCT or project_root.is_empty():
+		return ""
+	for path in [Maps.WORLD, Maps.DELTA, Maps.PENDING, preload("audio_bank.gd").FILE, preload("ui_art.gd").FILE]:
+		if FileAccess.file_exists(project_root.path_join(path)):
+			return "Incompatible Omega Ruby project data at " + path
+	if not Motion.files(project_root).is_empty():
+		return "Omega Ruby trainer animations cannot be applied to Ultra Sun."
+	return ""
 
 func build(path: String, destination: String, plan: Dictionary, callback := Callable(), project_root := "") -> bool:
 	error = validate(plan)
 	digest = ""
 	if not error.is_empty():
 		return false
+	error = check_extras(plan,project_root)
+	if error: return false
 	error = Motion.validate(project_root,true)
 	if not error.is_empty(): return false
 	var ui := preload("ui_art.gd").new()
@@ -391,6 +449,8 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 		return _fail("Cannot open the source image.")
 	if not _scan(source):
 		return false
+	if product != plan.product:
+		return _fail("The selected game does not match this project's cartridge profile.")
 	var tmp := destination + ".partial-" + Crypto.new().generate_random_bytes(12).hex_encode()
 	var output := FileAccess.open(tmp, FileAccess.WRITE_READ)
 	if not output:
@@ -398,9 +458,9 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 	var ok := _assemble(source, output, plan, callback)
 	output.close()
 	source.close()
-	var edits := Pokemon.build_rows(plan)
+	var edits := "" if sun else Pokemon.build_rows(plan)
 	var audio := preload("audio_card.gd").new()
-	if ok and not audio.prepare(project_root):
+	if ok and not sun and not audio.prepare(project_root):
 		ok = _fail(audio.error)
 	var has_audio := not audio.stage.is_empty()
 	if ok and (has_project_edits or not edits.is_empty() or has_audio):
@@ -427,10 +487,26 @@ func build(path: String, destination: String, plan: Dictionary, callback := Call
 			else:
 				ok = _scan(checked)
 				checked.close()
+	if ok and sun:
+		_progress(callback, 88, "Verifying Ultra Sun records")
+		var checked := FileAccess.open(tmp,FileAccess.READ)
+		var verify = get_script().new()
+		if not checked or not verify._scan(checked):
+			ok = _fail("Could not reopen the built Ultra Sun image. " + str(verify.error))
+		elif verify.product != product or verify.code_hash != code_hash or verify.files != files or verify.english_name != (english_name if plan.english_title.is_empty() else plan.english_title):
+			ok = _fail("The built Ultra Sun title, files or executable did not match.")
+		else:
+			for key in plan.get("ultra",{}):
+				var expected := sun.original(int(key))
+				expected.merge(plan.ultra[key],true)
+				if verify.sun.original(int(key)) != expected:
+					ok = _fail("Could not verify Ultra Sun record " + key)
+					break
+		if checked: checked.close()
 	if ok:
-		_progress(callback, 88, "Checking the finished image")
+		_progress(callback, 90, "Checking the finished image")
 		digest = FileAccess.get_sha256(tmp)
-		if digest.is_empty() or (not has_ui and not has_audio and not has_project_edits and edits.is_empty() and plan.species.is_empty() and plan.get("pokemon",{}).is_empty() and plan.get("pokedex",{}).is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
+		if digest.is_empty() or (not has_ui and not has_audio and not has_project_edits and edits.is_empty() and plan.species.is_empty() and plan.get("ultra",{}).is_empty() and plan.get("pokemon",{}).is_empty() and plan.get("pokedex",{}).is_empty() and plan.english_title.is_empty() and digest != plan.source_sha256):
 			ok = _fail("Output checksum failed. No build was kept.")
 	if ok and (FileAccess.file_exists(destination) or DirAccess.rename_absolute(tmp, destination) != OK):
 		ok = _fail("The destination already exists or could not be finalized.")

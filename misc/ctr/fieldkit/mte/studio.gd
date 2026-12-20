@@ -111,7 +111,7 @@ func _asset_backups() -> void:
 		assets.open_panel()
 
 func _restored_backup() -> void:
-	_opened_project("Restored an editable copy. Select the original .3ds to resume map edits." if store.is_card() else "Restored an editable copy. Extra originals are in CustomAssets.")
+	_opened_project("Restored an editable copy. Select the original .3ds to resume editing." if store.is_card() else "Restored an editable copy. Extra originals are in CustomAssets.")
 
 func _offer_open(path: String) -> void:
 	if _can_leave():
@@ -199,7 +199,7 @@ func _reset_session() -> void:
 func _refresh() -> void:
 	mode = "" if Context.root.is_empty() else ("card" if store.is_card() else ("standalone" if store.is_independent() else "legacy"))
 	var card := active_page=="card" and is_instance_valid(workspace)
-	nav.configure(mode,Context.root,card and not workspace.source_path.is_empty(),(card and workspace.busy()) or large_job.is_started(),not last_build.is_empty())
+	nav.configure(mode,Context.root,card and not workspace.source_path.is_empty(),(card and workspace.busy()) or large_job.is_started(),not last_build.is_empty(),card and workspace.is_ultra())
 
 func _card_view(command: String) -> void:
 	_refresh()
@@ -441,9 +441,9 @@ func _choose(kind: String) -> void:
 			dialog.add_filter("*.cia","Nintendo 3DS installation")
 			dialog.current_file = Context.read_table("adventure").title.validate_filename()+("-large.cia" if kind=="large_cia" else ".cia")
 		"source":
-			dialog.title = "Select Omega Ruby Rev 2 or the first ZIP part"
+			dialog.title = "Omega Ruby Rev 2 or Ultra Sun  ·  Choose an uncompressed game card"
 			dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-			dialog.add_filter("*.3ds,*.cci,*.zip,*.001", "3DS game or ZIP archive")
+			dialog.add_filter("*.3ds,*.cci,*.zip,*.001", "3DS / CCI game card or Omega Ruby ZIP")
 		"unpack":
 			dialog.title = "Extract the original card to a new file outside the project"
 			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
@@ -564,6 +564,9 @@ func _selected(path: String) -> void:
 			return
 		"source":
 			zip_path = ""
+			if path.to_lower().ends_with(".7z.001"):
+				status.text = "Extract the complete 7-Zip archive first and select the resulting .3ds file."
+				return
 			if path.get_extension().to_lower() in ["zip", "001"]:
 				zip_path = path
 				_choose.call_deferred("unpack")

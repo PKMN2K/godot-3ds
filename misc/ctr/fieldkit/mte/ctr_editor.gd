@@ -10,6 +10,7 @@ const Store = preload("project_store.gd")
 const Maps = preload("map_tools.gd")
 const MapPanel = preload("map_panel.gd")
 const Card = preload("ctr_image.gd")
+const UltraEditor = preload("ultra_editor.gd")
 const Battle = preload("battle_data.gd")
 const BattleEditor = preload("battle_editor.gd")
 const PokemonEditor = preload("pokemon_editor.gd")
@@ -36,6 +37,8 @@ var options := VBoxContainer.new()
 var maps := MapPanel.new()
 var english := LineEdit.new()
 var edits := Label.new()
+var help: Label
+var description: Label
 var progress := ProgressBar.new()
 var status := Label.new()
 
@@ -61,7 +64,7 @@ func _ready() -> void:
 	add_theme_constant_override("separation", 12)
 	add_child(intro)
 	_text(intro, "Nintendo 3DS  •  Dual screen", 22)
-	_text(intro, "Omega Ruby  •  CTR-P-ECRA  •  Rev 2     |     Adding zones expands the game executable in the build. The original image stays unchanged.")
+	description = _text(intro, "Omega Ruby Rev 2 (2 GiB) or Ultra Sun (4 GiB)  ·  Select an uncompressed .3ds or .cci file.")
 	add_child(source_row)
 	_button(source_row, "Select original .3ds", _select.bind(false))
 	source_row.add_child(info)
@@ -79,7 +82,7 @@ func _ready() -> void:
 	english.text_changed.connect(func(value): plan.english_title = value.strip_edges(); _summary())
 	options.add_child(HSeparator.new())
 	options.add_child(edits)
-	_text(options, "Open Database to edit Pokémon, Pokédex entries, abilities, natures, types and the type chart. Use World and Events to work on maps.")
+	help = _text(options, "Open Database to edit Pokémon, Pokédex entries, abilities, natures, types and the type chart. Use World and Events to work on maps.")
 	options.add_child(HSeparator.new())
 	var actions := HBoxContainer.new()
 	options.add_child(actions)
@@ -102,6 +105,9 @@ func _ready() -> void:
 		info.text = "Select the original uncompressed image. Expected SHA-256 starts with " + str(plan.source_sha256).left(16)
 	set_process(false)
 
+func is_ultra() -> bool:
+	return plan.get("product") == Card.Sun.PRODUCT
+
 func busy() -> bool:
 	return thread.is_started()
 
@@ -110,7 +116,7 @@ func dirty() -> bool:
 
 func _settings() -> void:
 	if is_instance_valid(editor):
-		if editor is PokemonEditor:
+		if editor is PokemonEditor or editor is UltraEditor:
 			last_mon = editor.key
 		editor.hide()
 		editor.queue_free()
@@ -134,6 +140,8 @@ func navigate(command: String) -> void:
 		_settings()
 		return
 	if source_path.is_empty():
+		return
+	if is_ultra() and command not in ["build","title","pokemon","pokedex"]:
 		return
 	match command:
 		"build":
@@ -163,6 +171,10 @@ func open_entries(command: String) -> void:
 	if source_path.is_empty() or busy() or is_instance_valid(editor) or (dirty() and not _save()):
 		return
 	entry_page = command
+	if is_ultra():
+		if command in ["pokemon","pokedex"]:
+			_show_entries()
+		return
 	if catalog == null:
 		catalog = CardData.new()
 		_start("records",catalog.read.bind(source_path,card._records))
@@ -177,7 +189,12 @@ func _show_entries() -> void:
 	options.hide()
 	source_row.hide()
 	status.text = ""
-	if entry_page in Battle.PAGES:
+	if is_ultra():
+		editor = UltraEditor.new()
+		editor.book = card.sun
+		editor.dex = entry_page == "pokedex"
+		editor.key = last_mon
+	elif entry_page in Battle.PAGES:
 		editor = BattleEditor.new()
 		editor.page = entry_page
 	else:
@@ -185,7 +202,7 @@ func _show_entries() -> void:
 		editor.sound_image = card
 		editor.sound_path = source_path
 		editor.dex = entry_page=="pokedex"
-	editor.card = catalog
+	if not is_ultra(): editor.card = catalog
 	editor.plan = plan.duplicate(true)
 	editor.size_flags_vertical = SIZE_EXPAND_FILL
 	editor.saved.connect(func(updated):
@@ -200,6 +217,13 @@ func _show_entries() -> void:
 	view_changed.emit(entry_page)
 
 func _summary() -> void:
+	if is_ultra():
+		description.text = "Ultra Sun  ·  CTR-P-A2AA  ·  4 GiB  ·  Generation 7"
+		edits.text = "807 species   ·   168 additional records   ·   %d edited" % plan.get("ultra",{}).size()
+		help.text = "Open Database → Pokémon for stats, moves and evolutions, or Pokédex for size and color. Map, audio and artwork tools are unavailable for this title."
+		status.text = ""
+		return
+	description.text = "Omega Ruby  ·  CTR-P-ECRA  ·  Rev 2  ·  2 GiB"
 	edits.text = "    %d Pokémon  •  %d Pokédex entries edited" % [plan.species.size()+plan.get("pokemon",{}).size(),plan.get("pokedex",{}).size()]
 	var count := 0
 	for group in plan.get("battle",{}):
@@ -237,7 +261,7 @@ func _select(build: bool) -> void:
 		return
 	dialog.clear_filters()
 	dialog.add_filter("*.3ds" if build else "*.3ds,*.cci", "Nintendo 3DS card")
-	dialog.title = "Build to a new .3ds file" if build else "Choose the original 2 GiB Rev 2 .3ds file"
+	dialog.title = "Build to a new .3ds file" if build else "Choose the original Omega Ruby Rev 2 or Ultra Sun game card"
 	dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE if build else FileDialog.FILE_MODE_OPEN_FILE
 	dialog.current_file = Context.EDITION + ".3ds" if build else ""
 	dialog.popup_centered_ratio(0.8)
@@ -272,7 +296,7 @@ func attach(path: String, create_at := "") -> void:
 	_start("create" if not create_at.is_empty() else "link", card.inspect.bind(path, _post))
 
 func _map_job(mode: String, extra: Array) -> void:
-	if busy() or (dirty() and not _save()):
+	if is_ultra() or busy() or (dirty() and not _save()):
 		return
 	var args := [Context.root, source_path, plan.source_sha256]
 	args.append_array(extra)
@@ -368,7 +392,7 @@ func _process(_delta: float) -> void:
 			return
 		original = result
 		project_created.emit()
-	elif result.source_sha256 != original.source_sha256:
+	elif result.product != original.product or result.source_sha256 != original.source_sha256:
 		_finish_error("This image differs from the original. Select the image used to create the project.")
 		return
 	source_path = pending
@@ -377,7 +401,7 @@ func _process(_delta: float) -> void:
 	english.placeholder_text = card.english_name + "  (original)"
 	options.show()
 	_revert()
-	status.text = "Allow 2 GiB for each build. Choose Build → Build .3ds to export."
+	status.text = "Allow 4 GiB on NTFS or exFAT for each Ultra Sun build." if is_ultra() else "Allow 2 GiB for each build. Choose Build → Build .3ds to export."
 	view_changed.emit("settings")
 
 func _exit_tree() -> void:

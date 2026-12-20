@@ -486,14 +486,16 @@ static func reference_surf_pace(number: int) -> int:
 	return 3 if number == 319 else 0
 
 static func reference_stats(path: String, number: int) -> Dictionary:
-	if number<1 or number>721:
-		return {"error":"Choose a National number from 1 to 721."}
+	if number<1 or number>807:
+		return {"error":"Choose a National number from 1 to 807."}
 	var source := FileAccess.open(path,FileAccess.READ)
 	var image := preload("ctr_image.gd").new()
 	if not source or not image._scan(source):
-		return {"error":image.error if image.error else "Choose an accessible Omega Ruby Rev 2 image."}
+		return {"error":image.error if image.error else "Choose Omega Ruby Rev 2 or Ultra Sun."}
 	var raw: PackedByteArray = image._records
-	var pos := number*80
+	if number > image.max_species:
+		return {"error":"This image has National numbers 1 to %d." % image.max_species}
+	var pos := number * image.stride
 	var stats := {"surf_pace":reference_surf_pace(number),"base":{},"ev":{},"types":[],"catch_rate":raw[pos+8],"yield":raw.decode_u16(pos+34),
 		"friendship":raw[pos+20],"growth":raw[pos+21],"gender":raw[pos+18]}
 	for i in 6:
@@ -503,22 +505,24 @@ static func reference_stats(path: String, number: int) -> Dictionary:
 		var type := int(raw[pos+offset])
 		if type>=Rules.TYPES.size(): return {"error":"Invalid species type."}
 		if not stats.types.has(Rules.TYPES[type]): stats.types.append(Rules.TYPES[type])
+	if image.sun:
+		stats.erase("surf_pace")
 	var problem := Rules.check_species(str(number),stats,false)
 	return {"error":problem} if problem else stats
 
 func _reference_dialog() -> void:
 	var prompt := ConfirmationDialog.new()
-	prompt.title="Copy battle stats from Omega Ruby"
+	prompt.title="Copy battle stats from a 3DS card"
 	prompt.ok_button_text="Choose image…"
 	var box := VBoxContainer.new()
 	prompt.add_child(box)
 	_label(box,"National number")
 	var number := SpinBox.new()
 	number.min_value=1
-	number.max_value=721
+	number.max_value=807
 	box.add_child(number)
 	_label(box,"Replaces the six base stats, types, catch rate, growth, friendship,")
-	_label(box,"gender ratio, EV yields, base experience and Surf pace in this draft.")
+	_label(box,"gender ratio, EV yields and base experience. Only Ruby sets Surf pace.")
 	_label(box,"Your name, moves, abilities, artwork and evolution paths stay in place.")
 	prompt.confirmed.connect(func():
 		number.apply()
@@ -526,7 +530,7 @@ func _reference_dialog() -> void:
 		var file := FileDialog.new()
 		file.access=FileDialog.ACCESS_FILESYSTEM
 		file.file_mode=FileDialog.FILE_MODE_OPEN_FILE
-		file.add_filter("*.3ds,*.cci","Omega Ruby Rev 2")
+		file.add_filter("*.3ds,*.cci","Omega Ruby Rev 2 or Ultra Sun")
 		file.file_selected.connect(func(path):
 			var stats := reference_stats(path,index)
 			if stats.has("error"):
@@ -551,7 +555,7 @@ func _profile() -> void:
 	_label(summary,"Base stats",TEAL,18).size_flags_horizontal = SIZE_EXPAND_FILL
 	total = _label(summary,"",Color("163553"),17)
 	_total()
-	if not card: _button(stats,"Copy Omega Ruby stats…",_reference_dialog)
+	if not card: _button(stats,"Copy 3DS stats…",_reference_dialog)
 	for i in [0,1,2,4,5,3]:
 		var stat: String = Rules.STATS[i]
 		_field(stats,Rules.LABELS[i],_number(row.base[stat],1,255,func(v):

@@ -99,7 +99,8 @@ func save_card(plan: Dictionary) -> bool:
 	error = Card.validate(plan)
 	if not error.is_empty():
 		return false
-	if not is_card() or Context.read_table("cartridge").get("source_sha256") != plan.source_sha256:
+	var prior := Context.read_table("cartridge") if is_card() else {}
+	if prior.get("product") != plan.product or prior.get("source_sha256") != plan.source_sha256:
 		return _fail("The active project and source do not match.")
 	var path := Context.table_path("cartridge")
 	var tmp := path + ".tmp-" + Crypto.new().generate_random_bytes(12).hex_encode()
@@ -138,6 +139,8 @@ func validate_active() -> bool:
 			return _fail("The cartridge plan is missing.")
 		var plan := Context.read_table("cartridge")
 		error = Card.validate(plan)
+		if error.is_empty():
+			error = Card.check_extras(plan,Context.root)
 		if error.is_empty():
 			var directory := DirAccess.open(Context.root)
 			if not directory or directory.is_link("data") or directory.is_link("layouts") or directory.is_link(Maps.DELTA):

@@ -63,7 +63,7 @@ func _run(args: PackedStringArray) -> String:
 			plan.english_title = args[3]
 		if not store.create_card(args[2], plan):
 			return store.error
-		print("Created ", Context.root, " with ", card.files.size(), " RomFS files in the source.")
+		print("Created ", Context.root, " (", card.product, ") with ", card.files.size(), " RomFS files in the source.")
 		return ""
 	if args.size() == 3 and args[0] == "restore":
 		return "" if store.restore(args[1], args[2]) else store.error
@@ -78,7 +78,10 @@ func _run(args: PackedStringArray) -> String:
 			return store.error
 		if not store.is_card():
 			return "Select a 3DS source project."
-		var params := [Context.root, args[3], Context.read_table("cartridge").source_sha256]
+		var plan := Context.read_table("cartridge")
+		if plan.product != Card.PRODUCT:
+			return "The map companion currently supports Omega Ruby only."
+		var params := [Context.root, args[3], plan.source_sha256]
 		params.append_array(Array(args.slice(4)))
 		var report := Maps.run(mode, params)
 		if not report.ok:

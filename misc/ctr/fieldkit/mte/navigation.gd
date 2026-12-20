@@ -49,6 +49,7 @@ var entries := {}
 var active := ""
 var mode := ""
 var linked := false
+var ultra := false
 var locked := false
 var output_ready := false
 var context_panel: PanelContainer
@@ -182,13 +183,16 @@ func reason(command: String) -> String:
 	if mode!="standalone" and command in STANDALONE and not (mode=="legacy" and command=="icon"):
 		return "Available in standalone projects."
 	if mode=="card":
+		if ultra and command not in OFFLINE and command not in ["pokemon","pokedex","save","build","title"]:
+			return "Ultra Sun supports Pokémon, Pokédex measurements and the English app label."
 		if command in ["moves","trainers","items","cover","intro","check"] or command in LOCAL_EVENTS:
 			return "Available in standalone projects."
 		if not linked and command not in OFFLINE:
 			return "Choose Game Settings → Select original .3ds first."
 	return ""
 
-func configure(kind: String, path: String, attached: bool, busy: bool, built: bool) -> void:
+func configure(kind: String, path: String, attached: bool, busy: bool, built: bool, ultra_sun := false) -> void:
+	ultra = ultra_sun and kind=="card"
 	mode = kind
 	linked = attached
 	locked = busy
@@ -197,6 +201,8 @@ func configure(kind: String, path: String, attached: bool, busy: bool, built: bo
 	project.tooltip_text = path.path_join("project.mteproj") if path else ""
 	target.text = {"":"Dual-screen 3DS","card":"Dual-screen 3DS   ·   .3ds" if linked else "New from 3DS   ·   Select original image",
 		"standalone":"Dual-screen 3DS   ·   .cia","legacy":"Fieldkit   ·   Editing only"}[mode]
+	if ultra:
+		target.text = "Ultra Sun  ·  .3ds" if linked else "Ultra Sun  ·  Select original image"
 	if busy:
 		target.text = "Working…"
 	for command in entries:

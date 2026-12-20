@@ -212,6 +212,7 @@ def compile_jar(pory, tmp):
 EDITOR_FILES = {
     "project.godot",
     "Open-MTE-OR.cmd",
+    "Open-MTE-3DS.cmd",
     "Open-Monster-Tamer-Essentials.cmd",
     "README.md",
     "mte/studio.tscn",
@@ -280,6 +281,8 @@ EDITOR_FILES = {
     "mte/ctr_editor.gd",
     "mte/ctr_cli.gd",
     "mte/ctr_image.gd",
+    "mte/ultra_sun.gd",
+    "mte/ultra_editor.gd",
     "mte/pokemon_rules.gd",
     "mte/pokemon_editor.gd",
     "mte/pokemon_card.gd",
@@ -400,6 +403,7 @@ def package(pory, godot, tools, output, jar, runtime):
                 if "models" in rel.parts or "build" in rel.parts:
                     continue
                 out.write(f, "MTE-OR/" + prefix + "/" + rel.as_posix())
+        out.writestr("MTE-OR/Open-MTE-3DS.cmd", '@echo off\r\ncall "%~dp0fieldkit\\Open-MTE-3DS.cmd"\r\n')
         out.writestr("MTE-OR/Open-MTE-OR.cmd", '@echo off\r\ncall "%~dp0fieldkit\\Open-MTE-OR.cmd"\r\n')
         if "MTE-OR/notices/citro3d.txt" not in out.namelist():
             out.write(ROOT.parent / "standalone" / "citro3d.txt", "MTE-OR/notices/citro3d.txt")

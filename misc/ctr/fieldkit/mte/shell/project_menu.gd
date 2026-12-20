@@ -7,7 +7,7 @@ const CAPTIONS := ["New standalone","New from 3DS","Open project","Restore check
 const PROMPTS := ["Create","Select","Open","Restore","Browse"]
 const HELP := [
 	"Start with a blank map and build a standalone .cia game.",
-	"Choose an Omega Ruby Rev 2 image to create a .3ds project.",
+	"Use an Omega Ruby Rev 2 or Ultra Sun game card image.",
 	"Open a .mteproj file and recover missing assets from backups.",
 	"Restore a .mtepack checkpoint into a new project folder.",
 	"Browse your asset backups or restore an editable copy."

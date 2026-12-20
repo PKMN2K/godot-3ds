@@ -1,7 +1,7 @@
 @tool
 extends RefCounted
 ## Session routing only. Unopened editor tests use built-in record templates.
-const EDITION := "MTE-OR"
+const EDITION := "MTE-3DS"
 
 static var root := ""
 static var project_id := ""
