@@ -66,7 +66,10 @@ def archives():
         egg.append(pack("<HH", 975 if i == 807 else 0, len(moves)) + b"".join(pack("<H", m) for m in moves))
     personal.append(b"".join(personal))
     moves = b"WD" + pack("<H", 729) + b"".join(pack("<I", 2924 + i * 40) for i in range(730))
-    moves += (bytes([1, 0, 1, 75, 95, 20]) + bytes(34)) * 729
+    default = bytes([1, 0, 1, 75, 95, 20]) + bytes(34)
+    special = bytearray(default)
+    special[4], special[14] = 101, 6
+    moves += default * 2 + special + default * 726
     return {
         "a/0/1/1": (0x1000, garc([moves])),
         "a/0/1/2": (0x10000, garc(egg)),
@@ -182,7 +185,9 @@ def verify(path):
         files = archives()
         for name, field, value in [
             ("a/0/1/1", 92 + 2924 + 40 * 728 + 3, 120),
+            ("a/0/1/1", 92 + 2924 + 40 * 728 + 4, 101),
             ("a/0/1/1", 92 + 2924 + 40 * 728 + 6, 253),
+            ("a/0/1/1", 92 + 2924 + 40 * 728 + 14, 6),
             ("a/1/0/7", 112 + 32 + 14, 50),
         ]:
             assert front[files[name][0] + field] == value

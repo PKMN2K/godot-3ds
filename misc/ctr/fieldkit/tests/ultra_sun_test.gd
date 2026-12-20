@@ -28,7 +28,14 @@ func _run() -> void:
 		draft.ultra = invalid
 		check(Card.validate(draft) != "","reject "+str(invalid))
 	draft.ultra = valid
-	for bad_table in [{"moves":{"729":{"Power":10}}},{"items":{"0":{"Fling power":10}}},{"trainers":{"1.7":{"Species":1}}},{"trainers":{"1.1":{"Level":101}}},{"moves":{"1":{"offset":42}}}]:
+	draft.tables = {"moves":{"2":{"Accuracy":101,"Critical stage":6}}}
+	check(Card.validate(draft) == "","accept Ultra Sun accuracy and critical values")
+	for bad_table in [
+		{"moves":{"2":{"Accuracy":102}}},{"moves":{"2":{"Critical stage":7}}},
+		{"moves":{"729":{"Power":10}}},{"items":{"0":{"Fling power":10}}},
+		{"trainers":{"1.7":{"Species":1}}},{"trainers":{"1.1":{"Level":101}}},
+		{"moves":{"1":{"offset":42}}},
+	]:
 		draft.tables = bad_table
 		check(Card.validate(draft)!="","reject invalid data table")
 	draft.erase("tables")
@@ -137,10 +144,14 @@ func _fixture(dir: String) -> void:
 		studio._navigate(route)
 		var record = page.editor
 		if route=="moves":
+			record._load("2")
+			check(record.controls.Accuracy.value==101 and record.controls["Critical stage"].value==6,"display special move values without clamping")
 			record._load("728")
 			check(record.header.text.contains("Clangorous Soulblaze"),"move label")
 			record.controls.Power.value = 120
 			record.controls.Priority.value = -3
+			record.controls.Accuracy.value = 101
+			record.controls["Critical stage"].value = 6
 		elif route=="items":
 			record._load("959")
 			check(record.header.text.contains("Roto Catch"),"Gen 7 item index")
@@ -171,7 +182,9 @@ func _fixture(dir: String) -> void:
 			check(row.Egg[0]==728 and row.Learn[0]==[0,728] and row.Evolution[0]==[4,25,2,-1,25],"Gen 7 archives")
 			check(reader.sun.original(975).HP==50,"form record unchanged")
 			var tables := reader.sun.tables
-			check(tables.original("moves","728").Priority==-3,"signed move priority")
+			var move := tables.original("moves","728")
+			check(move.Priority==-3,"signed move priority")
+			check(move.Accuracy==101 and move["Critical stage"]==6,"save and rebuild special move values")
 			check(tables.original("items","959")["Price (×10)"]==340,"item price")
 			check(tables.original("trainers","1.1").Level==50,"party slot edit")
 	check(FileAccess.get_sha256(path)==plan.source_sha256,"source unchanged")

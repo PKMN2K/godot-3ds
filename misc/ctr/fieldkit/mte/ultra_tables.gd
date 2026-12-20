@@ -10,8 +10,8 @@ const PAGES := ["moves","items","trainers"]
 const FIELDS := {
 	"moves":{
 		"Type":[0,0,17],"Category":[2,0,2],"Power":[3,0,255],
-		"Accuracy":[4,0,100],"PP":[5,1,255],"Priority":[6,-7,7,-1],
-		"Effect chance":[10,0,100],"Critical stage":[14,0,4],"Flinch chance":[15,0,100],
+		"Accuracy":[4,0,101],"PP":[5,1,255],"Priority":[6,-7,7,-1],
+		"Effect chance":[10,0,100],"Critical stage":[14,0,6],"Flinch chance":[15,0,100],
 		"Z-Move":[30,0,728,2],"Z-Power":[32,0,255],
 	},
 	"items":{
@@ -26,7 +26,7 @@ const FIELDS := {
 	}
 }
 const HINTS := {
-	"moves":"Accuracy 0 skips the accuracy check. Effects and scripts remain tied to the original move.",
+	"moves":"Accuracy 101 skips the accuracy check. Critical stage 6 is used by Storm Throw and Frost Breath.",
 	"items":"The shop price is ten times the stored value. Item IDs and usage routines stay in place.",
 	"trainers":"Choose a trainer and party slot. Move ID 0 leaves a slot blank. Party size and AI stay unchanged."
 }
