@@ -46,7 +46,7 @@ static inline int lcd_index(int x, int y) {
 // The caller owns the returned buffer. Failure returns NULL with length zero.
 void *asset_load(int *length);
 
-// Override save_path with an absolute SD path, for example "/my-game.sav".
+// Override save_path with an absolute SD path for each game.
 extern const char save_path[];
 int save_data(void *buffer, int size, int write);
 

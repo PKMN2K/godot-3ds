@@ -453,6 +453,7 @@ static int load_world(void) {
 		}
 		format = word();
 	}
+	// MT40 precedes the optional UI block and leaves legacy worlds unchanged.
 	limit_fps = format == FPS40_MAGIC;
 	if (limit_fps) {
 		format = word();

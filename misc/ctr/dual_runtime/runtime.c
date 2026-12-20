@@ -52,7 +52,7 @@ extern Result __sync_init(void);
 extern void (*__init_array_start[])(void), (*__init_array_end[])(void);
 extern void __libctru_exit(int rc) __attribute__((noreturn));
 void (*__system_retAddr)(void);
-__attribute__((weak)) const char save_path[] = "/dual-runtime.sav";
+__attribute__((weak)) const char save_path[] = "/dual-runtime.sav"; // codespell:ignore sav
 
 void initThreadVars(Thread t) {
 	ThreadVars *tv = getThreadVars();
