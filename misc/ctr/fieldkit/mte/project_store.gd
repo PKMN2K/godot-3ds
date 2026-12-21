@@ -385,6 +385,13 @@ func pack(path: String) -> bool:
 			for ref in cfg.standalone.assets.values():
 				if not files.has(ref.file):
 					files.append(ref.file)
+				var link = ref.get("github")
+				if link is Dictionary and link.get("previous") is Dictionary:
+					var old = link.previous.get("file")
+					if old is String and Independent.media_path(old) and not files.has(old):
+						var path_old := Context.root.path_join(old)
+						if not DirAccess.open(Context.root).is_link(old) and FileAccess.file_exists(path_old) and FileAccess.get_sha256(path_old)==old.get_file().get_basename():
+							files.append(old)
 		elif cfg.has("opening"):
 			files.append_array(Sequence.assets(cfg.opening))
 		if files.size() > (STANDALONE_FILES if is_independent() else MAX_FILES):

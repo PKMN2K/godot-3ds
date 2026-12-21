@@ -232,7 +232,7 @@ func _art(data: Dictionary,species: Dictionary,maps: Dictionary) -> bool:
 			return _fail("Missing terrain assignment " + slot)
 		asset_ids[slot] = entries.size()+1
 		entries.append(slot)
-	for slot in Project.slots(species):
+	for slot in Project.slots(species,data.get("characters",{})):
 		if data.assets.has(slot) and not slot.begins_with("tile:") and not HomeMenu.Art.SIZES.has(slot):
 			if large and slot.begins_with("species:"):
 				partners.append(slot)

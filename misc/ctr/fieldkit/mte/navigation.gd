@@ -14,7 +14,7 @@ const SECTIONS := {
 	"Project": {
 		"standalone":"New standalone…", "source":"New from 3DS…", "open":"Open project…",
 		"-save":"", "save":"Save current tool", "pack":"Save checkpoint…", "restore":"Restore checkpoint…",
-		"backups":"Asset backups…", "-close":"", "close":"Close project"
+		"backups":"Asset backups…", "github":"GitHub Asset Manager…", "-close":"", "close":"Close project"
 	},
 	"World": {
 		"zones":"Zone Manager", "new_map":"New map…", "maps":"Maps & terrain",
@@ -31,7 +31,7 @@ const SECTIONS := {
 		"abilities":"Abilities", "natures":"Natures", "types":"Types", "type_chart":"Type chart", "-records":"",
 		"moves":"Moves", "trainers":"Trainers", "trainer_audio":"Trainer themes", "items":"Items"
 	},
-	"Characters": {"hero":"Player", "rival":"Rival", "actors":"NPCs", "motion":"Trainer animations…"},
+	"Characters": {"hero":"Player", "rival":"Rival", "actors":"NPCs", "registry":"Character registry", "motion":"Trainer animations…"},
 	"Assets": {"music":"Music & cries", "art":"Game artwork", "models":"Models & terrain"},
 	"Presentation": {"ui_art":"UI Artwork…", "title":"Game title", "icon":"Launcher icon", "cover":"Title screen", "intro":"Introduction"},
 	"Game Settings": {"settings":"General", "start":"Starting conditions", "bag":"Starting bag", "link":"Select original .3ds…"},
@@ -42,7 +42,7 @@ const SHORTCUTS := {"open":KEY_MASK_CTRL | KEY_O, "save":KEY_MASK_CTRL | KEY_S}
 const PROJECT_FREE := ["standalone","source","open","restore","backups","guide"]
 const OFFLINE := ["validate","pack","close","settings","link","output"]
 const LOCAL_EVENTS := ["trainer","pickup","shop","heal","storage","spawn"]
-const STANDALONE := ["memory","large_cia","art","start","bag","hero","rival","icon"]
+const STANDALONE := ["github","registry","memory","large_cia","art","start","bag","hero","rival","icon"]
 
 var groups := {}
 var entries := {}

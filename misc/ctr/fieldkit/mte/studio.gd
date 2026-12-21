@@ -4,6 +4,7 @@ const ConsoleSkin = preload("shell/console_theme.gd")
 const ProjectMenu = preload("shell/project_menu.gd")
 const AudioEditor = preload("audio_editor.gd")
 const ZoneManager = preload("zone_manager.gd")
+const GitHubManager = preload("github_manager.gd")
 const Navigation = preload("navigation.gd")
 const NativeBuild = preload("independent_build.gd")
 const Context = preload("context.gd")
@@ -121,6 +122,9 @@ func _opened_project(message: String) -> void:
 	_clear()
 	_reset_session()
 	_show_page("card" if mode=="card" else ("standalone" if mode=="standalone" else "maps"),true)
+	if mode=="standalone" and GitHubManager.check_on_open():
+		_show_page("github")
+		workspace.refresh()
 	if not message.is_empty():
 		status.text = message
 	elif not store.is_card() and not store.is_independent():
@@ -164,6 +168,9 @@ func _opening(section: int) -> void:
 	nav.mark(["icon","cover","intro"][section])
 
 func _can_leave() -> bool:
+	if active_page=="github" and workspace.busy:
+		status.text = "Finish or cancel the asset operation first."
+		return false
 	if large_job.is_started():
 		status.text = "Wait for the standalone compiler to finish."
 		return false
@@ -366,6 +373,9 @@ func _guide() -> void:
 	guide.popup_centered()
 
 func _navigate(command: String) -> void:
+	if active_page=="github" and workspace.busy:
+		status.text = "Finish or cancel the asset operation first."
+		return
 	if not nav.available(command) or open_project.busy() or assets.busy():
 		return
 	status.text = ""
@@ -377,6 +387,11 @@ func _navigate(command: String) -> void:
 		_close_world()
 	match command:
 		"standalone","source","open","pack","restore": _choose(command)
+		"github","registry":
+			if not _can_leave(): return
+			_show_page("github")
+			workspace.pages.current_tab = 2 if command=="registry" else 0
+			nav.mark(command)
 		"backups": _asset_backups()
 		"close":
 			if not _can_leave():
@@ -626,12 +641,15 @@ func _validate() -> void:
 func _show_page(page: String, force := false) -> void:
 	if not force and (page == active_page or not _can_leave()):
 		return
-	if page not in Battle.PAGES and page not in ["standalone", "card", "opening", "maps", "database", "pokemon", "pokedex"]:
+	if page not in Battle.PAGES and page not in ["github", "standalone", "card", "opening", "maps", "database", "pokemon", "pokedex"]:
 		return
 	_clear()
 	active_page = page
 	status.text = ""
 	match page:
+		"github":
+			workspace = GitHubManager.new()
+			workspace.pages.tab_changed.connect(func(index): nav.mark("registry" if index==2 else "github"))
 		"standalone":
 			workspace = IndependentEditor.new()
 		"card":

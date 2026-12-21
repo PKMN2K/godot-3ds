@@ -240,6 +240,11 @@ func _actor_picker(default_id: String) -> void:
 	elif _index >= 0 and not _event.has("actor"):
 		choices[""] = "Existing prop"
 	choices.merge(ACTORS)
+	if not Context.root.is_empty():
+		var data: Dictionary = Context.read_table("adventure").get("standalone",{})
+		for id in data.get("characters",{}):
+			if data.assets.has("actor:"+id):
+				choices[id] = data.characters[id]
 	var actor: String = _event.get("actor", default_id if _index < 0 else "")
 	if not choices.has(actor):
 		choices[actor] = actor
@@ -247,7 +252,7 @@ func _actor_picker(default_id: String) -> void:
 
 
 func _suggest_name(index: int) -> void:
-	if _fields.name.text == "Sign" or _fields.name.text in ACTORS.values():
+	if _fields.name.text == "Sign" or _fields.name.text in ACTORS.values() or _fields.name.text in Context.read_table("adventure").get("standalone",{}).get("characters",{}).values():
 		_fields.name.text = _fields.actor.get_item_text(index)
 
 

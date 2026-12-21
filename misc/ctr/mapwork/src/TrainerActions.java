@@ -18,9 +18,9 @@ import ctrmap.formats.garc.GARC;
  */
 public final class TrainerActions {
 	private static final Pattern NATIVE = Pattern.compile("(field|battle)-(0|[1-9][0-9]{0,4})-([1-9][0-9]{0,3})\\.p3a");
-	private static final Pattern LOCAL = Pattern.compile("hero|actor-(?:guide|trainer|rival|nurse|shop|hero)");
+	private static final Pattern LOCAL = Pattern.compile("hero|actor-(?:guide|trainer|rival|nurse|shop|hero|(?=.{1,64}$)npc(?:[.][a-z_][a-z_0-9]*)+)");
 	private static final String[] PLAYER = { "", "Idle", "Walk", "Run", "Battle entrance", "Mach Bike", "Acro Bike", "Surf", "Acro hop", "Fishing cast", "Fishing wait", "Fishing bite", "Surf cast", "Surf wait", "Surf bite", "Sneak" };
-	private static final String[] NPC = { "", "Idle", "Conversation", "Battle entrance" };
+	private static final String[] NPC = { "", "Idle", "Conversation", "Battle entrance", "Walk" };
 	private final Path dir;
 	private final String key;
 	private final MotionPack original;

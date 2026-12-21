@@ -13,6 +13,25 @@ On Windows, after putting the fork's executable next to the Fieldkit folder, run
 
 Windows hosts Studio and MapWorkshop. The game target is a dual-screen Nintendo 3DS image. Use **Build → Build .cia…** for a standalone project and **Build → Build .3ds…** for a cartridge project. In Azahar select a layout that displays both screens and keep test saves in a separate profile. A map model preview is an authoring aid. Verify movement, events and touch input in the rebuilt game.
 
+## GitHub assets and shared characters
+
+In a standalone project, open **Project → GitHub Asset Manager**. The default source in `github_default.json` points to the public MTE-OR branch and its `CustomAssets` folder. Enter an owner/repository, branch and directory and choose **Connect & refresh**. Studio saves the source in the project after a successful listing. It downloads file contents on demand. The branch may include slashes.
+
+1. Search for an asset or choose a folder such as **GFX/NPCs**. Double-click a row or choose **Open selected**. The manager checks the Git blob ID before caching the file.
+2. For a model archive, select the self-contained GLB under `MTE/`. Enter the ZIP password in the masked field and choose **Preview**. The GLB must embed its buffers and textures. **Save original** copies the original file, including its existing encryption and any Blender sources, to a new filename. Studio never runs archived scripts or Blender files.
+3. Choose **Register new character** or an existing destination. For example, `Oak-Overworld.zip` suggests `npc.oak.overworld`. Set the display name and select **Import**. New character GLBs default to watercolor and ink. Use **Assets → Game artwork** to adjust rendering and field actions.
+4. Choose the character under **Events → NPCs & dialog → Appearance**. All matching events share the same artwork. **Characters → Character registry** lists event counts, supports renaming and prevents removing characters in use. To register a local model, create a character there and assign its file in Game artwork. **Characters → Trainer animations** accepts the same characters.
+
+The registry uses lowercase dot-separated identifiers beginning with `npc.` and up to 64 characters. Keep the ID stable. Changing the display name preserves map references and any dialogue names you have entered. The built-in roles are still available.
+
+**Linked artwork** tracks the repository, branch, asset path, archive member and Git blob for each assigned model or image. Refresh checks the current branch revision. **Notify me** leaves assignments alone until you select **Update now**. **Update on refresh** applies verified changes. **Lock version** keeps the selected revision. **Restore previous** retrieves the last saved assignment offline and locks a restored GitHub version. A missing file, invalid update or failed password check leaves the active assignment in place. Refresh on project open is opt-in per project on this computer.
+
+The browser also imports terrain and object libraries, map props, audio, UI PNGs and `.mteui` themes into the existing project editors. These are one-time imports. UI slot names include required dimensions. A matching PNG name such as `or_5_0_0_41.png` in `GFX/UI/` selects the corresponding slot. A theme merges matching slots. Check the result in **Presentation → UI Artwork**. Files without a compatible destination are available through **Save original**.
+
+**Local privacy and limits.** The password stays on the editor machine. Successful ZIP reads remember it for the session. To keep it across launches on Windows, select **Remember on Windows** and **Save preferences** to protect it with the current Windows account. **Forget** clears the local password. GitHub Secrets and tokens are unused. Public ZIP names and member names can be visible. Imported files, project backups, checkpoints and compiled games contain unlocked data. Keep them private. Neither compilation nor gameplay needs GitHub access.
+
+Use regular Git blobs up to 100 MiB and single-volume ZIPs with stored or deflated members, either plain or WinZip AES-256. Each selectable member is limited to 64 MiB. Project artwork has a 16 MiB limit. LFS pointers and private repositories are unsupported. If the network or GitHub request limit prevents refreshing, the last catalog, verified cache, installed artwork and project checkpoints still work offline.
+
 ## Standalone frame rate
 
 Choose **Game Settings → General → Frame rate**. Select **40 FPS**, click **Save settings**, then rebuild with **Build .cia** or **Build large .cia**. The setting applies to both screens, including battles. Choose **Default (up to 60 FPS)** to restore the original behavior. New and existing projects start with the default.

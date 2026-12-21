@@ -173,7 +173,7 @@ func _load_form() -> void:
 	_label(right,"Game artwork",true)
 	slot = OptionButton.new()
 	slot.fit_to_longest_item = false
-	var slots := Project.slots(Context.read_table("species"))
+	var slots := Project.slots(Context.read_table("species"),cfg.standalone.get("characters",{}))
 	for key in slots:
 		slot.add_item(slots[key])
 		slot.set_item_metadata(slot.item_count-1,key)

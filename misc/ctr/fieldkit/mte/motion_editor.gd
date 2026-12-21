@@ -58,6 +58,7 @@ func _ready() -> void:
 	row.add_theme_constant_override("separation",10)
 	row.add_child(target)
 	target.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	target.fit_to_longest_item = false
 	if source:
 		for key in ["field","battle"]:
 			target.add_item("Overworld" if key=="field" else "Battle")
@@ -74,8 +75,9 @@ func _ready() -> void:
 		entry.hide()
 		target.add_item("Player")
 		target.set_item_metadata(0,"hero")
-		for actor in Project.ACTORS:
-			target.add_item("NPC  /  "+actor.capitalize())
+		var actors := Project.Registry.choices(Context.read_table("adventure").get("standalone",{}).get("characters",{}))
+		for actor in actors:
+			target.add_item("NPC  /  "+actors[actor])
 			target.set_item_metadata(target.item_count-1,"actor-"+actor)
 	target.item_selected.connect(func(index):
 		if source: entry.value = 172 if index==0 else 27

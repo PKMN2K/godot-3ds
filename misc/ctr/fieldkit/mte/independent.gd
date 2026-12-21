@@ -10,7 +10,8 @@ const Scenery = preload("res://addons/map_painter/scenery.gd")
 const Terrain = preload("res://addons/map_painter/terrain.gd")
 const TERRAIN := "gpscwbtrfxh"
 const TILE_NAMES := ["Lawn", "Path", "Sand", "Stone", "Water", "Bridge", "Tree", "Rock", "Fence", "Flowers", "Tall grass"]
-const ACTORS := ["guide", "trainer", "rival", "nurse", "shop", "hero"]
+const Registry = preload("character_registry.gd")
+const ACTORS := Registry.BUILTIN
 const MAX_ART := 16 * 1024 * 1024
 
 static func new_id() -> String:
@@ -69,12 +70,13 @@ static func character_glb(slot: String, path: String) -> bool:
 static func character_watercolor(binding: Dictionary) -> bool:
 	return binding.get("watercolor",true)
 
-static func slots(species: Dictionary) -> Dictionary:
+static func slots(species: Dictionary, characters := {}) -> Dictionary:
 	var result := {"icon":"Launcher icon","cover":"Title background","hero":"Player"}
 	for i in TERRAIN.length():
 		result["tile:" + TERRAIN[i]] = "Brush  /  " + TILE_NAMES[i]
-	for actor in ACTORS:
-		result["actor:" + actor] = "NPC  /  " + actor.capitalize()
+	var actors := Registry.choices(characters)
+	for actor in actors:
+		result["actor:" + actor] = "NPC  /  " + actors[actor]
 	for key in species:
 		result["mount:" + key] = "Surf mount  /  " + species[key].name
 		result["species:" + key] = "Partner  /  " + species[key].name
@@ -152,7 +154,9 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 			return "Check the map weather and evolution landmark."
 	var field_issue := preload("field_actions.gd").new().setup(data,species,items,maps)
 	if field_issue: return field_issue
-	var choices := slots(species)
+	var registry_issue := Registry.validate(data,maps)
+	if registry_issue: return registry_issue
+	var choices := slots(species,data.get("characters",{}))
 	var dir := DirAccess.open(Context.root)
 	if not dir or dir.is_link("models") or dir.is_link("opening") or dir.is_link("data"):
 		return "Keep the data and assets inside the project."

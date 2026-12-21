@@ -1,6 +1,7 @@
 extends RefCounted
 ## Each populated slot is a portable Porymap3D action. Keep loose source
 ## files outside this reserved folder so checkpoints contain only assignments.
+const Registry = preload("character_registry.gd")
 const FOLDER := "animations/mte"
 const PLAYER := ["Idle","Walk","Run","Battle entrance","Mach Bike","Acro Bike","Surf","Acro hop","Fishing cast","Fishing wait","Fishing bite","Surf cast","Surf wait","Surf bite","Sneak","Acro Bike wheelie","Acro Bike moving wheelie","Acro Bike bunny hop","Kyogre surface","Sharpedo surface","Wailmer surface","Custom Surf","Kyogre underwater","Sharpedo underwater","Dive"]
 const NPC := ["Idle","Conversation","Battle entrance","Walk"]
@@ -41,7 +42,7 @@ static func parse_path(path: String) -> Dictionary:
 		var entry := stem.get_slice("-",1)
 		if stem.count("-")==2 and entry.is_valid_int() and entry==str(int(entry)) and int(entry)>=0 and int(entry)<65536:
 			return {"card":true,"key":key,"entry":int(entry),"id":id,"label":key.capitalize()+"  /  Trainer "+entry+"  /  Slot "+slot}
-	elif (who=="hero" and id<=PLAYER.size()) or (who.begins_with("actor-") and who.trim_prefix("actor-") in ["guide","trainer","rival","nurse","shop","hero"] and id<=NPC.size()):
+	elif (who=="hero" and id<=PLAYER.size()) or (who.begins_with("actor-") and (who.trim_prefix("actor-") in Registry.BUILTIN or Registry.valid(who.trim_prefix("actor-"))) and id<=NPC.size()):
 		var title := "Player" if who=="hero" else "NPC "+who.trim_prefix("actor-").capitalize()
 		return {"card":false,"key":who,"art":who.replace("-",":"),"id":id,"label":title+"  /  "+(PLAYER if who=="hero" else NPC)[id-1]}
 	return {}

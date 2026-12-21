@@ -119,7 +119,9 @@ static func _paint_cells(surfaces: Array) -> Dictionary:
 	return cells
 
 func _glb(relative: String, rig = null, preview := "", painted := false) -> Dictionary:
-	var data := FileAccess.get_file_as_bytes(Context.root.path_join(relative))
+	return glb_bytes(FileAccess.get_file_as_bytes(Context.root.path_join(relative)),rig,preview,painted)
+
+func glb_bytes(data: PackedByteArray, rig = null, preview := "", painted := false) -> Dictionary:
 	if data.size() < 24 or data.decode_u32(0) != 0x46546c67 or data.decode_u32(4) != 2 or data.decode_u32(8) != data.size() or data.decode_u32(16) != 0x4e4f534a or data.decode_u32(12) > data.size()-20:
 		return _fail("Choose a self-contained GLB 2.0 file.")
 	var info = JSON.parse_string(data.slice(20,20+data.decode_u32(12)).get_string_from_utf8())
