@@ -136,7 +136,7 @@ func run() -> void:
 	stroke(road,"brush",Vector2i(1,1),Vector2i(1,2))
 	check(at(1,0)==codes[24] and at(1,1)==codes[2] and at(1,2)==codes[16],"T and vertical road")
 	stroke(road,"erase",Vector2i(1,0),Vector2i(1,0))
-	check(at(0,0)==codes[47] and at(2,0)==codes[47] and at(1,1)==codes[18],"Eraser reconnects neighbours")
+	check(at(0,0)==codes[47] and at(2,0)==codes[47] and at(1,1)==codes[18],"Eraser reconnects neighbors")
 	painter._history(false)
 	check(at(1,0)==codes[24] and at(1,1)==codes[2],"Undo whole stroke")
 	painter._history(true)
