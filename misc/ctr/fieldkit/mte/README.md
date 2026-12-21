@@ -33,6 +33,36 @@ The editor shows the base game and output type throughout the project. A new sta
 
 Both builds run MTE's C++ game without the source ROM. The importer reads 728 move profiles and can copy data from National numbers 1–807 into a roster of up to 512 species. The project supplies forms, artwork, encounters, layouts and story scripts.
 
+### Ultra Sun Ride Pager
+
+Open **Game Settings → Ride Pager** to unlock each action with a trainer victory, an item in the Bag, or **Available from start**. New rides start locked. Use permanent key items for unlocks that should last. Assign each ride its own GLB in **Game artwork → Ride Pager**. The player can call a ride without owning that species or teaching a field move.
+
+To load a private kit, extract it first. In **Game Settings → Import ride gear**, choose `ride-kit.json`. The importer checks all nine GLBs before changing assignments. It replaces seven mounts and two outfits and keeps the on-foot player, map rules and existing unlocks. Check **Ride Pager** and choose **Save settings**. To change the on-foot model separately, assign its GLB under **Game artwork → Player**.
+
+The two **Ride Wear** slots take complete clothed rider GLBs, including any helmet and accessories. Land covers Tauros, Stoutland, Mudsdale and Machamp. Water covers Lapras and Sharpedo. An empty slot uses the player. Dismounting restores the on-foot model. Charizard Glide draws the flight model during the transition. Choose a model containing both rider and mount if the rider should be visible on that flight.
+
+Use **Map Properties → Travel** to allow land rides, water rides, takeoff and landing. In **Field objects and crossings**, add rows to the map's list under `maps`. Coordinates count from zero at the upper left of the map. Place each object on a separate tile.
+
+| Ride | Map setup | In the field |
+| --- | --- | --- |
+| Tauros Charge | `["charge_rock",15,9]` on clear ground | Hold B and move into a breakable rock. |
+| Stoutland Search | `["hidden_item",12,8]` on a pickup event | Hold B to search within ten steps. Press A facing the item or standing on it. |
+| Lapras Paddle | Open water and optional `["fishing_spot",11,1]` | Face water and board. Face ripples and press A to fish from shore or Lapras. |
+| Charizard Glide | Mark a landing site and visit it first. | Choose an eligible destination on the lower screen. Press A to land early. |
+| Mudsdale Gallop | `["rough",16,9]` on clear ground | Cross rough tiles and dismount on ordinary ground. |
+| Sharpedo Jet | `["jet_rock",13,1]` on open water | Hold B to dash through a water rock. Switch to Lapras for fishing. |
+| Machamp Shove | `["shove_boulder",12,12]` on clear ground | Hold B and walk straight into a boulder. The next tile must be clear. |
+
+Use a `fish` encounter row and a `fishing_rod` item for fishing. The `rules` section accepts `fishing_rod` and `escape_rope`. To test fishing without the item, set `"fishing_rod": "allow"` in that section.
+
+Press **Y** or tap **Rides**, select a ride, then press **A**. Select the active ride again to dismount. **X** opens shortcut assignment. Press a direction or tap its name. Assigning the same direction again clears it. Use the Circle Pad to move when the D-pad is assigned. The save retains the active ride, four directions and changes to the current map's obstacles.
+
+Use **Seat** for the rider's vertical offset and **Size** for the model's longest dimension, both in tile units. Adjust **Forward** along the mount’s heading and **Lift** vertically. Negative values move the mount back or down. Start with a seat of zero for player clips that already include the height of the mount. **Paired** hides the separate player when the GLB includes a rider. The mount accepts embedded `Idle`, `Walk`, `Run` and `Action` clips. For Elio or Selene, name the player clips after the ride, such as `Tauros Idle`, `Tauros Move` and `Tauros Charge`. The player's artwork tooltip lists the recognized names.
+
+A private kit uses the format `mte-ride-gear-1`. Its JSON object contains `format` and `rides`. Each of `tauros`, `stoutland`, `lapras`, `charizard`, `mudsdale`, `sharpedo` and `machamp` needs four numbers under `rides`. Use `seat` from 0 to 4, `size` from 0.1 to 6 and `forward` and `lift` from −4 to 4. Give each mount’s GLB the corresponding lowercase name and place it next to the JSON with `land.glb` and `water.glb`. Keep extracted artwork in your local project.
+
+Ultra Sun uses standard lighting by default. Enable **Watercolor and ink** per model if desired. Supply the player, trainer, battle and ride GLBs separately. The terrain import only supplies field and battle scenery. The Omega Ruby field guide below applies to that game's projects.
+
 ### Ultra Sun battle setup
 
 - **Ultra Burst**. In **Stats & abilities**, link each eligible fused species to its **Ultra Burst form**. Assign Ultranecrozium Z under **Signature Z** on the destination record. Give the fused party member that crystal. In **Fight**, tap **Ultra Burst** or press **Y**, then select a move. The change happens before attacks. It persists through switches. Fainting reverts the form and the side has spent its Burst. A member with Photon Geyser can use Light That Burns the Sky from the next turn if Z-Power is still available.

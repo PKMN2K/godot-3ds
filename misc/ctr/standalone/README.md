@@ -28,7 +28,7 @@ godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- gamep
   "$NEW_PROJECT/project.mteproj" "$PRIVATE_OUTPUT"
 ```
 
-The copy receives new project and installation IDs. It keeps custom species keys, art, events and map geometry. A conflicting canonical move ID stops the copy. The command adds the Ultra Sun move profiles, selected species data and all eleven verified terrain assignments. Use the editor to review level-zero starting moves and abilities. Both Ultra Sun outputs require Gen 7. The compiler emits `MTS7` after any `MT40` tag, selects the advanced battle format and includes a Z-Power word per move. Ruby image settings are ignored during an Ultra Sun gameplay check.
+The copy receives new project and installation IDs. It keeps custom species keys, events and map geometry. When converting an Omega Ruby template, the staged copy drops assigned artwork, UI overrides, HOME Menu settings, movement clips, audio and field rules. Use a template without references to extra scenery or terrain brushes. Assign Ultra Sun artwork before running the gameplay check. The source project stays intact. A conflicting canonical move ID stops the copy. The command adds the Ultra Sun move profiles, selected species data and all eleven verified terrain assignments. Use the editor to review level-zero starting moves and abilities. Both Ultra Sun outputs require Gen 7. The compiler emits `MTS7` after any `MT40` tag, selects the advanced battle format and includes a Z-Power word per move. Ruby image settings are ignored during an Ultra Sun gameplay check.
 
 The private terrain importer reads field packs 1 and 298 from `a/0/8/2` and the palm from object pack 46 in `a/0/8/6`. It verifies the compressed members before decoding the materials. The boulder and palm keep their indexed model geometry. Fence, flowers and grass use field textures on simple panels. Ocean lighting and foam share a single texture. The compiler and gameplay check validate the finished brushes before packaging. Tag 4 selects the shared field and battle renderer in both modes. No commercial game executable is imported.
 
@@ -37,6 +37,18 @@ The private terrain importer reads field packs 1 and 298 from `a/0/8/2` and the 
 The optional signature section is followed by the `MTG7` marker on new Ultra Sun exports. The ability effect is followed by its Gen 7 ID (0 or 192–233). Species store a call rate, an SOS mode and one-based references for the regular and alternate allies, the Ultra Burst form and the ability form. A zero reference leaves the slot empty. The compiler and ARM runtime must be updated together. No raw structures or battle-only fields are added to save data.
 
 Run `make -C misc/ctr/standalone sun-checks` for the separate ARM11 battle test. Use the same private gameplay procedure below with `build/sun-checks`. Provide a small Ultra Sun project with all 728 moves, all 42 ability presets, a fused holder linked to its Ultra form with signature 923, a separate wild species with a nonzero call rate, Ultranecrozium Z, a typed Memory and an Adrenaline Orb. Use a neutral test opponent vulnerable to Normal moves with no automatic form or immunity effects. The driver checks turn sequencing, switches, fainting, SOS bonuses, scripted allies, ability interactions and the Z-Move presentation state. It temporarily assigns abilities and moves in memory. Check camera framing and touch input separately on both screens. Rebuild the production runtime before packaging Studio.
+
+### Gen 7 Ride Pager checks
+
+The optional `RID7` section comes before `MFA1` and contains seven fixed records in Ride Pager order. Each stores the item or trainer gate, art ID, seat, size, paired-model flag, forward offset and lift as seven 32-bit words. Dimensions and signed offsets use thousandths of a tile. The optional `MEQ7` marker immediately before the player art ID introduces land and water rider IDs. A zero uses the player. Both optional sections require Gen 7. Mobility checks use the Gen 7 profile even when loading an older world without this section. The controller uses the existing land and water permissions. See the [authoring guide](../fieldkit/mte/README.md#ultra-sun-ride-pager).
+
+The two CIA layouts share the same ARM11 controller. The save uses flag bit 15 to distinguish the pager, bits 0–8 for the current ride and two directions and bits 16–21 for the other two directions. Old saves retain progress. An older water save requires an unlocked water ride. The runtime validates the gates against the incoming inventory and trainer records before changing the player state.
+
+Build the separate diagnostic with `make -C misc/ctr/standalone ride-checks`. Copy makerom and bannertool beside `build/ride-checks/mte.elf`. Use that directory for `MTE_CTR_HOME` with the private gameplay check. Use two fresh Azahar profiles. Keep the diagnostic out of the Windows package.
+
+For the fixture, enable all rides, assign all seven mount GLBs, enable fishing and add a fish encounter. Include both Ride Wear GLBs with Tauros Idle and Lapras Idle on their respective rigs. Use two maps with land and water travel, takeoff and landing enabled, at least one trainer and one item. Start on the first map. Leave the second map unvisited. Keep a clear lane at (14,9) facing east, at (12,11) facing south and at (12,9) facing north. Place the six rows from the authoring guide plus another rough tile at (17,9). Provide an uncovered pickup at (12,8), clear ground at (12,13) and an open shoreline at y=2 facing water at y=1. Keep scripted events out of the test lanes.
+
+The checks exercise gating, touch controls, damage-free obstacle removal, blocked dismounts, item collection, fishing, saved state and visited destinations. The speed values are tuned for MTE's tile grid. Search uses a ten-step indicator. Ride speeds, camera timing and animation alignment have not been matched frame by frame to the cartridge.
 
 ### Gen 7 battle checks
 
@@ -60,7 +72,7 @@ Each map cell still uses four bytes. The first byte selects the artwork. IDs 1�
 
 ### Private UI gameplay checks
 
-Gen 6 gameplay tests use actual Omega Ruby Rev 2 field materials and props by default. Gen 7 tests require the verified Ultra Sun set and preserve the assigned UI. This applies to the field, trainer introductions and battle stages. An ordinary project build and a new empty project keep the author’s settings.
+Gen 6 gameplay tests use actual Omega Ruby Rev 2 field materials and props by default. Gen 7 tests require the verified Ultra Sun set. Use a private project with Ultra Sun models and the built-in text controls. A theme explicitly assigned to the project is checked and preserved. The test never loads UI from a Ruby image for Ultra Sun. This applies to the field, trainer introductions and battle stages. An ordinary project build and a new empty project keep the author’s settings.
 
 Use a private copy of your standalone trainer battle project with your own custom or Omega Ruby artwork. Assign images or models to the hero, trainers and their parties, and starters. Use a new output directory outside the project. Set `MTE_CTR_HOME` to the rebuilt tools above and `MTE_MAP_HOME` to MapWorkshop when reading a game image.
 

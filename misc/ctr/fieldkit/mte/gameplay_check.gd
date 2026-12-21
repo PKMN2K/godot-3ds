@@ -49,12 +49,13 @@ func run(args: PackedStringArray) -> String:
 	var error:=_check_battle()
 	if error: return error
 	var hero: Dictionary=Context.read_table("adventure").standalone.assets.hero
+	if sun and not hero.has("watercolor"): hero.watercolor=false
 	if hero.file.ends_with(".glb"):
 		var player:=Builder.Art.new().resolve(hero,"hero")
-		var defaults:=Builder.Motion.player_defaults(Context.root,hero,player)
+		var defaults:=Builder.Motion.player_defaults(Context.root,hero,player,"hero",sun)
 		print("Player on foot • ",Builder.Motion.player_walk_status(Context.root,defaults))
 		for id in defaults:
-			print("Player GLB • ",Builder.Motion.PLAYER[id-1]," • ",defaults[id])
+			print("Player GLB • ",(Builder.Motion.SUN_PLAYER if sun else Builder.Motion.PLAYER)[id-1]," • ",defaults[id])
 	var dest:=args[1].simplify_path()
 	if not dest.is_absolute_path() or dest.begins_with(Context.root+"/") or DirAccess.make_dir_absolute(dest)!=OK:
 		return "Use a new absolute output folder outside the project."
@@ -79,7 +80,13 @@ func run(args: PackedStringArray) -> String:
 		if error: return error
 	for key in prior:
 		if art.edits.get(key)!=prior[key]: return "Artwork unexpectedly replaced for "+key
-	for id in [0,2,4,6,10,11,16,18,63,64,67,68,69,70,79]:
+	# A clean Ultra Sun project uses the native text controls. Never require a
+	# theme from a different game to make a field or battle check runnable.
+	var required := [0,2,4,6,10,11,16,18,63,64,67,68,69,70,79]
+	if sun and prior.is_empty():
+		required.clear()
+		print("Ultra Sun • built-in controls, no UI image overrides.")
+	for id in required:
 		var key: String=Art.Slots.SLOTS[id][0]
 		if not art.edits.has(key): return "Supply your own "+art.slots[key].label+("." if sun else " or a Ruby image.")
 	for key in art.edits:

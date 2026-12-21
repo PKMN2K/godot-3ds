@@ -238,7 +238,7 @@ func _art(data: Dictionary,species: Dictionary,maps: Dictionary) -> bool:
 			return _fail("Missing terrain assignment " + slot)
 		asset_ids[slot] = entries.size()+1
 		entries.append(slot)
-	for slot in Project.slots(species):
+	for slot in Project.slots(species,field_actions.sun):
 		if data.assets.has(slot) and not slot.begins_with("tile:") and not HomeMenu.Art.SIZES.has(slot):
 			if large and slot.begins_with("species:"):
 				partners.append(slot)
@@ -374,9 +374,11 @@ func _map_cost(row: Dictionary, cells: PackedByteArray, bytes: int) -> void:
 	if field_terrain:
 		# Battle scenery can use brushes absent from the current field page.
 		for id in range(1,1+Project.TERRAIN.length()): selected[id]=true
+	for key in field_actions.rides:
+		if asset_ids.has("ride:"+key): selected[asset_ids["ride:"+key]]=true
 	for key in field_actions.mounts:
 		if asset_ids.has("mount:"+key): selected[asset_ids["mount:"+key]]=true
-	for slot in ["hero","hit:physical","hit:special"]:
+	for slot in ["hero","gear:land","gear:water","hit:physical","hit:special"]:
 		if asset_ids.has(slot): selected[asset_ids[slot]]=true
 	for event in row.events:
 		var actor := "actor:"+str(event.get("actor",""))
@@ -681,6 +683,7 @@ func _animations(data: Dictionary, files: PackedStringArray, defaults: Dictionar
 	for slot in groups:
 		var rig := Rig.new()
 		rig.player_defaults = defaults.get(slot,{})
+		rig.sun_field = field_actions.sun
 		var model := rig.load_model(data.assets[slot],"",slot.begins_with("species:"))
 		if large: actor_cost[asset_ids[slot]]=rig.influences.size()
 		if model.is_empty() or not rig.write(buffer,model,asset_ids[slot],groups[slot],large):
@@ -735,6 +738,12 @@ func _compile_world(stream: Large) -> bool:
 	var trainers := Context.read_table("trainers")
 	var field_issue := field_actions.setup(data,species,items,maps)
 	if field_issue: return _fail(field_issue)
+	if field_actions.sun:
+		# Imported Ultra Sun assets use their original colors unless the author opts in.
+		for slot in data.assets:
+			var binding: Dictionary = data.assets[slot]
+			if Project.character_glb(slot,binding.file) and not binding.has("watercolor"):
+				binding.watercolor = false
 	if species.size()>512 or moves.size()>1024 or items.size()>128 or trainers.size()>512:
 		return _fail("Native limits are 512 species, 1,024 moves, 128 items and 512 trainers.")
 	map_indices.clear()
@@ -743,12 +752,12 @@ func _compile_world(stream: Large) -> bool:
 	var clips := Motion.files(Context.root)
 	var defaults := {}
 	for role in data.assets:
-		if role!="hero" and not role.begins_with("actor:"): continue
+		if role!="hero" and not role.begins_with("gear:") and not role.begins_with("actor:") and not role.begins_with("ride:"): continue
 		var ref: Dictionary = data.assets[role]
 		if not ref.file.ends_with(".glb") or not ref.get("field_clips",true): continue
 		var entry := art.resolve(ref,role)
 		if entry.is_empty(): return _fail(role+" • "+art.error)
-		var actions := Motion.player_defaults(Context.root,ref,entry,role)
+		var actions: Dictionary = entry.ride_clips if role.begins_with("ride:") else Motion.player_defaults(Context.root,ref,entry,role,field_actions.sun)
 		if not actions.is_empty(): defaults[role] = actions
 	var has_motion: bool = not defaults.is_empty() or not clips.is_empty() or (not large and data.assets.values().any(func(ref): return ref.get("animated",false)))
 	audio = preload("audio_bank.gd").new()
@@ -822,6 +831,10 @@ func _compile_world(stream: Large) -> bool:
 		if not _object_library(data.assets): return false
 		_account("Scenery index")
 	var starter := species.keys().find(cfg.starters[0])
+	if field_actions.sun and (asset_ids.has("gear:land") or asset_ids.has("gear:water")):
+		_word(0x3751454d)
+		_word(asset_ids.get("gear:land",0))
+		_word(asset_ids.get("gear:water",0))
 	for value in [asset_ids.get("hero",0),asset_ids.get("cover",0),cfg.funds,starter,map_indices[cfg.home]]:
 		_word(value)
 	# Keep built-in type numbers fixed for status immunities and evolution.

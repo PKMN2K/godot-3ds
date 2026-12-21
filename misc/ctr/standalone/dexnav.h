@@ -66,6 +66,9 @@ static void observed(int id) {
 	search_level[id] = min2(999, search_level[id] + 1);
 }
 static void open_scanner(void) {
+	if (ultra_rules) {
+		return;
+	}
 	const Map *m = maps + game.map;
 	search.count = 0;
 	search.selected = 0;
@@ -319,6 +322,9 @@ static bool scent_available(void) {
 	return false;
 }
 static void lure_horde() {
+	if (ultra_rules) {
+		return;
+	}
 	const Map *m = maps + game.map;
 	int method = ground_method(cell(m, game.x, game.y));
 	int pool = pool_weight(m, method, HORDE_ROWS) ? HORDE_ROWS : ORDINARY_ROWS;
@@ -361,6 +367,9 @@ static int target_distance(void) {
 	return x * x + y * y;
 }
 static bool spontaneous_search(bool due) {
+	if (ultra_rules) {
+		return false;
+	}
 	if (search.active || !policy.enabled(AUTO_SEARCH) || !condition_met(policy.detector) || travel == 3) {
 		return false;
 	}
@@ -392,6 +401,9 @@ static bool spontaneous_search(bool due) {
 	return search.active;
 }
 static void tick_signal() {
+	if (ultra_rules) {
+		return;
+	}
 	if (!search.active) {
 		return;
 	}

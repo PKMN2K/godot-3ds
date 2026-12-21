@@ -169,7 +169,12 @@ func _load_form() -> void:
 	_choice(left,"Partner","species",cfg.starters[0],func(key): cfg.starters[0] = key)
 	_text(left,"Introduction",cfg,"intro",500)
 	_amount(left,"Funds",cfg,"funds",9999999)
-	_button(left,"Field rules, mounts and crossings",_field_script)
+	if Project.Battle.is_sun(cfg.standalone):
+		_button(left,"Ride Pager…",_ride_settings)
+		_button(left,"Import ride gear…",_choose.bind("gear"))
+		_button(left,"Field objects and crossings",_field_script)
+	else:
+		_button(left,"Field rules, mounts and crossings",_field_script)
 	fields.bag = _label(left,"Starting bag",true)
 	var items := Context.read_table("items")
 	for key in items:
@@ -178,7 +183,7 @@ func _load_form() -> void:
 	_label(right,"Game artwork",true)
 	slot = OptionButton.new()
 	slot.fit_to_longest_item = false
-	var slots := Project.slots(Context.read_table("species"))
+	var slots := Project.slots(Context.read_table("species"),Project.Battle.is_sun(cfg.standalone))
 	for key in slots:
 		slot.add_item(slots[key])
 		slot.set_item_metadata(slot.item_count-1,key)
@@ -200,7 +205,7 @@ func _load_form() -> void:
 	right.add_child(animate)
 	animate.toggled.connect(func(on):
 		var current: Dictionary = cfg.standalone.assets.get(_key(),{})
-		if _key()=="hero" or _key().begins_with("actor:"):
+		if _key()=="hero" or _key().begins_with("actor:") or _key().begins_with("ride:") or _key().begins_with("gear:"):
 			if on: current.erase("field_clips")
 			else: current.field_clips = false
 			_preview()
@@ -211,7 +216,7 @@ func _load_form() -> void:
 		status.text = "Save settings to keep the battle animation change.")
 	watercolor = CheckBox.new()
 	watercolor.text = "Watercolor and ink"
-	watercolor.tooltip_text = "On by default for character GLBs. Uncheck for standard lighting on this model."
+	watercolor.tooltip_text = "Use watercolor and ink on this model. Ultra Sun defaults to standard lighting."
 	right.add_child(watercolor)
 	watercolor.toggled.connect(func(on):
 		var current: Dictionary = cfg.standalone.assets.get(_key(),{})
@@ -403,8 +408,11 @@ func _preview() -> void:
 			preview.texture = ImageTexture.create_from_image(built_in.images[_key()])
 	if not current.is_empty():
 		if Project.character_glb(_key(),current.file):
+			if Project.Battle.is_sun(cfg.standalone) and not current.has("watercolor"):
+				current = current.duplicate()
+				current.watercolor = false
 			watercolor.show()
-			watercolor.set_pressed_no_signal(Project.character_watercolor(current))
+			watercolor.set_pressed_no_signal(current.get("watercolor",not Project.Battle.is_sun(cfg.standalone)))
 		var entry := art.resolve(current,_key())
 		if not entry.is_empty():
 			_show_image(entry)
@@ -419,11 +427,18 @@ func _preview() -> void:
 				animate.text = "Use battle animations (%d)" % clips.size() if clips.has(1) else "Requires a rig and 01 Idle action"
 				animate.tooltip_text = "\n".join(titles)
 			assigned.text = entry.get("name",current.file.get_file().left(12)+"."+current.file.get_extension())
-			if (_key()=="hero" or _key().begins_with("actor:")) and current.file.ends_with(".glb"):
-				var hero := _key()=="hero"
-				var defaults := Art.Motion.player_defaults(Context.root,current,entry,_key())
-				var titles: Array = Art.Motion.PLAYER if hero else Art.Motion.NPC
-				var conflicts: Dictionary = entry.player_duplicates if hero else entry.npc_duplicates
+			if _key().begins_with("ride:") and current.file.ends_with(".glb"):
+				animate.show()
+				animate.disabled = false
+				animate.text = "Use ride animations (%d)" % entry.ride_clips.size()
+				animate.tooltip_text = "GLB clips   /   Idle, Walk, Run, Action"
+				animate.set_pressed_no_signal(current.get("field_clips",true))
+			if (_key()=="hero" or _key().begins_with("gear:") or _key().begins_with("actor:")) and current.file.ends_with(".glb"):
+				var hero := _key()=="hero" or _key().begins_with("gear:")
+				var sun := Project.Battle.is_sun(cfg.standalone)
+				var defaults := Art.Motion.player_defaults(Context.root,current,entry,_key(),sun)
+				var titles: Array = Art.Motion.NPC if not hero else Art.Motion.SUN_PLAYER if sun else Art.Motion.PLAYER
+				var conflicts: Dictionary = entry.npc_duplicates if not hero else entry.sun_duplicates if sun else entry.player_duplicates
 				var list := PackedStringArray(["Trainer animations override embedded actions."])
 				for i in titles.size():
 					var path := Art.Motion.FOLDER+"/%s-%d.p3a"%[_key().replace(":","-"),i+1]
@@ -431,7 +446,7 @@ func _preview() -> void:
 					if conflicts.has(i+1): source = "Multiple matches, assign one"
 					if FileAccess.file_exists(Context.root.path_join(path)): source = "Project assignment"
 					list.append(titles[i]+"  ·  "+source)
-				if hero: assigned.text = "GLB  ·  "+Art.Motion.player_walk_status(Context.root,defaults)
+				if _key()=="hero": assigned.text = "GLB  ·  "+Art.Motion.player_walk_status(Context.root,defaults)
 				assigned.tooltip_text = "\n".join(list)
 				animate.show()
 				animate.disabled = false
@@ -452,8 +467,10 @@ func _bind(binding: Dictionary) -> void:
 	var prior: Dictionary = cfg.standalone.assets.get(_key(),{})
 	if Project.character_glb(_key(),binding.file) and prior.has("watercolor") and not binding.has("watercolor"):
 		binding.watercolor = prior.watercolor
-	if (_key()=="hero" or _key().begins_with("actor:")) and binding.file.ends_with(".glb") and prior.has("field_clips") and not binding.has("field_clips"):
+	if (_key()=="hero" or _key().begins_with("actor:") or _key().begins_with("ride:") or _key().begins_with("gear:")) and binding.file.ends_with(".glb") and prior.has("field_clips") and not binding.has("field_clips"):
 		binding.field_clips = prior.field_clips
+	if Project.Battle.is_sun(cfg.standalone) and Project.character_glb(_key(),binding.file) and not binding.has("watercolor"):
+		binding.watercolor = false
 	var entry := art.resolve(binding,_key())
 	if entry.is_empty():
 		status.text = art.error
@@ -473,13 +490,80 @@ func _reset_slot() -> void:
 	_preview()
 	status.text = "Default restored. Save settings to keep this change."
 
+func _ride_settings() -> ConfirmationDialog:
+	const Field = preload("field_actions.gd")
+	var popup := ConfirmationDialog.new()
+	popup.title = "Ultra Sun   /   Ride Pager"
+	popup.dialog_hide_on_ok = false
+	var body := VBoxContainer.new()
+	popup.add_child(body)
+	_label(body,"Assign a GLB under Game artwork. Select Paired if it includes the rider.")
+	var grid := GridContainer.new()
+	grid.columns = 7
+	body.add_child(grid)
+	for title in ["Ride","Unlock","Seat","Size","Forward","Lift","Paired"]: _label(grid,title,true)
+	var choices := {"deny":"Locked","allow":"Available from start"}
+	var items := Context.read_table("items")
+	for key in items: choices[key] = "Item   /   "+items[key].name
+	var trainers := Context.read_table("trainers")
+	for key in trainers: choices["won/"+key] = "Defeat   /   "+trainers[key].get("name",key)
+	var rows := {}
+	for id in Field.RIDES:
+		var row: Dictionary = cfg.standalone.get("field",{}).get("rides",{}).get(id,{})
+		_label(grid,Field.RIDES[id])
+		var gate := OptionButton.new()
+		gate.custom_minimum_size.x = 215
+		gate.fit_to_longest_item = false
+		for key in choices:
+			gate.add_item(choices[key])
+			gate.set_item_metadata(gate.item_count-1,key)
+			if key==row.get("unlock","deny"): gate.select(gate.item_count-1)
+		grid.add_child(gate)
+		var controls := [gate]
+		for prop in ["seat","size","forward","lift"]:
+			var value := SpinBox.new()
+			value.step = 0.001
+			value.min_value = 0 if prop=="seat" else 0.1 if prop=="size" else -4
+			value.max_value = 6 if prop=="size" else 4
+			value.value = row.get(prop,0.55 if prop=="seat" else 1.5 if prop=="size" else 0.0)
+			grid.add_child(value)
+			controls.append(value)
+		var paired := CheckBox.new()
+		paired.button_pressed = row.get("paired",false)
+		grid.add_child(paired)
+		controls.append(paired)
+		rows[id] = controls
+	var issue := _label(body,"")
+	popup.confirmed.connect(func():
+		var copy: Dictionary = cfg.standalone.duplicate(true)
+		if not copy.has("field"): copy.field = {}
+		copy.field.rides = {}
+		for id in rows:
+			var inputs: Array = rows[id]
+			copy.field.rides[id] = {"unlock":inputs[0].get_selected_metadata(),"seat":inputs[1].value,"size":inputs[2].value,"forward":inputs[3].value,"lift":inputs[4].value,"paired":inputs[5].button_pressed}
+		issue.text = preload("field_actions.gd").new().setup(copy,Context.read_table("species"),items,Context.read_table("maps"))
+		if issue.text.is_empty():
+			cfg.standalone.field = copy.field
+			status.text = "Ride Pager updated. Save settings to keep these changes."
+			popup.hide()
+	)
+	add_child(popup)
+	popup.visibility_changed.connect(func():
+		if not popup.visible: popup.queue_free()
+	)
+	popup.popup_centered()
+	return popup
+
 func _field_script() -> void:
 	var popup := ConfirmationDialog.new()
 	popup.title = "Standalone field actions"
 	var body := VBoxContainer.new()
 	popup.add_child(body)
 	var hint := Label.new()
-	hint.text = "An empty section keeps the defaults. Rules accept an item ID, won/trainer_id, allow or deny.\nMaps use local tiles from the top left. See Field actions in the standalone guide."
+	if Project.Battle.is_sun(cfg.standalone):
+		hint.text = "Use local tile coordinates for charge_rock, shove_boulder, rough, jet_rock,\nfishing_spot or hidden_item. Hidden items also need a pickup at that tile."
+	else:
+		hint.text = "An empty section keeps the defaults. Rules accept an item ID, won/trainer_id, allow or deny.\nMaps use local tiles from the top left. See Field actions in the standalone guide."
 	body.add_child(hint)
 	var edit := CodeEdit.new()
 	edit.custom_minimum_size = Vector2(560,310)
@@ -534,6 +618,9 @@ func _choose(kind: String) -> void:
 	dialog.current_file = ""
 	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	match kind:
+		"gear":
+			dialog.title = "Choose ride-kit.json beside the nine extracted GLB files"
+			dialog.add_filter("*.json","Ride gear")
 		"ultra":
 			dialog.title = "Choose Ultra Sun for all 11 field and battle brushes"
 			dialog.add_filter("*.3ds,*.cci","Ultra Sun")
@@ -554,7 +641,52 @@ func _choose(kind: String) -> void:
 				dialog.add_filter("blender.exe","Blender executable")
 	dialog.popup_centered_ratio(0.8)
 
+func _import_gear(path: String) -> String:
+	const Field = preload("field_actions.gd")
+	if not Project.Battle.is_sun(cfg.standalone): return "Ride gear requires an Ultra Sun project."
+	var file := FileAccess.open(path,FileAccess.READ)
+	if not file or file.get_length()>16384: return "Select a readable ride-kit.json."
+	var manifest = JSON.parse_string(file.get_as_text())
+	if not manifest is Dictionary or manifest.get("format")!="mte-ride-gear-1" or not manifest.get("rides") is Dictionary or manifest.rides.size()!=Field.RIDES.size():
+		return "Choose an MTE ride kit with seven mount settings."
+	var copy: Dictionary = cfg.standalone.duplicate(true)
+	if not copy.has("field"): copy.field = {}
+	var rides: Dictionary = copy.field.get("rides",{})
+	var slots := {"land":"gear:land","water":"gear:water"}
+	for id in Field.RIDES:
+		var row = manifest.rides.get(id)
+		if not row is Dictionary or row.size()!=4 or not row.has_all(["seat","size","forward","lift"]):
+			return "Check the mount settings for "+id+"."
+		row.unlock = rides.get(id,{}).get("unlock","deny")
+		rides[id] = row
+		slots[id] = "ride:"+id
+	copy.field.rides = rides
+	var issue := Field.new().setup(copy,Context.read_table("species"),Context.read_table("items"),Context.read_table("maps"))
+	if issue: return issue
+	var folder := DirAccess.open(path.get_base_dir())
+	for key in slots:
+		var name: String = key+".glb"
+		if not folder or folder.is_link(name) or not folder.file_exists(name):
+			return "Extract the complete kit. Missing or linked file  /  "+name
+	var bindings := {}
+	for key in slots:
+		var result := Project.add_asset(path.get_base_dir().path_join(key+".glb"))
+		if not result.has("path"): return result.error
+		var binding := {"file":result.path,"watercolor":false}
+		if art.resolve(binding,slots[key]).is_empty(): return key+".glb  /  "+art.error
+		bindings[slots[key]] = binding
+	# Keep the form and all existing assignments intact until every file has loaded.
+	cfg.standalone.field = copy.field
+	cfg.standalone.assets.merge(bindings,true)
+	return ""
+
 func _selected(path: String) -> void:
+	if action=="gear":
+		status.text = _import_gear(path)
+		if status.text.is_empty():
+			_preview()
+			status.text = "Seven equipped mounts and both Ride Wear outfits assigned. Check Ride Pager unlocks and save settings."
+		return
 	if action=="ultra":
 		var issue := preload("ultra_terrain.gd").assign(cfg.standalone,path)
 		if issue:

@@ -121,6 +121,10 @@ static void set_travel(int next, bool acro) {
 		travel_noise();
 	}
 	int before = travel;
+	if (ultra_rules && next != 4) {
+		pager.active = ON_FOOT;
+		pager.action = false;
+	}
 	travel = next;
 	if (next != 4) {
 		surf_rider = -1;
@@ -154,7 +158,7 @@ static int next_surfer(int from, int delta) {
 }
 static bool can_board(void) {
 	int x = game.x + face_dx[face], z = game.y + face_dz[face];
-	return !step && travel != 4 && next_surfer(-1, 1) >= 0 && cell(maps + game.map, game.x, game.y)->reserved < 2 && terrain_here() < SLIP_E && can_enter(x, z, true) && cell(maps + game.map, x, z)->reserved == 1;
+	return !step && travel != 4 && (ultra_rules ? can_launch() : next_surfer(-1, 1) >= 0) && cell(maps + game.map, game.x, game.y)->reserved < 2 && terrain_here() < SLIP_E && can_enter(x, z, true) && cell(maps + game.map, x, z)->reserved == 1;
 }
 static void board(int slot) {
 	if (eligible(USE_SURF, slot) && can_board()) {
@@ -164,6 +168,12 @@ static void board(int slot) {
 	}
 }
 static void event_travel(int command) {
+	if (ultra_rules) {
+		if (command == 13 && !step && travel != 4 && !feature_at(game.x, game.y, ROUGH_GROUND)) {
+			set_travel(0, false);
+		}
+		return;
+	}
 	const Map *m = maps + game.map;
 	if (command == 12) {
 		board(next_surfer(-1, 1));
@@ -284,7 +294,10 @@ static void ride_step(float dx, float dz, float pressure) {
 		} else {
 			steer_towards(desired, bike);
 		}
-		if (bike) {
+		if (riding()) {
+			float target = ride_speed() * fminf(1.f, fmaxf(.24f, pressure));
+			walk.speed = fminf(target, walk.speed + 1.6f);
+		} else if (bike) {
 			// Rev 2 CycleMachMove / CycleDirtMove, in field units per tick.
 			walk.speed = acro_bike ? 6.6f : 9.f;
 			lean = fminf(.17453293f, fmaxf(-.17453293f, remainderf(walk.course - walk.heading, 6.28318531f)));
@@ -296,6 +309,8 @@ static void ride_step(float dx, float dz, float pressure) {
 		} else {
 			walk.speed = surf_limit();
 		}
+	} else if (riding()) {
+		walk.speed = 0;
 	} else if (bike) {
 		walk.speed = !acro_bike && walk.speed >= .7875f ? walk.speed * .75f : 0;
 	} else {
@@ -426,6 +441,14 @@ static void advance_step(int tag) {
 }
 static void field_tick(uint32_t held, circlePosition pad) {
 	bool continuous = walk.moving;
+	pager.action = riding() && (held & KEY_B);
+	if (ultra_rules) {
+		for (int i = 0; i < 4; i++) {
+			if (pager.keys[i]) {
+				held &= ~pager_keys[i];
+			}
+		}
+	}
 	walk.moving = walk.sneaking = false;
 	if (!(held & KEY_B) && !walk.trick) {
 		walk.wheelie = 0;
@@ -440,7 +463,7 @@ static void field_tick(uint32_t held, circlePosition pad) {
 		float x = pad.dx, z = -pad.dy;
 		float pressure = sqrtf(x * x + z * z) / 156.f;
 		int dx = !!(held & KEY_DRIGHT) - !!(held & KEY_DLEFT), dz = !!(held & KEY_DDOWN) - !!(held & KEY_DUP);
-		if (travel || slope(tag)) {
+		if (riding() || travel || slope(tag)) {
 			if (pressure < .28f) {
 				x = dx;
 				z = dz;
@@ -453,7 +476,7 @@ static void field_tick(uint32_t held, circlePosition pad) {
 				advance_step(tag);
 				return;
 			}
-			if (travel) {
+			if (riding() || travel) {
 				if (!acro_bike || !(held & KEY_B)) {
 					walk.wheelie = 0;
 				} else if (walk.wheelie < 16) {

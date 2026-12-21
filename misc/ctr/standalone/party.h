@@ -395,7 +395,7 @@ static void make_save(FieldSave *save) {
 	// Retain the sizes and checksums of all nested saves. Bits 0..9 are
 	// travel, 10..12 direction (+1), 13..14 light and item acquisition,
 	// 16..21 shortcuts and 22..29 the Repel ID (+1).
-	save->version |= quick_items << 16;
+	save->version = ultra_rules ? pack_pager() : save->version | (quick_items << 16);
 	save->version |= ((face + 1u) << 10) | (unsigned(illuminated) << 13) | (unsigned(had_share) << 14);
 	if (field_log.repel) {
 		save->version |= unsigned(repel_item + 1) << 22;
@@ -414,12 +414,12 @@ static bool restore_field(const FieldSave *save, u64 bytes, const AtlasSave *atl
 	const Snapshot *data = &history->party;
 	const Progress *p = &data->meta;
 	bool current = bytes == sizeof(FieldSave);
-	unsigned version = current ? save->version & 1023u : 1;
-	unsigned shortcuts = current ? (save->version >> 16) & 63u : 0;
+	unsigned version = current && !ultra_rules ? save->version & 1023u : 1;
+	unsigned shortcuts = current && !ultra_rules ? (save->version >> 16) & 63u : 0;
 	int direction = current ? (save->version >> 10) & 7 : 0;
 	int rep = current ? int(save->version >> 22) - 1 : -1;
 	int center_id = current ? int(unsigned(save->log.repel) >> 10) - 1 : -1;
-	if (direction > 4 || center_id >= num_maps || rep >= num_items || (rep >= 0 && items[rep].effect != REPEL) || (current && (save->version & 0x8000))) {
+	if (direction > 4 || center_id >= num_maps || rep >= num_items || (rep >= 0 && items[rep].effect != REPEL) || (current && !ultra_rules && (save->version & 0x8000))) {
 		return false;
 	}
 	if (shortcuts > 63 || __builtin_popcount(shortcuts) > 4) {
@@ -509,8 +509,16 @@ static bool restore_field(const FieldSave *save, u64 bytes, const AtlasSave *atl
 		}
 	}
 	bool afloat = at->reserved == 1 || (at->reserved > 1 && rider >= 0);
+	Pager loaded = {};
+	if (ultra_rules) {
+		if (!unpack_pager(loaded, current ? save->version : 0, *p, at)) {
+			return false;
+		}
+		afloat = water_ride(loaded.active);
+		pager = loaded;
+	}
 	quick_items = shortcuts;
-	surf_rider = afloat ? (rider < 0 ? pending.team[0].id : rider) : -1;
+	surf_rider = !ultra_rules && afloat ? (rider < 0 ? pending.team[0].id : rider) : -1;
 	game = *p;
 	reset_features();
 	roster = pending;

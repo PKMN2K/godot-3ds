@@ -41,13 +41,13 @@ static struct {
 } fishing;
 static const char *rod_name(int rod) {
 	static const Text rods[] = { "Old Rod", "Good Rod", "Super Rod" };
-	return rods[rod - FISH];
+	return ultra_rules ? "Fishing Rod" : rods[rod - FISH];
 }
 static void break_cast_chain(void) {
 	fishing.chain = 0;
 }
 static int bonus_rolls(int chain) {
-	return 2 * min2(chain, 20);
+	return ultra_rules ? 0 : 2 * min2(chain, 20);
 }
 static void fishing_rolls(Partner *p) {
 	// new_member already made the first check. The current hook is
@@ -60,6 +60,15 @@ static bool open_water(int x, int y) {
 	return in_map(game.map, x, y) && cell(maps + game.map, x, y)->reserved;
 }
 static int available_rods(void) {
+	if (ultra_rules) {
+		if (pager.active != ON_FOOT && pager.active != LAPRAS) {
+			return 0;
+		}
+		if (!feature_at(game.x + face_dx[face], game.y + face_dz[face], FISHING_SPOT)) {
+			return 0;
+		}
+		return unlocked(USE_OLD) && encounter_weight(maps + game.map, FISH) ? 1 : 0;
+	}
 	if (travel == 4 && (areas[game.map].underwater || !mount_for(surf_rider)->fish)) {
 		return 0;
 	}
@@ -115,7 +124,7 @@ static void start_cast(int rod) {
 		set_travel(0, false);
 	}
 	fishing.rod = rod;
-	fishing.distance = open_water(game.x + 2 * face_dx[face], game.y + 2 * face_dz[face]) ? 2 : 1;
+	fishing.distance = !ultra_rules && open_water(game.x + 2 * face_dx[face], game.y + 2 * face_dz[face]) ? 2 : 1;
 	fishing.wait = bite_wait(roll(7));
 	fishing.start = motion_clock;
 	fishing.bite = false;
@@ -191,7 +200,9 @@ static void reel(uint32_t down) {
 		missed_cast("The catch slipped away.");
 	} else if (pull) {
 		if (meet_wild(fishing.rod, false)) {
-			fishing.chain = min2(9999, fishing.chain + 1);
+			if (!ultra_rules) {
+				fishing.chain = min2(9999, fishing.chain + 1);
+			}
 		} else {
 			missed_cast("Not even a nibble...");
 		}

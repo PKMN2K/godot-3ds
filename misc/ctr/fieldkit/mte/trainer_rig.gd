@@ -18,6 +18,7 @@ var influences := PackedByteArray()
 var battle := false
 var actions := {}
 var player_defaults := {}
+var sun_field := false
 
 func _fail(message: String) -> bool:
 	error = message
@@ -206,6 +207,7 @@ func write(buffer: StreamPeerBuffer, model: Dictionary, id: int, files: Array, s
 		right = names.find("RHandEX")
 	var rod := names.find("FishingGrip")
 	if rod<0: rod = names.find("LHandEX")
+	if rod<0 and sun_field: rod = names.find("RHand")
 	for assignment in assignments:
 		var id_slot: int
 		var path: String
@@ -226,7 +228,7 @@ func write(buffer: StreamPeerBuffer, model: Dictionary, id: int, files: Array, s
 			clip = Motion.read_clip(Context.root.path_join(path),names)
 			if clip.is_empty(): return _fail("Invalid samples or mismatched joints in "+path+". Reassign the action to this model.")
 			samples = clip.size()/names.size()
-		var bike := not battle and id_slot in [5,6,8,16,17,18] and left>=0 and right>=0
+		var bike := not sun_field and not battle and id_slot in [5,6,8,16,17,18] and left>=0 and right>=0
 		var fishing := not battle and id_slot>=9 and id_slot<=14 and rod>=0
 		var extra := samples*12 if fishing else 0
 		if not stream and buffer.get_size()+samples*names.size()*48+8+extra>WORLD_LIMIT: return _fail("Shorten the clips to fit the 20 MiB world limit.")

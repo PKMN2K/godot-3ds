@@ -113,16 +113,18 @@ func _refresh() -> void:
 	clips.clear()
 	clear.disabled = true
 	var key := _key()
+	var sun := source.is_empty() and Project.Battle.is_sun(Context.read_table("adventure").get("standalone",{}))
 	var prefix := key+"-"+str(int(entry.value))+"-" if source else key+"-"
 	if source:
 		details.text = "Choose an existing trainer bank from the attached image. The male player uses overworld entry 172 (walk 3) and battle entry 27 (first send-out 7)."
 	else:
-		details.text = "Slots    •    "+"    /    ".join(Motion.PLAYER if key=="hero" else Motion.NPC)
+		details.text = "Slots    •    "+"    /    ".join(Motion.NPC if key!="hero" else Motion.SUN_PLAYER if sun else Motion.PLAYER)
 		details.text += "\nAssign a skinned GLB under Assets → Game artwork. Use up to 96 bones and 10 seconds per clip."
 	for path in Motion.files(Context.root):
 		if not path.get_file().begins_with(prefix): continue
 		var slot := Motion.parse_path(path)
 		if slot.is_empty(): continue
+		if sun and key=="hero": slot.label = "Player  /  "+Motion.SUN_PLAYER[slot.id-1]
 		var data := Motion.header(FileAccess.open(Context.root.path_join(path),FileAccess.READ),not source.is_empty())
 		var note := "%s    ·    %d samples" % [data.name,data.frames] if data else "Invalid file"
 		var n := clips.add_item("  "+slot.label+"    /    "+note)

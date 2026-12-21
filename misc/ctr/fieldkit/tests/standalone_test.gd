@@ -74,6 +74,64 @@ func check_field_settings() -> void:
 	check(native.image(PackedByteArray([1,2,3])).is_empty(),"Reject non-ELF launchers")
 	check(native.expand(PackedByteArray([1,2,3,4,5,6,7,8]),8).is_empty(),"Reject invalid compressed code")
 
+func check_rides() -> void:
+	const Field = preload("res://mte/field_actions.gd")
+	const Motion = preload("res://mte/motion_data.gd")
+	var field := Field.new()
+	var rides := {"tauros":{"unlock":"allow","size":1.8,"seat":0.75},"lapras":{"unlock":"permit","paired":true}}
+	var row := {"battle_generation":7,"assets":{},"field":{"rides":rides}}
+	var species := {"kyogre":{"name":"Test"}}
+	var items := {"balance_badge":{},"permit":{},"fishing_rod":{},"old_rod":{}}
+	var maps := {"pier":{"bounds":[5,4,9,5],"events":[{"kind":"pickup","at":[5.5,4.5]}]}}
+	check(field.setup(row,species,items,maps).is_empty(),"Ultra Sun ride gates")
+	check(field.mounts.is_empty() and not field.rules[0] and field.rules[9]==3,"Only the Gen 7 rod")
+	check(field.rides.tauros==[-1,750,1800,0,0,0] and field.rides.lapras==[2,550,1500,1,0,0],"Seat, size, item and paired settings")
+	check(field.rides.charizard[0]==0,"Unconfigured rides start locked")
+	var menu := Project.slots(species,true)
+	check(menu.has("ride:lapras") and menu.has("gear:water") and menu.has("gear:land") and not menu.has("mount:kyogre"),"Separate ride artwork")
+	check(not Project.slots(species).has("ride:lapras"),"Other profiles retain their own artwork")
+	var titles := PackedStringArray(["Idle","Walk","Tauros Idle","Sharpedo Jet","Acro Bike","Dive"])
+	check(Motion.player_clips(titles,false,{},true)=={1:"Idle",2:"Walk",5:"Tauros Idle",25:"Sharpedo Jet"},"Gen 7 animation names")
+	for invalid in [{"unknown":{}},{"lapras":{"unlock":"unknown"}},{"tauros":{"size":-1}},{"machamp":{"paired":1}},{"tauros":{"seat":"low"}},{"mudsdale":{"other":1}}]:
+		row.field.rides = invalid
+		check(not field.setup(row,species,items,maps).is_empty(),"Reject invalid ride")
+	row.field.rides = rides
+	row.field.rules = {"surf":"allow"}
+	check(not field.setup(row,species,items,maps).is_empty(),"Reject HM bypass")
+	row.field.erase("rules")
+	row.field.maps = {"pier":[["hidden_item",0,0],["rough",1,0],["jet_rock",2,0],["fishing_spot",3,0]]}
+	var cells := PackedByteArray([1,0,0,0,1,0,0,0,5,0,1,1,5,0,1,1])
+	check(field.setup(row,species,items,maps).is_empty() and field.paint("pier",cells,4,1,maps).is_empty(),"Ride features and local pickup coordinates")
+	var bytes := StreamPeerBuffer.new()
+	field.write(bytes,{"ride:tauros":15},species.keys(),maps.keys())
+	check(bytes.data_array.decode_u32(0)==Field.PAGER and bytes.data_array.decode_s32(4)==-1 and bytes.data_array.decode_u32(8)==15 and bytes.data_array.decode_u32(200)==Field.MAGIC,"Ride field binary order")
+	maps.pier.events.clear()
+	check(not field.paint("pier",cells,4,1,maps).is_empty(),"Hidden pickup requires an item event")
+	maps.pier.events.append({"kind":"pickup","at":[5.5,4.5]})
+	cells[11] = 0
+	check(not field.paint("pier",cells,4,1,maps).is_empty(),"Jet rocks require water")
+	row.field.maps.pier=[["dive",0,0,"pier",2,0]]
+	check(not field.setup(row,species,items,maps).is_empty(),"No Dive in Gen 7")
+	row.battle_generation=6
+	check(not field.setup(row,species,items,maps).is_empty(),"No Ride Pager in Gen 6")
+	var root := ProjectSettings.globalize_path("user://sun-template-"+str(Time.get_ticks_usec()))
+	DirAccess.make_dir_recursive_absolute(root+"/models")
+	DirAccess.make_dir_recursive_absolute(root+"/"+Motion.FOLDER)
+	var filename := "models/"+"a".repeat(64)+".glb"
+	var clip := Motion.FOLDER+"/hero-5.p3a"
+	DirAccess.make_dir_recursive_absolute(root+"/data")
+	DirAccess.make_dir_recursive_absolute(root+"/opening")
+	var logo := "opening/"+"b".repeat(64)+".png"
+	var theme := preload("res://mte/ui_art.gd").FILE
+	for path in [filename,clip,logo,theme]:
+		var sample := FileAccess.open(root+"/"+path,FileAccess.WRITE)
+		sample.close()
+	var template := {"home_menu":{},"assets":{"icon":{"file":logo},"hero":{"file":filename},"actor:trainer":{"file":filename}},"field":{"rules":{"fly":"allow"}}}
+	check(Project.prepare_sun_copy(template,root).is_empty() and template.assets.is_empty() and not template.has("field"),"Separate artwork and legacy gates in the new copy")
+	check(not FileAccess.file_exists(root+"/"+filename) and not FileAccess.file_exists(root+"/"+clip),"Remove only staged character files")
+	check(not template.has("home_menu") and not FileAccess.file_exists(root+"/"+logo) and not FileAccess.file_exists(root+"/"+theme),"No template icon or UI carried into Ultra Sun")
+	for suffix in ["/models","/"+Motion.FOLDER,"/animations","/opening","/data",""]: DirAccess.remove_absolute(root+suffix)
+
 func check_ultra_terrain() -> void:
 	var field := preload("res://mte/ultra_terrain.gd")
 	check(field.DIGESTS.size()==11 and field.ROLES.size()==11,"All field material slots")
@@ -171,6 +229,7 @@ func check_ultra_battles() -> void:
 	check(z.item_issue({"held":"memory","effect":"hold"})!="","RKS memory needs a type")
 
 func check_frame_rate(page, store) -> void:
+	check_rides()
 	check_ultra_battles()
 	check_ultra_moves()
 	check_ultra_terrain()
@@ -208,10 +267,25 @@ func check_frame_rate(page, store) -> void:
 		var sun := settings.duplicate(true)
 		sun.standalone.battle_generation = 7
 		sun.standalone.base_product = "CTR-P-A2AA"
+		check(not page._import_gear("user://missing-gear.json").is_empty(),"No Ultra Sun gear in Omega Ruby")
 		check(not store.save_independent(sun,settings),"Cannot change the active project's source game")
 		check(store._json(Context.table_path("adventure"),sun),"Write Ultra Sun fixture")
 		page._load_form()
 		check(page.fields.battle_generation.text.ends_with("Gen 7"),"Ultra Sun always shows Gen 7")
+		var pager: ConfirmationDialog = page._ride_settings()
+		pager.confirmed.emit()
+		check(page.cfg.standalone.get("field",{}).get("rides",{}).size()==7,"All seven pager rows apply from the editor")
+		var before_kit: Dictionary = page.cfg.duplicate(true)
+		var missing := "user://missing-gear-"+str(Time.get_ticks_usec())+".json"
+		var kit_rows := {}
+		for id in page.cfg.standalone.field.rides:
+			kit_rows[id] = {"size":2.0,"forward":0.1,"lift":-0.1,"seat":0}
+		check(store._json(missing,{"format":"mte-ride-gear-1","rides":kit_rows}),"Create incomplete kit")
+		check(page._import_gear(missing).contains("land.glb") and page.cfg==before_kit,"Incomplete kit leaves assignments intact")
+		kit_rows.tauros.unlock = "allow"
+		check(store._json(missing,{"format":"mte-ride-gear-1","rides":kit_rows}),"Create invalid kit")
+		check(page._import_gear(missing).contains("tauros") and page.cfg==before_kit,"Kits cannot change unlocks")
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(missing))
 		check(not store.save_independent(settings,sun),"Cannot save a Gen 6 profile over Ultra Sun")
 		for inline_data in [true,false]:
 			var stream := Build.Large.new()

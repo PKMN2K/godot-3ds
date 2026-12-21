@@ -4,7 +4,14 @@ extends RefCounted
 const RULES := {"surf":"balance_badge","fly":"feather_badge","cut":"stone_badge","rock_smash":"dynamo_badge",
 	"strength":"heat_badge","waterfall":"rain_badge","dive":"mind_badge","mach_bike":"mach_bike",
 	"acro_bike":"acro_bike","old_rod":"old_rod","good_rod":"good_rod","super_rod":"super_rod","escape_rope":"escape_rope"}
-const OBJECTS := ["cut","rock_smash","strength","waterfall","dive","surface","bridge_ew","bridge_ns"]
+const OBJECTS := ["cut","rock_smash","strength","waterfall","dive","surface","bridge_ew","bridge_ns",
+	"rough","fishing_spot","jet_rock","hidden_item"]
+const RIDES := {"tauros":"Tauros Charge","stoutland":"Stoutland Search","lapras":"Lapras Paddle",
+	"charizard":"Charizard Glide","mudsdale":"Mudsdale Gallop","sharpedo":"Sharpedo Jet","machamp":"Machamp Shove"}
+const PAGER := 0x37444952
+const Battle = preload("battle_data.gd")
+var rides := {}
+var sun := false
 const MAGIC := 0x3141464d
 const Context = preload("context.gd")
 var rules := PackedInt32Array()
@@ -14,6 +21,8 @@ var submerged := {}
 var options := preload("field_defaults.gd").new()
 
 func setup(data: Dictionary, species: Dictionary, items: Dictionary, maps: Dictionary) -> String:
+	sun = Battle.is_sun(data)
+	rides.clear()
 	rules.clear()
 	pages.clear()
 	mounts.clear()
@@ -21,12 +30,48 @@ func setup(data: Dictionary, species: Dictionary, items: Dictionary, maps: Dicti
 	var script = data.get("field",{})
 	if not script is Dictionary: return "Field settings must be an object."
 	for section in script:
-		if not section in ["rules","mounts","maps","defaults","zones"] or not script[section] is Dictionary: return "Unknown or invalid field section "+str(section)
+		if (not section in ["rules","mounts","maps","defaults","zones"] and not (sun and section=="rides")) or not script[section] is Dictionary: return "Unknown or invalid field section "+str(section)
 	var custom: Dictionary = script.get("rules",{})
+	if sun:
+		var entries: Dictionary = script.get("rides",{})
+		for id in entries:
+			if not RIDES.has(id) or not entries[id] is Dictionary: return "Unknown or invalid ride "+str(id)
+		for id in RIDES:
+			var row: Dictionary = entries.get(id,{})
+			for key in row:
+				if key not in ["unlock","seat","size","paired","forward","lift"]: return "Unknown ride setting for "+id
+			var gate = row.get("unlock","deny")
+			var seat = row.get("seat",0.55)
+			var size = row.get("size",1.5)
+			var paired = row.get("paired",false)
+			if not gate is String or not paired is bool or typeof(seat) not in [TYPE_FLOAT,TYPE_INT] or typeof(size) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(seat) or not is_finite(size) or seat<0 or seat>4 or size<0.1 or size>6:
+				return "Check unlock, seat, paired and size for "+id
+			var code := items.keys().find(gate)+1
+			if gate=="allow": code = -1
+			elif gate=="deny": code = 0
+			elif gate.begins_with("won/"):
+				var index := Context.read_table("trainers").keys().find(gate.substr(4))
+				if index<0: return "Check trainer for "+id
+				code = 256+index
+			elif not code: return "Unknown unlock for "+id
+			rides[id] = [code,roundi(seat*1000),roundi(size*1000),int(paired)]
+			for axis in ["forward","lift"]:
+				var amount = row.get(axis,0.0)
+				if typeof(amount) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(amount) or absf(amount)>4: return "Invalid "+axis+" for "+id
+				rides[id].append(roundi(amount*1000))
+		for key in custom:
+			if key not in ["fishing_rod","escape_rope"]: return "Ultra Sun uses the Ride Pager for field travel."
+		custom = custom.duplicate()
+		if custom.has("fishing_rod"):
+			custom.old_rod = custom.fishing_rod
+			custom.erase("fishing_rod")
 	for name in custom:
 		if not RULES.has(name): return "Unknown field rule "+str(name)
 	for name in RULES:
-		var key = custom.get(name,RULES[name])
+		if sun and name not in ["old_rod","escape_rope"]:
+			rules.append(0)
+			continue
+		var key = custom.get(name,"fishing_rod" if sun and name=="old_rod" else RULES[name])
 		var code := items.keys().find(key)+1
 		if custom.has(name):
 			if key=="allow": code = -1
@@ -37,10 +82,12 @@ func setup(data: Dictionary, species: Dictionary, items: Dictionary, maps: Dicti
 				code = 256+winner
 			elif not code: return "Unknown item for "+name
 		rules.append(code)
+	if sun and not script.get("mounts",{}).is_empty(): return "Use Ride Pager artwork and seat settings for Ultra Sun."
 	var seats: Dictionary = script.get("mounts",{})
 	for key in seats:
 		if not species.has(key) or not seats[key] is Dictionary: return "Check Surf mount "+str(key)
 	for key in species:
+		if sun: break
 		var slot := "mount:"+str(key)
 		var number := int(data.get("pokedex",{}).get(key,{}).get("number",0))
 		var kind := [0,382,319,320].find(number)
@@ -62,9 +109,13 @@ func setup(data: Dictionary, species: Dictionary, items: Dictionary, maps: Dicti
 		for row in rows:
 			if not row is Array or row.size()<3: return "Incomplete field object on "+key
 			var kind := OBJECTS.find(row[0])
+			if sun and row[0] in ["charge_rock","shove_boulder"]:
+				kind = 1 if row[0]=="charge_rock" else 2
+			if (not sun and kind>=8) or (sun and kind in [0,3,4,5]):
+				return "Field object does not match the game generation on "+key
 			var puzzle: bool = kind==1 and row.size()==4 and row[3]=="puzzle"
 			if puzzle: row = row.slice(0,3)
-			if kind<0 or row.size() != [3,3,3,4,6,6,4,4][kind]: return "Check field object "+str(row)
+			if kind<0 or row.size() != [3,3,3,4,6,6,4,4,3,3,3,3][kind]: return "Check field object "+str(row)
 			for i in range(1,row.size()):
 				if i==3 and kind in [4,5]:
 					if not maps.has(row[i]): return "Unknown Dive destination on "+key
@@ -86,7 +137,7 @@ func paint(key: String, cells: PackedByteArray, w: int, h: int, maps: Dictionary
 	var used := {}
 	for row in pages.get(key,[]):
 		var kind: int = row[0]
-		var length: int = row[3] if kind>=6 else (row[2]-row[3]+1 if kind==3 else 1)
+		var length: int = row[3] if kind in [6,7] else (row[2]-row[3]+1 if kind==3 else 1)
 		if length<1 or (kind==3 and length<2): return "Check bridge length or waterfall top on "+key
 		for i in length:
 			var x: int = row[1]+(i if kind==6 else 0)
@@ -94,9 +145,20 @@ func paint(key: String, cells: PackedByteArray, w: int, h: int, maps: Dictionary
 			var at := (y*w+x)*4
 			if x>=w or y>=h or used.has(at) or cells[at+1]>=12: return "Field object overlaps or leaves "+key
 			used[at] = true
-			if kind>=3 and cells[at+3]!=1: return "Paint open water below "+str(OBJECTS[kind])+" on "+key
-			if kind<3 and cells[at+2]: return "Use clear ground below "+str(OBJECTS[kind])+" on "+key
-			if kind>=6:
+			if kind in [3,4,5,6,7,9,10] and cells[at+3]!=1: return "Paint open water below "+str(OBJECTS[kind])+" on "+key
+			if kind in [0,1,2,8,11] and (cells[at+2] or cells[at+3]): return "Use clear ground below "+str(OBJECTS[kind])+" on "+key
+			if sun:
+				var permissions: Dictionary = maps[key].get("world",{})
+				if kind in [1,2,8] and not permissions.get("cycle",true): return "Enable land rides on "+key
+				if kind in [9,10] and not permissions.get("surf",true): return "Enable water rides on "+key
+			if kind==11:
+				var map: Dictionary = maps[key]
+				var found := false
+				for ev in map.get("events",[]):
+					if ev.kind=="pickup" and floori(ev.at[0]-map.bounds[0])==x and floori(ev.at[1]-map.bounds[1])==y:
+						found = true
+				if not found: return "Place a pickup on the hidden item tile on "+key
+			if kind in [6,7]:
 				cells[at+3] = kind-4
 				cells[at+2] = 0
 	for source in pages:
@@ -108,7 +170,12 @@ func paint(key: String, cells: PackedByteArray, w: int, h: int, maps: Dictionary
 	return options.paint(key,cells,w,h,submerged.has(key))
 
 func write(buffer: StreamPeerBuffer, ids: Dictionary, species: Array, maps: Array) -> void:
-	if pages.is_empty() and mounts.is_empty() and rules.count(0)==rules.size() and options.empty(): return
+	if sun:
+		buffer.put_u32(PAGER)
+		for key in rides:
+			var row: Array = rides[key]
+			for value in [row[0],ids.get("ride:"+key,0),row[1],row[2],row[3],row[4],row[5]]: buffer.put_32(value)
+	if not sun and pages.is_empty() and mounts.is_empty() and rules.count(0)==rules.size() and options.empty(): return
 	buffer.put_u32(MAGIC)
 	for value in rules: buffer.put_32(value)
 	buffer.put_u32(mounts.size())
@@ -123,8 +190,9 @@ func write(buffer: StreamPeerBuffer, ids: Dictionary, species: Array, maps: Arra
 	for key in regions:
 		buffer.put_u32(maps.find(key))
 		buffer.put_u32(int(submerged.has(key)))
-		var objects: Array = pages.get(key,[]).filter(func(row): return row[0]<6)
+		var objects: Array = pages.get(key,[]).filter(func(row): return row[0] not in [6,7])
 		buffer.put_u32(objects.size())
 		for row in objects:
-			for value in row: buffer.put_u32(value)
+			buffer.put_u32(row[0]-2 if row[0]>=8 else row[0])
+			for i in range(1,6): buffer.put_u32(row[i])
 	options.write(buffer,maps)

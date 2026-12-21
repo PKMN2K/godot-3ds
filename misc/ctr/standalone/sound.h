@@ -328,6 +328,7 @@ static void pump_sound(void) {
 		next = (next + 1) % QUEUE;
 	}
 }
+static bool riding();
 static void map_music(bool entering) {
 	int *set = themes[game.map];
 	sound_map = game.map;
@@ -335,7 +336,8 @@ static void map_music(bool entering) {
 		return;
 	}
 	int hour = (osGetTime() / 3600000) % 24;
-	int id = set[travel ? travel : (hour >= 6 && hour < 18 ? 1 : 2)];
+	int id = set[travel ? travel : riding() ? 3
+											: (hour >= 6 && hour < 18 ? 1 : 2)];
 	if (!id) {
 		id = set[0];
 	}

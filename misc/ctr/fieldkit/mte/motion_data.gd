@@ -3,6 +3,11 @@ extends RefCounted
 ## files outside this reserved folder so checkpoints contain only assignments.
 const FOLDER := "animations/mte"
 const PLAYER := ["Idle","Walk","Run","Battle entrance","Mach Bike","Acro Bike","Surf","Acro hop","Fishing cast","Fishing wait","Fishing bite","Surf cast","Surf wait","Surf bite","Sneak","Acro Bike wheelie","Acro Bike moving wheelie","Acro Bike bunny hop","Kyogre surface","Sharpedo surface","Wailmer surface","Custom Surf","Kyogre underwater","Sharpedo underwater","Dive"]
+# Same fixed-width action table, with independent names for the Ultra Sun player.
+const SUN_PLAYER := ["Idle","Walk","Run","Battle entrance","Tauros Idle","Stoutland Idle","Lapras Idle","Mudsdale Idle",
+	"Fishing cast","Fishing wait","Fishing bite","Lapras cast","Lapras wait","Lapras bite","Sharpedo Idle","Machamp Idle",
+	"Tauros Move","Stoutland Move","Lapras Move","Mudsdale Move","Sharpedo Move","Machamp Move",
+	"Tauros Charge","Stoutland Search","Sharpedo Jet"]
 const NPC := ["Idle","Conversation","Battle entrance","Walk"]
 const MAX_FRAMES := 301
 const MAX_BONES := 96
@@ -48,7 +53,7 @@ static func parse_path(path: String) -> Dictionary:
 
 # Match field names, never raw battle numbers or arbitrary substrings. An
 # unqualified pedal cycle can serve both bikes unless a specific one exists.
-static func player_clips(titles: PackedStringArray, npc := false, conflicts := {}) -> Dictionary:
+static func player_clips(titles: PackedStringArray, npc := false, conflicts := {}, sun := false) -> Dictionary:
 	var found := {}
 	var ambiguous := {}
 	var aliases := {"stand":1,"walking":2,"running":3,"mach bike pedal":5,"acro bike pedal":6,
@@ -57,6 +62,9 @@ static func player_clips(titles: PackedStringArray, npc := false, conflicts := {
 		"sharpedo surface a":20,"sharpedo underwater a":24,
 		"bike":0,"biking":0,"bicycle":0,"cycle":0,"ride bike":0,"bike pedal":0,"pedal":0}
 	for i in PLAYER.size(): aliases[PLAYER[i].to_lower()] = i+1
+	if sun:
+		aliases = {"stand":1,"walking":2,"running":3}
+		for i in SUN_PLAYER.size(): aliases[SUN_PLAYER[i].to_lower()] = i+1
 	if npc:
 		aliases = {"stand":1,"talk":2,"talking":2,"walking":4}
 		for i in NPC.size(): aliases[NPC[i].to_lower()] = i+1
@@ -83,9 +91,9 @@ static func player_clips(titles: PackedStringArray, npc := false, conflicts := {
 
 # Explicit project clips take priority one slot at a time. Never create or
 # overwrite assignment files while previewing or compiling the project.
-static func player_defaults(root: String, ref: Dictionary, entry: Dictionary, role := "hero") -> Dictionary:
+static func player_defaults(root: String, ref: Dictionary, entry: Dictionary, role := "hero", sun := false) -> Dictionary:
 	if not ref.get("field_clips",true): return {}
-	var result: Dictionary = entry.get("player_clips" if role=="hero" else "npc_clips",{}).duplicate()
+	var result: Dictionary = entry.get("npc_clips" if role!="hero" and not role.begins_with("gear:") else "sun_clips" if sun else "player_clips",{}).duplicate()
 	for id in result.keys():
 		if FileAccess.file_exists(root.path_join(FOLDER).path_join("%s-%d.p3a"%[role.replace(":","-"),id])):
 			result.erase(id)

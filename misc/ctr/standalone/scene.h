@@ -479,6 +479,16 @@ static int prepare_meshes(void) {
 		const Map *map = &maps[game.map];
 		select_objects(map);
 		used[player] = true;
+		for (int id : ride_wear) {
+			if (id) {
+				used[id] = true;
+			}
+		}
+		for (const RideProfile &ride : rides) {
+			if (ride.art) {
+				used[ride.art] = true;
+			}
+		}
 		for (int i = 0; i < num_species; i++) {
 			if (mounts[i].art) {
 				used[mounts[i].art] = true;
@@ -935,6 +945,19 @@ static int field_clip(const TrainerMotion *rig, bool hero, bool speaking) {
 			} else if (walk.trick && rig->slot[ACRO_HOP].samples) {
 				slot = ACRO_HOP;
 			}
+		} else if (riding()) {
+			// SUN_PLAYER slots in motion_data.gd. Glide changes maps without a walking pose.
+			static const int idle[] = { 1, 5, 6, 7, 1, 8, 15, 16 };
+			static const int move[] = { 1, 17, 18, 19, 1, 20, 21, 22 };
+			static const int action[] = { 0, 23, 24, 0, 0, 0, 25, 0 };
+			int id = pager.active;
+			slot = idle[id];
+			if (walk.moving && rig->slot[move[id]].samples) {
+				slot = move[id];
+			}
+			if (pager.action && action[id] && rig->slot[action[id]].samples) {
+				slot = action[id];
+			}
 		} else if (travel == 4) {
 			int pose = mount_for(surf_rider)->pose;
 			int ride = (int[]){ SURF_RIDE, KYOGRE_RIDE, SHARPEDO_RIDE, WAILMER_RIDE, CUSTOM_RIDE }[pose];
@@ -996,9 +1019,9 @@ static void draw_person(int id, int style, float x, float y, float z, float faci
 			float sample = (float)(elapsed % ((uint64_t)(n - 1) * SYSCLOCK_ARM11)) / SYSCLOCK_ARM11;
 			if (slot >= FISH_CAST && slot <= SURF_BITE) {
 				sample = fishing_sample(slot, n);
-			} else if (slot == ACRO_HOP || slot == BUNNY_HOP) {
+			} else if (!riding() && (slot == ACRO_HOP || slot == BUNNY_HOP)) {
 				sample = (n - 1) * (1.f - (float)step / stepTicks);
-			} else if (style == 0 && slot != 1 && slot != SURF_RIDE && slot < KYOGRE_RIDE && slot != WHEELIE) {
+			} else if (!riding() && style == 0 && slot != 1 && slot != SURF_RIDE && slot < KYOGRE_RIDE && slot != WHEELIE) {
 				sample = .5f * (n - 1) * walk.cycle;
 			}
 			if (draw_skinned(id, slot, sample, x, y, z, facing, TRAINER_SCALE)) {
@@ -1345,7 +1368,7 @@ static void bridge_piece(const Map *m, const Cell *c, int x, int z) {
 static void field_props(const Map *m) {
 	for (int i = 0; i < areas[game.map].count; i++) {
 		const Feature *f = active_objects + i;
-		if (f->kind < 0) {
+		if (f->kind < 0 || f->kind == HIDDEN_ITEM) {
 			continue;
 		}
 		float x = f->x, z = f->y;
@@ -1371,7 +1394,14 @@ static void field_props(const Map *m) {
 			taper(x, y, z, .12f, .12f, .55f, .10f, 0x8a5737);
 			puff(x, y + .66f, z, .42f, .5f, .42f, 0x64ad52, 2);
 			puff(x, y + .98f, z, .28f, .33f, .28f, 0xa6d764, 2);
-		} else if (f->kind == ROCK || f->kind == BOULDER) {
+		} else if (f->kind == ROUGH_GROUND) {
+			for (int i = -1; i <= 1; i++) {
+				for (int j = -1; j <= 1; j++) {
+					float h = .09f + .036f * ((i + j + 3) % 3);
+					puff(x + .32f * i, y + .035f, z + .32f * j, .18f, h, .17f, i == j ? 0xab8055 : 0x886753, 1);
+				}
+			}
+		} else if (f->kind == ROCK || f->kind == BOULDER || f->kind == JET_ROCK) {
 			bool large = f->kind == BOULDER;
 			puff(x, y + .23f, z, .44f, large ? .56f : .30f, .42f, large ? 0x797586 : 0xb98a65, 2);
 			if (!large) {
@@ -1538,7 +1568,7 @@ static void event_shapes(const Map *m, float player_x, float player_z) {
 			ring(x, k - .16f, z, 0, 0, x, k, z, .103f, .103f, 0x45e7d8, .99f, 2);
 			ring(x, k, z, .103f, .103f, x, k + .16f, z, 0, 0, 0xb0ffff, 1.12f, 2);
 		} else if (v->kind == PICKUP) {
-			if (!picked(j)) {
+			if (!picked(j) && !hidden_pickup(v)) {
 				shadow(x, y, z, .31f);
 				box(x, y, z, .36f, .32f, .34f, 0xff9f31);
 				box(x, y + .26f, z, .41f, .08f, .39f, 0xffd864);
@@ -1600,7 +1630,7 @@ static void fishing_gear(const Map *m, float x, float height, float z) {
 	float arc = fminf(1.20f, tz * .77f);
 	float forward = arc * cosf(angle), up = arc * sinf(angle);
 	Point grip = pt(.22f, .66f + lift * .35f, .31f);
-	const TrainerMotion *rig = motions + player;
+	const TrainerMotion *rig = motions + field_player();
 	const int slot = field_clip(rig, true, false);
 	const TrainerClip *clip = rig->slot + slot;
 	if (clip->grip || clip->grip_at) {
@@ -1647,6 +1677,29 @@ static void fishing_gear(const Map *m, float x, float height, float z) {
 	transform(x, height, z, walk.heading, 1);
 	sendBatch(start, &paper);
 }
+static void draw_ride(const RideProfile &profile, float x, float y, float z, float angle, bool moving, bool fast, bool action) {
+	int id = profile.art;
+	const TrainerMotion &rig = motions[id];
+	int slot = 1;
+	if (moving && rig.slot[2].samples) {
+		slot = 2;
+	}
+	if (fast && rig.slot[3].samples) {
+		slot = 3;
+	}
+	if (action && rig.slot[4].samples) {
+		slot = 4;
+	}
+	int count = rig.slot[slot].samples;
+	float size = profile.size * .001f;
+	if (count > 1) {
+		float sample = (float)(motion_clock % ((uint64_t)(count - 1) * SYSCLOCK_ARM11)) / SYSCLOCK_ARM11;
+		if (draw_skinned(id, slot, sample, x, y, z, angle, size)) {
+			return;
+		}
+	}
+	place_mesh(id, x, y, z, angle, size);
+}
 static void world_view(void) {
 	const Map *m = maps + game.map;
 	float x = mode == TITLE ? game.x : walk.x, z = mode == TITLE ? game.y : walk.z;
@@ -1668,7 +1721,12 @@ static void world_view(void) {
 				orbit, pitch, walk.view.distance / 18.f, 3.73205081f);
 	}
 	// Reserve geometry for the lead and interface even on saturated maps.
-	int reserve = motions[player].bones ? max2(12500, meshes[player].n + 6) : 12500;
+	int rider = field_player();
+	int reserve = motions[rider].bones ? max2(12500, meshes[rider].n + 6) : 12500;
+	int mount_art = rides[mode == GLIDE ? CHARIZARD : pager.active].art;
+	if (mount_art && motions[mount_art].bones) {
+		reserve += meshes[mount_art].n;
+	}
 	if (travel) {
 		reserve += 2400;
 	}
@@ -1690,7 +1748,46 @@ static void world_view(void) {
 		sendBatch(start, &paper);
 	}
 	vertexLimit = CAPACITY - 6;
-	if (travel == 4) {
+	if (mode == GLIDE) {
+		float t = fminf(1.f, (clock_ms - glide_start) / 1200.f);
+		float rise = t * t * (3.f - 2.f * t);
+		float along = (t - .28f) * 4.f;
+		draw_ride(rides[CHARIZARD], x + along * cosf(orbit), height + .1f + rise * 4.f, z - along * sinf(orbit), orbit + 1.97f, true, false, false);
+		return;
+	}
+	if (riding()) {
+		const RideProfile &profile = rides[pager.active];
+		bool water = water_ride(pager.active);
+		if (walk.crossing) {
+			height += .36f * sinf((float)step * TAU * .5f / stepTicks);
+		}
+		if (water) {
+			int start = cursor3d;
+			Mount wake = generic_mount;
+			wake.art = profile.art;
+			surf_board(&wake);
+			transform(x, height, z, walk.heading, 1);
+			sendBatch(start, &paper);
+			height += .03f * sinf(clock_ms * .004f);
+		}
+		if (profile.art) {
+			if (!water && walk.moving) {
+				height += .035f * fabsf(sinf(walk.cycle * TAU));
+			}
+			bool fast = pager.action && (pager.active == TAUROS || pager.active == SHARPEDO);
+			float shift = profile.forward * .001f;
+			draw_ride(profile, x + sinf(walk.heading) * shift, height + profile.lift * .001f, z + cosf(walk.heading) * shift, walk.heading, walk.moving, walk.moving && fast, pager.action || mode == FISHING);
+			if (profile.paired) {
+				if (mode == FISHING) {
+					fishing_gear(m, x, height + profile.seat * .001f, z);
+				}
+				return;
+			}
+			height += profile.seat * .001f;
+		} else if (water) {
+			height += .16f;
+		}
+	} else if (travel == 4) {
 		if (walk.crossing) {
 			height += .36f * sinf((float)step * TAU * .5f / stepTicks);
 		}
@@ -1718,8 +1815,8 @@ static void world_view(void) {
 	if (mode == FISHING) {
 		fishing_gear(m, x, height, z);
 	}
-	float stride = !travel && walk.moving ? sinf(walk.cycle * TAU * .5f) : 0;
-	draw_person(player, 0, x, height, z, walk.heading, stride, fabsf(stride), false);
+	float stride = !riding() && !travel && walk.moving ? sinf(walk.cycle * TAU * .5f) : 0;
+	draw_person(rider, 0, x, height, z, walk.heading, stride, fabsf(stride), false);
 }
 
 static float unit(float t) {

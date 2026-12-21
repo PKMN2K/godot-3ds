@@ -74,7 +74,26 @@ static void enter_map(int id, int x, int y, bool first);
 static Feature *pending_object;
 static int pending_action;
 static bool press_boulder(int dx, int dy) {
-	if (!strength_on || travel || field_user(USE_STRENGTH, -1, 1) < 0) {
+	if (ultra_rules) {
+		if (!pager.action || !has_ride(pager.active) || abs(dx) + abs(dy) != 1) {
+			return false;
+		}
+		Feature *target = object_at(game.x + dx, game.y + dy);
+		if (!target) {
+			return false;
+		}
+		if ((target->kind == ROCK && pager.active == TAUROS) || (target->kind == JET_ROCK && pager.active == SHARPEDO)) {
+			target->kind = -1;
+			if (can_enter(target->x, target->y, water_ride(pager.active))) {
+				return true;
+			}
+			target->kind = pager.active == TAUROS ? ROCK : JET_ROCK;
+			return false;
+		}
+		if (pager.active != MACHAMP || travel) {
+			return false;
+		}
+	} else if (!strength_on || travel || field_user(USE_STRENGTH, -1, 1) < 0) {
 		return false;
 	}
 	Feature *f = object_at(game.x + dx, game.y + dy);
@@ -125,6 +144,25 @@ static bool can_use_object(const Feature *f, int action, int slot = -1) {
 	return slot < 0 ? field_user(action, -1, 1) >= 0 : eligible(action, slot);
 }
 static bool ask_field_move(int requested = -1, int slot = -1) {
+	if (ultra_rules) {
+		const Feature *at = object_at(game.x + face_dx[face], game.y + face_dz[face]);
+		if (!at || requested >= 0) {
+			return false;
+		}
+		int id = at->kind == ROCK ? TAUROS : at->kind == JET_ROCK ? SHARPEDO
+				: at->kind == BOULDER							  ? MACHAMP
+				: at->kind == ROUGH_GROUND						  ? MUDSDALE
+																  : ON_FOOT;
+		if (!id) {
+			return false;
+		}
+		if (pager.active == id) {
+			say(ride_names[id], ride_help[id], FIELD);
+		} else {
+			open_pager(id);
+		}
+		return true;
+	}
 	Feature *f = object_at(game.x, game.y);
 	if (!f || f->kind < DEEP) {
 		f = object_at(game.x + face_dx[face], game.y + face_dz[face]);

@@ -232,6 +232,7 @@ static Species species[MAX_SPECIES];
 static Item items[MAX_ITEMS];
 static int art_count, num_maps, num_items, num_species, num_trainers, num_moves, home, player, cover;
 static Text title, player_name, intro;
+static int ride_wear[2];
 static Progress game;
 // Tag 4 means a complete field and battle set. Both card families use these slots.
 static bool ruby_terrain;
@@ -578,6 +579,20 @@ static int load_world(void) {
 			return 0;
 		}
 	}
+	memset(ride_wear, 0, sizeof ride_wear);
+	if (ultra_rules && end_data - cursor >= 4) {
+		uint32_t marker;
+		memcpy(&marker, cursor, 4);
+		if (marker == 0x3751454d) {
+			word();
+			for (int &id : ride_wear) {
+				id = bounded(0, art_count);
+				if (ground_kind[id]) {
+					return 0;
+				}
+			}
+		}
+	}
 	player = bounded(0, art_count);
 	cover = bounded(0, art_count);
 	if (ground_kind[cover] || ground_kind[player]) {
@@ -919,6 +934,8 @@ static int move_for(int id, int level, int i) {
 static int roll(int limit);
 static int face;
 #include "field_defaults.h"
+#include "ride_pager.h"
+
 #include "party.h"
 
 // Access checks use the current party and its save layout.
@@ -1182,6 +1199,8 @@ enum { TITLE,
 	BOX,
 	PARTY,
 	ATLAS,
+	RIDE_PAGER,
+	GLIDE,
 	SHORE,
 	RODS,
 	FISHING,
@@ -1276,7 +1295,7 @@ static int can_enter(int x, int y, bool afloat) {
 		return 0;
 	}
 	Feature *ob = object_at(x, y);
-	if (ob && (ob->kind < FALLS || (ob->kind == FALLS && y < ob->y && y > ob->to))) {
+	if (ob && (ob->kind < FALLS || ob->kind == JET_ROCK || (ob->kind == ROUGH_GROUND && pager.active != MUDSDALE) || (ob->kind == FALLS && y < ob->y && y > ob->to))) {
 		return 0;
 	}
 	if (to->reserved ? (afloat ? !(m->flags & SURF_OK) : to->reserved == 1) : to->wall || (afloat && areas[game.map].underwater)) {
@@ -1284,7 +1303,7 @@ static int can_enter(int x, int y, bool afloat) {
 	}
 	for (int j = 0; j < m->n; j++) {
 		const Event *v = m->events + j;
-		if (v->x == x && v->y == y && same_level(v, afloat) && v->kind != WARP && !(v->kind == PICKUP && picked(j))) {
+		if (v->x == x && v->y == y && same_level(v, afloat) && v->kind != WARP && !hidden_pickup(v) && !(v->kind == PICKUP && picked(j))) {
 			return 0;
 		}
 	}
@@ -1388,7 +1407,7 @@ static void interact(void) {
 		if (d > 2) {
 			continue;
 		}
-		if (x == dx[face] && y == dy[face]) {
+		if ((x == dx[face] && y == dy[face]) || (!d && hidden_pickup(v))) {
 			d = -1;
 		} else if (!(v->range & 512)) {
 			continue;
@@ -1402,12 +1421,19 @@ static void interact(void) {
 		if (ask_field_move()) {
 			return;
 		}
+		if (ultra_rules && cast_line()) {
+			return;
+		}
 		if (can_board()) {
+			if (ultra_rules) {
+				open_pager(has_ride(LAPRAS) ? LAPRAS : SHARPEDO);
+				return;
+			}
 			shore_slot = next_surfer(-1, 1);
 			mode = SHORE;
 			return;
 		}
-		if (cast_line()) {
+		if (!ultra_rules && cast_line()) {
 			return;
 		}
 	}
@@ -1475,6 +1501,10 @@ static void locate(void) {
 	} else if (travel != 3 || !(m->flags & BIKE_OK)) {
 		travel = 0;
 	}
+	if (ultra_rules && travel != 4 && (water_ride(pager.active) || !(m->flags & BIKE_OK))) {
+		pager.active = ON_FOOT;
+		pager.action = false;
+	}
 	if (travel != 4) {
 		surf_rider = -1;
 	}
@@ -1536,13 +1566,19 @@ static int atlas_next(int start, int step) {
 	}
 	return -1;
 }
+#include "ride_menu.h"
 static void atlas_input(uint32_t down, int tx, int ty) {
 	const Map *m = maps + game.map;
 	int first = destination / ATLAS_PAGE * ATLAS_PAGE;
 	bool paged = num_maps > ATLAS_PAGE;
 	if (down & KEY_TOUCH) {
 		if (ty >= 196) {
-			down |= (uint32_t[]){ KEY_A, KEY_X, KEY_Y, KEY_R, KEY_L, KEY_B }[bound(tx * 6 / 320, 0, 5)];
+			if (ultra_rules) {
+				down |= tx < 106 ? KEY_A : tx < 213 ? KEY_X
+													: KEY_B;
+			} else {
+				down |= (uint32_t[]){ KEY_A, KEY_X, KEY_Y, KEY_R, KEY_L, KEY_B }[bound(tx * 6 / 320, 0, 5)];
+			}
 		} else if (paged && ty < 31) {
 			down |= tx < 58 ? KEY_UP : tx >= 262 ? KEY_DOWN
 												 : KEY_SELECT;
@@ -1567,7 +1603,7 @@ static void atlas_input(uint32_t down, int tx, int ty) {
 		int stop = atlas_next(destination, 1);
 		if (stop < 0) {
 			fly_only = false;
-			say("World Map", "Visit a Fly landing site first.", ATLAS);
+			say("World Map", "Visit a landing site first.", ATLAS);
 		} else {
 			destination = stop;
 		}
@@ -1592,19 +1628,26 @@ static void atlas_input(uint32_t down, int tx, int ty) {
 		int to = down & KEY_X ? m->return_map : destination;
 		if ((down & KEY_X) ? !(m->flags & ROPE_OK) : !(m->flags & FLY_OUT)) {
 			say(m->name, down & KEY_X ? "Escape Rope is disabled here." : "You cannot fly from here.", ATLAS);
-		} else if ((down & KEY_X) ? !unlocked(USE_ROPE) : field_user(USE_FLY, -1, 1) < 0) {
-			say(m->name, (down & KEY_X) ? "You need an Escape Rope." : "Unlock Fly and bring a partner that knows it.", ATLAS);
+		} else if ((down & KEY_X) ? !unlocked(USE_ROPE) : ultra_rules ? !has_ride(CHARIZARD)
+																	  : field_user(USE_FLY, -1, 1) < 0) {
+			say(m->name, (down & KEY_X) ? "You need an Escape Rope." : ultra_rules ? "Unlock Charizard Glide first."
+																				   : "Unlock Fly and bring a partner that knows it.",
+					ATLAS);
 		} else if (!(down & KEY_X) && (!(maps[to].flags & FLY_IN) || !map_visited(to))) {
 			say(maps[to].name, "Choose a visited landing site.", ATLAS);
 		} else if (to == game.map) {
 			say(m->name, "You are already here.", ATLAS);
 		} else if (down & KEY_X) {
 			mode = ESCAPE_CONFIRM;
+		} else if (ultra_rules && rides[CHARIZARD].art) {
+			glide_start = clock_ms;
+			pager.action = false;
+			mode = GLIDE;
 		} else {
-			travel = 0;
+			set_travel(0, false);
 			enter_map(to, maps[to].x, maps[to].y, false);
 		}
-	} else if (down & (KEY_Y | KEY_R | KEY_L)) {
+	} else if (!ultra_rules && (down & (KEY_Y | KEY_R | KEY_L))) {
 		bool surf = down & KEY_L, acro = down & KEY_R;
 		if (rail(terrain_here())) {
 			say(m->name, "Ride off the rail before changing travel.", ATLAS);
@@ -1889,10 +1932,13 @@ static void input(uint32_t held, int tx, int ty) {
 			}
 			heldOrbit = 0;
 		}
-		if (!step && !slope(terrain_here()) && maps[game.map].ne && ((down & KEY_SELECT) || ((down & KEY_TOUCH) && ty >= 0 && ty < 30 && tx >= 150))) {
+		if (!ultra_rules && !step && !slope(terrain_here()) && maps[game.map].ne && ((down & KEY_SELECT) || ((down & KEY_TOUCH) && ty >= 0 && ty < 30 && tx >= 150))) {
 			prior = held;
 			open_scanner();
 			return;
+		}
+		if (ultra_rules && (down & KEY_TOUCH) && ty >= 0 && ty < 30 && tx >= 150) {
+			down = (down & ~KEY_TOUCH) | KEY_SELECT;
 		}
 		if (down & KEY_SELECT) {
 			viewPreset = (viewPreset + 1) % 4;
@@ -1928,6 +1974,17 @@ static void input(uint32_t held, int tx, int ty) {
 		down &= ~KEY_TOUCH;
 	} else {
 		dragX = -1;
+	}
+	if (mode == GLIDE) {
+		if ((down & (KEY_A | KEY_TOUCH)) || clock_ms - glide_start >= 1200) {
+			finish_glide();
+		}
+		return;
+	}
+	if (mode == RIDE_PAGER) {
+		consumed |= held & pager_pad;
+		pager_input(down, tx, ty);
+		return;
 	}
 	if (mode == SCANNER) {
 		scanner_input(down, tx, ty);
@@ -2125,10 +2182,23 @@ static void input(uint32_t held, int tx, int ty) {
 		return;
 	}
 	if (down & KEY_Y) {
-		open_shortcuts();
+		if (ultra_rules) {
+			open_pager();
+		} else {
+			open_shortcuts();
+		}
 		return;
 	}
-	if ((down & KEY_B) && areas[game.map].underwater && ask_field_move()) {
+	if (ultra_rules) {
+		for (int i = 0; i < 4; i++) {
+			if ((down & pager_keys[i]) && pager.keys[i]) {
+				consumed |= held & pager_pad;
+				use_ride(pager.keys[i]);
+				return;
+			}
+		}
+	}
+	if (!ultra_rules && (down & KEY_B) && areas[game.map].underwater && ask_field_move()) {
 		return;
 	}
 	if (down & KEY_L) {
@@ -2232,7 +2302,7 @@ static void field_menu_page(void) {
 	for (int i = 0; i < n; i++) {
 		int y = 34 + i * 28;
 		panel(bottom, 12, y, 296, 25, menu_cursor == i ? MINT : INK);
-		center(bottom, 160, y + 9, mode == PARTY_ACTIONS ? member_options[i].name : mode == FIELD_MENU ? field_options[i]
+		center(bottom, 160, y + 9, mode == PARTY_ACTIONS ? member_options[i].name : mode == FIELD_MENU ? (ultra_rules && i == 3 ? "Ride Pager" : field_options[i])
 																									   : action_name[shortcuts[i]],
 				1, menu_cursor == i ? NIGHT : WHITE, 40);
 	}
@@ -2247,7 +2317,9 @@ static void nav(void) {
 	ui_draw(bottom, UI_HEADER, 160, 0, 160, 30, true);
 	label(bottom, 12, 12, "START  WORLD MAP", 1, MINT, 20);
 	snprintf(s, sizeof s, "%s   /   %d", player_name, game.coins);
-	label(bottom, 155, 12, m->ne ? "SELECT   DEXNAV" : s, 1, m->ne ? GOLD : WHITE, 26);
+	label(bottom, 155, 12, ultra_rules ? "SELECT   CAMERA" : m->ne ? "SELECT   DEXNAV"
+																   : s,
+			1, (ultra_rules || m->ne) ? GOLD : WHITE, 26);
 	if (ui_pixels[UI_FIELD]) {
 		rect(bottom, 154, 30, 12, 151, NIGHT);
 	}
@@ -2269,7 +2341,7 @@ static void nav(void) {
 	for (int j = 0; j < m->n; j++) {
 		const Event *v = m->events + j;
 		int x = v->x * mag + mag / 2 - start_x, y = v->y * mag + mag / 2 - start_y;
-		if (!same_level(v, travel == 4) || x < 0 || y < 0 || x >= mw || y >= mh || (v->kind == PICKUP && picked(j))) {
+		if (!same_level(v, travel == 4) || x < 0 || y < 0 || x >= mw || y >= mh || hidden_pickup(v) || (v->kind == PICKUP && picked(j))) {
 			continue;
 		}
 		rect(bottom, left + x - 1, up + y - 1, 3, 3, v->kind == WARP ? WHITE : NIGHT);
@@ -2287,7 +2359,8 @@ static void nav(void) {
 	}
 	const Species *smon = species + lead.id;
 	panel(bottom, 164, 30, 149, 151, INK);
-	const char *status = rail(terrain_here()) ? "ACRO RAIL" : slope(terrain_here()) ? (walk.slipping ? "SLIDING" : "CLIMBING")
+	const char *status = riding() ? ride_names[pager.active] : rail(terrain_here()) ? "ACRO RAIL"
+			: slope(terrain_here())													? (walk.slipping ? "SLIDING" : "CLIMBING")
 			: travel == 4															? (areas[game.map].underwater ? "DIVE" : "SURF")
 			: travel == 3															? (acro_bike ? "ACRO BIKE" : "MACH BIKE")
 																					: "PARTNER";
@@ -2303,7 +2376,10 @@ static void nav(void) {
 	button(0, "L Party", MINT);
 	button(1, "R Bag", GOLD);
 	button(2, "X Menu", INK);
-	button(3, "Y Items", INK);
+	if (ultra_rules && pager.active == STOUTLAND && pager.action) {
+		scent_panel();
+	}
+	button(3, ultra_rules ? "Y Rides" : "Y Items", INK);
 }
 static void atlas(void) {
 	const Map *m = maps + destination;
@@ -2312,13 +2388,15 @@ static void atlas(void) {
 	int end = min2(first + ATLAS_PAGE, num_maps);
 	if (num_maps > ATLAS_PAGE) {
 		char title_line[52];
-		snprintf(title_line, sizeof title_line, "%s   %d/%d", fly_only ? "FLY STOPS" : "WORLD MAP", first / ATLAS_PAGE + 1, (num_maps + ATLAS_PAGE - 1) / ATLAS_PAGE);
+		snprintf(title_line, sizeof title_line, "%s   %d/%d", fly_only ? (ultra_rules ? "GLIDE STOPS" : "FLY STOPS") : "WORLD MAP", first / ATLAS_PAGE + 1, (num_maps + ATLAS_PAGE - 1) / ATLAS_PAGE);
 		panel(bottom, 5, 3, 51, 24, INK);
 		panel(bottom, 264, 3, 51, 24, INK);
 		center(bottom, 30, 11, "< Prev", 1, MINT, 8);
 		center(bottom, 290, 11, "Next >", 1, MINT, 8);
 		center(bottom, 160, 4, title_line, 1, WHITE, 32);
-		center(bottom, 160, 17, fly_only ? "Select  Show all" : "Select  Fly stops", 1, CYAN, 32);
+		center(bottom, 160, 17, fly_only ? "Select  Show all" : ultra_rules ? "Select  Glide stops"
+																			: "Select  Fly stops",
+				1, CYAN, 32);
 	} else {
 		center(bottom, 160, 8, "WORLD MAP", 2, WHITE, 18);
 	}
@@ -2360,6 +2438,14 @@ static void atlas(void) {
 		center(bottom, 160, 168, m->name, 1, WHITE, 48);
 	}
 	center(bottom, 160, 181, *m->group ? m->group : (num_maps > ATLAS_PAGE ? "Up / Down  Pages    Left / Right  Maps" : "D-pad or tap a pin"), 1, CYAN, 48);
+	if (ultra_rules) {
+		const char *commands[] = { "A  Glide", "X  Rope", "B  Back" };
+		for (int i = 0; i < 3; i++) {
+			panel(bottom, i * 106 + 3, 198, 101, 37, i == 2 ? MINT : INK);
+			center(bottom, 53 + i * 106, 213, commands[i], 1, i == 2 ? NIGHT : WHITE, 14);
+		}
+		return;
+	}
 	const char *buttons[] = { "A Fly", "X Rope", travel == 3 && !acro_bike ? "Y Walk" : "Y Mach", travel == 3 && acro_bike ? "R Walk" : "R Acro", "L Surf", "B Back" };
 	for (int i = 0; i < 6; i++) {
 		int x = i * 320 / 6;
@@ -2372,7 +2458,11 @@ static void rod_menu(void) {
 	rect(bottom, 0, 0, 320, 240, NIGHT);
 	label(bottom, 17, 17, "FISHING", 2, WHITE, 12);
 	char line[32];
-	snprintf(line, sizeof line, "Chain  %d", fishing.chain);
+	if (ultra_rules) {
+		snprintf(line, sizeof line, "%s", riding() ? "Lapras" : "Shore");
+	} else {
+		snprintf(line, sizeof line, "Chain  %d", fishing.chain);
+	}
 	label(bottom, 217, 21, line, 1, MINT, 16);
 	for (int i = 0; i < 3; ++i) {
 		bool active = mask & (1 << i), chosen = fishing.rod == FISH + i;
@@ -2398,7 +2488,11 @@ static void fishing_panel(void) {
 	char line[48];
 	rect(bottom, 0, 0, 320, 240, NIGHT);
 	label(bottom, 16, 14, rod_name(fishing.rod), 2, WHITE, 12);
-	snprintf(line, sizeof line, "Chain  %d", fishing.chain);
+	if (ultra_rules) {
+		snprintf(line, sizeof line, "%s", riding() ? "Lapras" : "Shore");
+	} else {
+		snprintf(line, sizeof line, "Chain  %d", fishing.chain);
+	}
 	label(bottom, 217, 18, line, 1, MINT, 16);
 	panel(bottom, 12, 45, 296, 122, INK);
 	center(bottom, 160, 76, bite ? "A bite!" : casting ? "Casting..."
@@ -2603,7 +2697,7 @@ static void inventory(void) {
 		snprintf(s, sizeof s, "Holding  %s", held ? items[held - 1].name : "Nothing");
 		center(bottom, 160, 203, s, 1, GOLD, 48);
 	}
-	center(bottom, 160, 222, mode == BAG ? "A Use   X Hold   Y Register   B Close" : "Up / Down    A Select    B Close", 1, WHITE, 48);
+	center(bottom, 160, 222, mode == BAG ? (ultra_rules ? "A Use   X Hold   B Close" : "A Use   X Hold   Y Register   B Close") : "Up / Down    A Select    B Close", 1, WHITE, 48);
 }
 int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	static int loaded;
@@ -2713,6 +2807,10 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 		nav();
 		if (mode >= FIELD_MENU && mode <= CASCADE) {
 			field_menu_page();
+		} else if (mode == GLIDE) {
+			flight_page();
+		} else if (mode == RIDE_PAGER) {
+			pager_page();
 		} else if (mode == SCANNER) {
 			scanner_page();
 		} else if (mode == SHORE) {

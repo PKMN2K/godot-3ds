@@ -77,6 +77,9 @@ static int modified_rate(int base) {
 	if (held && items[held - 1].effect == HOLD && items[held - 1].param == CLEANSE_TAG) {
 		adjusted = base * 2 / 3;
 	}
+	if (ultra_rules) {
+		return ride_rate(adjusted);
+	}
 	if (maps[game.map].adaptive) {
 		if (travel == 3) {
 			adjusted = adjusted * 80 / 100;
@@ -163,6 +166,9 @@ static int pool_row(const Map *m, int method, int pool, int traits) {
 }
 static int wild_row(const Map *m, int method, int traits) {
 	int pool = ALL_ROWS;
+	if (ultra_rules) {
+		return pool_row(m, method, ORDINARY_ROWS, traits);
+	}
 	if (m->adaptive && (method == GRASS || method == CAVE) && pool_weight(m, method, HORDE_ROWS)) {
 		bool horde = !pool_weight(m, method, ORDINARY_ROWS) || roll(100) < m->horde_rate;
 		pool = horde ? HORDE_ROWS : ORDINARY_ROWS;

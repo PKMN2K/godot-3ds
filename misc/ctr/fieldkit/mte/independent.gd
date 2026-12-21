@@ -62,22 +62,27 @@ static func image_only(slot: String) -> bool:
 	return slot in HomeArt.SIZES or slot=="cover" or slot in IMPACTS
 
 static func character_glb(slot: String, path: String) -> bool:
-	return path.ends_with(".glb") and (slot=="hero" or slot.begins_with("actor:") or slot.begins_with("species:") or slot.begins_with("mount:"))
+	return path.ends_with(".glb") and (slot=="hero" or slot.begins_with("actor:") or slot.begins_with("species:") or slot.begins_with("mount:") or slot.begins_with("ride:") or slot.begins_with("gear:"))
 
 # Only character GLBs use this setting. An omitted key also covers older
 # assignments. A saved false is a deliberate choice of standard lighting.
 static func character_watercolor(binding: Dictionary) -> bool:
 	return binding.get("watercolor",true)
 
-static func slots(species: Dictionary) -> Dictionary:
+static func slots(species: Dictionary, sun := false) -> Dictionary:
 	var result := {"icon":"Launcher icon","cover":"Title background","hero":"Player"}
 	for i in TERRAIN.length():
 		result["tile:" + TERRAIN[i]] = "Brush  /  " + TILE_NAMES[i]
 	for actor in ACTORS:
 		result["actor:" + actor] = "NPC  /  " + actor.capitalize()
 	for key in species:
-		result["mount:" + key] = "Surf mount  /  " + species[key].name
+		if not sun: result["mount:" + key] = "Surf mount  /  " + species[key].name
 		result["species:" + key] = "Partner  /  " + species[key].name
+	if sun:
+		const Field = preload("field_actions.gd")
+		result["gear:land"] = "Ride Wear  /  Land rider"
+		result["gear:water"] = "Ride Wear  /  Water rider"
+		for key in Field.RIDES: result["ride:"+key] = "Ride Pager  /  "+Field.RIDES[key]
 	result[IMPACTS[0]]="Battle impact  /  Physical"
 	result[IMPACTS[1]]="Battle impact  /  Special"
 	result["icon_small"]="HOME Menu  /  Small icon"
@@ -92,6 +97,31 @@ static func media_path(path: String) -> bool:
 
 static func label(text, limit: int) -> bool:
 	return text is String and not text.strip_edges().is_empty() and text.to_utf16_buffer().size() <= 2 * limit and not text.contains("\n") and not text.contains("\r")
+
+# Only called on the staged copy. Source assets and settings remain untouched.
+static func prepare_sun_copy(data: Dictionary, root: String) -> String:
+	if Battle.is_sun(data): return ""
+	const Audio = preload("audio_bank.gd")
+	var obsolete := {}
+	for ref in data.assets.values():
+		if not media_path(ref.file): return "Invalid template artwork."
+		obsolete[ref.file] = true
+	var theme: String = preload("ui_art.gd").FILE
+	if FileAccess.file_exists(root.path_join(theme)): obsolete[theme] = true
+	if FileAccess.file_exists(root.path_join(Audio.FILE)):
+		var audio := Audio.new()
+		if not audio.open(root): return audio.error
+		obsolete[Audio.FILE] = true
+		for track in audio.tracks.values(): obsolete[track.file] = true
+	for path in preload("motion_data.gd").files(root): obsolete[path] = true
+	for path in obsolete:
+		if DirAccess.remove_absolute(root.path_join(path))!=OK:
+			return "Could not separate the template media."
+	data.assets.clear()
+	data.erase("home_menu")
+	data.erase("field")
+	data.erase("ruby_terrain")
+	return ""
 
 static func profile_issue(data: Dictionary) -> String:
 	if not is_integer(data.get("battle_generation",6),7) or not data.get("base_product","") is String:
@@ -168,7 +198,7 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 			return "Check the map weather and evolution landmark."
 	var field_issue := preload("field_actions.gd").new().setup(data,species,items,maps)
 	if field_issue: return field_issue
-	var choices := slots(species)
+	var choices := slots(species,Battle.is_sun(data))
 	var dir := DirAccess.open(Context.root)
 	if not dir or dir.is_link("models") or dir.is_link("opening") or dir.is_link("data"):
 		return "Keep the data and assets inside the project."
@@ -181,6 +211,7 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 		if (not prop and not choices.has(slot) and ground == "") or not ref is Dictionary or not ref.get("file") is String or not media_path(ref.file) or not is_integer(ref.get("brush",0), 127):
 			return "Invalid artwork for " + str(slot)
 		var rel: String = ref.file
+		if (slot.begins_with("ride:") or slot.begins_with("gear:")) and not rel.ends_with(".glb"): return "Use a GLB for "+slot
 		if prop:
 			if not label(ref.get("label"),120) or not Scenery.valid_size(ref.get("footprint")):
 				return "Invalid scenery properties for "+slot
@@ -200,7 +231,7 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 			library_slots[rel][index] = ground
 		if ref.has("watercolor") and (not ref.watercolor is bool or not character_glb(slot,rel)):
 			return "Watercolor and ink requires a character GLB."
-		if ref.has("field_clips") and (not ref.field_clips is bool or (slot!="hero" and not slot.begins_with("actor:")) or not rel.ends_with(".glb")):
+		if ref.has("field_clips") and (not ref.field_clips is bool or (slot!="hero" and not slot.begins_with("actor:") and not slot.begins_with("ride:") and not slot.begins_with("gear:")) or not rel.ends_with(".glb")):
 			return "Only player and NPC GLBs can use embedded field actions."
 		if ref.has("animated") and (not ref.animated is bool or not slot.begins_with("species:") or not rel.ends_with(".glb")):
 			return "Only partner GLBs support embedded battle animations."

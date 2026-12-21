@@ -447,9 +447,10 @@ func _maps(except := "") -> Dictionary:
 func _show_pacing(enabled: bool) -> void:
 	fields.rate.get_parent().visible = not enabled
 	for k in ["grass_curve","cave_curve","surf_curve","horde_rate"]:
-		fields[k].get_parent().visible = enabled
+		if fields.has(k): fields[k].get_parent().visible = enabled
 
 func _properties(r: Dictionary) -> void:
+	var sun := not native and FileAccess.file_exists(Context.table_path("adventure")) and preload("battle_data.gd").is_sun(Context.read_table("adventure").get("standalone",{}))
 	_tools()
 	_section("Location")
 	_text("name","Location name",r.name)
@@ -489,18 +490,20 @@ func _properties(r: Dictionary) -> void:
 		_choice("grass_curve","Tall grass",Z.CURVES,int(r.grass_curve))
 		_choice("cave_curve","Cave floor",Z.CURVES,int(r.cave_curve))
 		_choice("surf_curve","Open water",Z.CURVES,int(r.surf_curve))
-		_spin(_row(form,"Horde chance"),"horde_rate","% of mixed land encounters",r.horde_rate,100)
+		if not sun: _spin(_row(form,"Horde chance"),"horde_rate","% of mixed land encounters",r.horde_rate,100)
 		adaptive.toggled.connect(_show_pacing)
 		_show_pacing(r.adaptive)
 		_hint("Step-based odds start at 1% before movement and ability effects. Safe steps apply after battle. Rods use separate bite rolls.")
 	_section("Travel")
 	var permissions := _row(form)
-	for k in ["cycle","run","surf","fly","escape"]:
-		_check(permissions,k,{"cycle":"Bicycle","run":"Run","surf":"Surf","fly":"Fly from","escape":"Escape Rope"}[k],r[k])
+	var labels := {"cycle":"Bicycle","run":"Run","surf":"Surf","fly":"Fly from","escape":"Escape Rope"}
+	if sun: labels.merge({"cycle":"Land rides","surf":"Water rides","fly":"Glide from"},true)
+	for k in labels:
+		_check(permissions,k,labels[k],r[k])
 	if native:
 		_hint("Surf changes existing water collision. Reapply after painting water. Original story and item requirements still apply.")
 	else:
-		_check(_row(form),"landing","Allow Fly here after a visit",r.landing)
+		_check(_row(form),"landing","Allow Charizard to land here after a visit" if sun else "Allow Fly here after a visit",r.landing)
 		var exits := {"":"Starting map"}
 		exits.merge(_maps())
 		_choice("return_map","Escape Rope goes to",exits,r.return_map)

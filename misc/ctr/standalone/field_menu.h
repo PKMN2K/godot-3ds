@@ -57,6 +57,10 @@ static void use_gear(int action) {
 	start_cast(FISH + rod);
 }
 static void register_gear(int action) {
+	if (ultra_rules) {
+		say("Ride Pager", "Open the Ride Pager with Y to assign rides.", BAG);
+		return;
+	}
 	if (action < USE_MACH || !unlocked(action)) {
 		say("Register", "Select an owned bike, rod or Escape Rope.", BAG);
 		return;
@@ -104,6 +108,10 @@ static void open_partner_actions() {
 	menu_cursor = 0;
 	member_count = 1;
 	member_options[0] = { LEAD_PARTY, "Make lead" };
+	if (ultra_rules) {
+		mode = PARTY_ACTIONS;
+		return;
+	}
 	for (int i = 0; i < slots(p); i++) {
 		const Move *move = technique(p, i);
 		int action = -1;
@@ -216,7 +224,7 @@ static void confirm_choice(void) {
 			return;
 		}
 		int item = access_rules[USE_ROPE] - 1;
-		travel = 0;
+		set_travel(0, false);
 		enter_map(to, maps[to].x, maps[to].y, false);
 		if (game.map == to && !stream_error && item >= 0) {
 			game.stock[item]--;
@@ -301,6 +309,10 @@ static void menu_input(uint32_t down, int tx, int ty) {
 			break;
 		case 3:
 			mode = FIELD;
+			if (ultra_rules) {
+				open_pager();
+				break;
+			}
 			open_scanner();
 			if (mode == FIELD) {
 				say("DexNav", "No local encounters.", FIELD);

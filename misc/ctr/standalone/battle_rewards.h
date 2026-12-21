@@ -118,6 +118,8 @@ static void defeat(void) {
 	menu = COMMAND;
 	rest_team();
 	travel = 0;
+	pager.active = ON_FOOT;
+	pager.action = false;
 	bool standard = policy.enabled(BLACKOUT) && !(zone_rules[game.map].flags & ZoneRules::SAFE_LOSS);
 	int cost = standard ? loss_cost() : 0;
 	game.coins -= cost;

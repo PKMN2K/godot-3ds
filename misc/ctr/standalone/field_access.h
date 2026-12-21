@@ -63,7 +63,11 @@ enum { TREE,
 	BOULDER,
 	FALLS,
 	DEEP,
-	RETURN_SURFACE };
+	RETURN_SURFACE,
+	ROUGH_GROUND,
+	FISHING_SPOT,
+	JET_ROCK,
+	HIDDEN_ITEM };
 typedef struct {
 	int kind, x, y, to, dx, dy;
 } Feature;
@@ -130,13 +134,15 @@ static void restore_puzzle(const PuzzleSave *p) {
 		if (f->kind == BOULDER) {
 			f->x = p->positions[i] & 255;
 			f->y = p->positions[i] >> 8;
-		} else if (f->kind < BOULDER && (p->removed[i / 32] & (1u << (i % 32)))) {
+		} else if ((f->kind < BOULDER || f->kind == JET_ROCK) && (p->removed[i / 32] & (1u << (i % 32)))) {
 			f->kind = -1;
 		}
 	}
 }
 static bool read_field_actions(void) {
 	memset(access_rules, 0, sizeof access_rules);
+	memset(rides, 0, sizeof rides);
+	pager = {};
 	memset(areas, 0, sizeof areas);
 	memset(mounts, 0, sizeof mounts);
 	// Optional extension precedes the audio table. Older worlds have no
@@ -146,6 +152,32 @@ static bool read_field_actions(void) {
 		return true;
 	}
 	memcpy(&tag, cursor, 4);
+	if (tag == 0x37444952) {
+		if (!ultra_rules) {
+			return false;
+		}
+		word();
+		for (int i = 1; i < RIDE_COUNT; ++i) {
+			RideProfile &r = rides[i];
+			r.gate = bounded(-1, 255 + num_trainers);
+			if (r.gate > num_items && r.gate < 256) {
+				return false;
+			}
+			r.art = bounded(0, min2(255, art_count));
+			r.seat = bounded(0, 4000);
+			r.size = bounded(100, 6000);
+			r.paired = bounded(0, 1);
+			r.forward = bounded(-4000, 4000);
+			r.lift = bounded(-4000, 4000);
+		}
+		if (failures || end_data - cursor < 4) {
+			return false;
+		}
+		memcpy(&tag, cursor, 4);
+		if (tag != 0x3141464d) {
+			return false;
+		}
+	}
 	if (tag != 0x3141464d) {
 		return true;
 	}
@@ -155,7 +187,7 @@ static bool read_field_actions(void) {
 		if (code > num_items && (code < 256 || code >= 256 + num_trainers)) {
 			return false;
 		}
-		access_rules[i] = code;
+		access_rules[i] = ultra_rules && i != USE_ROPE && i != USE_OLD ? 0 : code;
 	}
 	int count = bounded(0, num_species);
 	while (count--) {
@@ -181,13 +213,13 @@ static bool read_field_actions(void) {
 		}
 		for (int j = 0; j < p->count; j++) {
 			const Feature *f = p->objects + j;
-			if ((unsigned)f->kind > RETURN_SURFACE || !in_map(id, f->x, f->y)) {
+			if ((unsigned)f->kind > (ultra_rules ? HIDDEN_ITEM : RETURN_SURFACE) || !in_map(id, f->x, f->y)) {
 				return false;
 			}
 			if (f->kind == FALLS && (f->to < 0 || f->to >= f->y)) {
 				return false;
 			}
-			if (f->kind >= DEEP && !in_map(f->to, f->dx, f->dy)) {
+			if ((f->kind == DEEP || f->kind == RETURN_SURFACE) && !in_map(f->to, f->dx, f->dy)) {
 				return false;
 			}
 		}
@@ -195,10 +227,10 @@ static bool read_field_actions(void) {
 	return !failures;
 }
 static bool unlocked(int action) {
-	return condition_met(access_rules[action]);
+	return (!ultra_rules || action == USE_ROPE || action == USE_OLD) && condition_met(access_rules[action]);
 }
 static bool protected_move(int serial) {
-	if (policy.enabled(HM_GUARD)) {
+	if (!ultra_rules && policy.enabled(HM_GUARD)) {
 		for (int id : field_move) {
 			if (serial == id) {
 				return true;
@@ -234,7 +266,7 @@ static int field_user(int action, int from, int delta) {
 }
 static int item_action(int item) {
 	for (int i = 0; i < ACTION_COUNT; i++) {
-		if (access_rules[i] == item + 1) {
+		if ((!ultra_rules || i == USE_ROPE || i == USE_OLD) && access_rules[i] == item + 1) {
 			return i;
 		}
 	}
@@ -248,6 +280,13 @@ static Feature *object_at(int x, int y) {
 		}
 	}
 	return NULL;
+}
+static bool feature_at(int x, int y, int kind) {
+	const Feature *f = object_at(x, y);
+	return f && f->kind == kind;
+}
+static bool hidden_pickup(const Event *v) {
+	return ultra_rules && v->kind == PICKUP && feature_at(v->x, v->y, HIDDEN_ITEM);
 }
 static bool deck_axis(const Cell *at, int dx, int dy) {
 	return at->reserved == 2 ? !dy : at->reserved == 3 ? !dx

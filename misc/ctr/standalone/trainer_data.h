@@ -235,8 +235,9 @@ static int read_motions(void) {
 		if (partner && id == player) {
 			return 0;
 		}
-		int max_slot = partner ? PET_FAINT : id == player ? DIVE_RIDE
-														  : 4;
+		bool is_rider = id == player || id == ride_wear[0] || id == ride_wear[1];
+		int max_slot = partner ? PET_FAINT : is_rider ? DIVE_RIDE
+													  : 4;
 		int clips = bounded(1, max_slot);
 		int vertices = art[id].count * 3;
 		if (paged_world) {
