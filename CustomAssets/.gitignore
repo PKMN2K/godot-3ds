@@ -5,3 +5,6 @@
 !.gitkeep
 !/.gitignore
 !/README.md
+
+# This encrypted archive is already published. Keep all other local assets ignored.
+!/GFX/NPCs/Professors/Oak-Overworld.zip
