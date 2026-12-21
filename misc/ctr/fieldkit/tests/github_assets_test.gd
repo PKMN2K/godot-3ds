@@ -61,6 +61,18 @@ func package(path: String, color: Color, member := MEMBER) -> PackedByteArray:
 	check(zip.open(path)==OK and zip.start_file(member)==OK and zip.write_file(image.save_png_to_buffer())==OK and zip.close_file()==OK and zip.close()==OK,"Make archive")
 	return FileAccess.get_file_as_bytes(path)
 
+# A one-line public test string packaged with libarchive, independent of the reader.
+func encrypted_fixture(path: String) -> void:
+	var payload := Marshalls.base64_to_raw("UEsDBBQACQBjAAAAIQAAAAAAAAAAAAAAAAALAAsAZXhhbXBsZS50eHQBmQcAAgBBRQMIAOPHDOyzv1q/MsxEq2/EMExIN8a2LyCpFYS0qbeG7i3aHeYZNnXv7NoLvpELss6AUuVQSwcIAAAAADEAAAATAAAAUEsBAhQDFAAJAGMAAAAhAAAAAAAxAAAAEwAAAAsACwAAAAAAAAAAAKSBAAAAAGV4YW1wbGUudHh0AZkHAAIAQUUDCABQSwUGAAAAAAEAAQBEAAAAdQAAAAAA")
+	var zip := Archive.new()
+	check(Source._write(path,payload) and zip.open(path),"Open AES-256 archive")
+	if not zip.members.has("example.txt"): return
+	check(zip.read("example.txt","").is_empty() and zip.read("example.txt","wrong").is_empty(),"Require correct ZIP password")
+	check(zip.read("example.txt","public-test-vector").get_string_from_utf8()=="Local archive test\n","Decrypt and inflate libarchive fixture")
+	var index: int = zip.members["example.txt"].offset+18
+	payload[index] = payload[index]^1
+	check(Source._write(path,payload) and zip.open(path) and zip.read("example.txt","public-test-vector").is_empty(),"Reject damaged member before importing")
+
 func run() -> void:
 	root.size = Vector2i(1280,720)
 	var nonce := Crypto.new().generate_random_bytes(8).hex_encode()
@@ -73,6 +85,7 @@ func run() -> void:
 	check(Registry.suggest(FILE)==ID and not Registry.valid("npc..user") and not Registry.valid("npc.a/../b"),"Stable IDs")
 	check(Assets.Motion.parse_path("animations/mte/actor-"+ID+"-4.p3a").get("art")==SLOT,"Dynamic Walk slot")
 	var path := base.path_join("test.zip")
+	encrypted_fixture(path)
 	package(path,Color.RED,"../escape.png")
 	check(not Archive.new().open(path),"Reject traversal before reading")
 	var store := Store.new()
