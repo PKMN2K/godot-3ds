@@ -54,6 +54,7 @@ extern "C" {
 #define FPS40_MAGIC 0x3034544d
 static bool limit_fps;
 #define ULTRA_MAGIC 0x3753544d // MTS7
+#define GEN7_MAGIC 0x3747544d // MTG7
 #define Z_MAGIC 0x315a544d // MTZ1
 static bool ultra_rules;
 #define OBJECT_MAGIC 0x4f45544d
@@ -114,7 +115,7 @@ enum { NO_EFFECT,
 	CRIT_GUARD };
 typedef struct {
 	Text name;
-	int effect, argument, percent, count;
+	int effect, argument, percent, count, sun;
 	const void *rules;
 } Ability;
 typedef struct {
@@ -122,6 +123,7 @@ typedef struct {
 	int number, growth, yield[6], wild[3], battle_size, surf_pace;
 	int mega, song_form, stone, key_stone, mega_move, weight, egg_count;
 	int z_signature, z_base, z_result;
+	int call_rate, sos_mode, sos_ally, sos_rare, ultra_form, ability_form;
 	const int *egg;
 	int nature, slot, abilities[3];
 	int art, hp, atk, def, spa, spd, speed, catch_rate, types_id[2], reward, n;
@@ -474,6 +476,10 @@ static int load_world(void) {
 	if (z_profiles) {
 		format = word();
 	}
+	bool sun_profiles = ultra_rules && format == GEN7_MAGIC;
+	if (sun_profiles) {
+		format = word();
+	}
 	memset(ui_pixels, 0, sizeof ui_pixels);
 	memset(ui_ink, 0, sizeof ui_ink);
 	if (format == 0x3149554d) {
@@ -664,6 +670,10 @@ static int load_world(void) {
 		Ability *a = abilities + i;
 		a->name = text();
 		a->effect = bounded(NO_EFFECT, CRIT_GUARD);
+		a->sun = sun_profiles ? bounded(0, UltraRules::Neuroforce) : 0;
+		if (a->sun && (a->sun < UltraRules::Stamina || a->effect != NO_EFFECT)) {
+			return 0;
+		}
 		if (a->effect == STAT_BOOST || a->effect == STATUS_GUARD) {
 			a->argument = bounded(1, 5);
 		} else if (a->effect == NO_EFFECT || a->effect == CRIT_GUARD) {
@@ -700,6 +710,17 @@ static int load_world(void) {
 				s->z_base = bounded(1, 728);
 				s->z_result = bounded(1, num_moves);
 				if (!s->z_result || !UltraRules::exclusive(moves[s->z_result - 1].serial)) {
+					return 0;
+				}
+			}
+			if (sun_profiles) {
+				s->call_rate = bounded(0, 255);
+				s->sos_mode = bounded(0, 2);
+				s->sos_ally = bounded(0, num_species);
+				s->sos_rare = bounded(0, num_species);
+				s->ultra_form = bounded(0, num_species);
+				s->ability_form = bounded(0, num_species);
+				if (s->ultra_form == i + 1 || s->ability_form == i + 1) {
 					return 0;
 				}
 			}
@@ -768,13 +789,17 @@ static int load_world(void) {
 		Item *item = items + i;
 		item->name = text();
 		item->description = text();
-		item->effect = bounded(MEDICINE, modern ? REPEL : HOLD);
+		item->effect = bounded(MEDICINE, sun_profiles ? ADRENALINE : modern ? REPEL
+																			: HOLD);
 		item->param = modern ? bounded(0, 999) : (item->effect == MEDICINE ? 20 : 0);
 		if (!item_valid(item)) {
 			return 0;
 		}
 		item->element = advanced ? bounded(0, num_types) : 0;
 		item->z_signature = z_profiles ? bounded(0, 959) : 0;
+		if (item->effect == HOLD && item->param == MEMORY_DISC && (!sun_profiles || !item->element)) {
+			return 0;
+		}
 		if (item->z_signature && (item->effect != HOLD || item->param != Z_CRYSTAL || item->element)) {
 			return 0;
 		}

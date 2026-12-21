@@ -685,7 +685,7 @@ static void advance_turn(void) {
 }
 static int bag_item(int index) {
 	for (int i = 0; i < num_items; i++) {
-		if (game.stock[i] && (is_medicine(i) || items[i].effect == CAPSULE) && !index--) {
+		if (game.stock[i] && (is_medicine(i) || items[i].effect == CAPSULE || (trainer_id < 0 && items[i].effect == ADRENALINE)) && !index--) {
 			return i;
 		}
 	}
@@ -694,7 +694,7 @@ static int bag_item(int index) {
 static int bag_count(void) {
 	int count = 0;
 	for (int i = 0; i < num_items; i++) {
-		if (game.stock[i] && (is_medicine(i) || items[i].effect == CAPSULE)) {
+		if (game.stock[i] && (is_medicine(i) || items[i].effect == CAPSULE || (trainer_id < 0 && items[i].effect == ADRENALINE))) {
 			count++;
 		}
 	}

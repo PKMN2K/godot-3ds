@@ -206,6 +206,12 @@ static const Ability *ability_of(const Partner *p) {
 	int id = s->abilities[p->slot];
 	return abilities + (id < 0 ? s->abilities[0] : id);
 }
+static int sun_trait(const Partner *p) {
+	return ultra_rules ? ability_of(p)->sun : 0;
+}
+static bool asleep(const Partner *p) {
+	return p->condition == SLEEPING || sun_trait(p) == UltraRules::Comatose;
+}
 static Partner new_member(int id, int level) {
 	const Species *s = species + id;
 	Partner p = { .id = id, .level = level };
@@ -297,13 +303,14 @@ static int growth(const Partner *p) {
 	int c = species[p->id].growth;
 	return total_xp(c, p->level + 1) - total_xp(c, p->level);
 }
+static bool sos_rewards;
 static void train(Partner *p, const Species *foe) {
 	int old = ceiling_hp(p), left = 510;
 	for (int j = 0; j < 6; j++) {
 		left -= p->training.ev[j];
 	}
 	for (int j = 0; j < 6; j++) {
-		int gain = min2(left, min2(252 - p->training.ev[j], foe->yield[j]));
+		int gain = min2(left, min2(252 - p->training.ev[j], foe->yield[j] * (ultra_rules && sos_rewards ? 2 : 1)));
 		p->training.ev[j] += gain;
 		left -= gain;
 	}

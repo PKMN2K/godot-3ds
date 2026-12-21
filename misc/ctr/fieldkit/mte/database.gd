@@ -123,7 +123,7 @@ func _refresh() -> void:
 		return
 	var changed := dirty()
 	if import_moves:
-		var crystals: bool = tables[table.selected]=="items" and Context.read_table("adventure").get("standalone",{}).get("battle_generation",6)==7
+		var crystals: bool = tables[table.selected]=="items" and Records.Battle.is_sun(Context.read_table("adventure").get("standalone",{}))
 		import_moves.visible = crystals or tables[table.selected]=="moves"
 		import_moves.text = "Add Z-Crystals" if crystals else "Import moves…"
 		import_moves.disabled=changed
@@ -158,17 +158,19 @@ func _import_moves() -> void:
 		if error: message.text = error
 		else:
 			_load_table("crystal_normal")
-			message.text = "Added missing Z-Crystals. Existing items and starting inventory are unchanged."
+			message.text = "Added missing Z-Crystals and the Adrenaline Orb. Existing items and starting inventory are unchanged."
 		return
 	var picker:=FileDialog.new()
-	picker.title="Select your Omega Ruby Rev 2 or Ultra Sun image"
+	var sun := Records.Battle.is_sun(Context.read_table("adventure").get("standalone",{}))
+	var game := "Ultra Sun" if sun else "Omega Ruby Rev 2 or Ultra Sun"
+	picker.title="Select your "+game+" image"
 	picker.file_mode=FileDialog.FILE_MODE_OPEN_FILE
 	picker.access=FileDialog.ACCESS_FILESYSTEM
-	picker.add_filter("*.3ds,*.cci","Omega Ruby Rev 2 or Ultra Sun")
+	picker.add_filter("*.3ds,*.cci",game)
 	picker.canceled.connect(picker.queue_free)
 	picker.file_selected.connect(func(path):
 		picker.queue_free()
-		var rows:=preload("move_profiles.gd").from_image(path)
+		var rows:=preload("move_profiles.gd").from_image(path,sun)
 		if rows.has("error"):
 			message.text=rows.error
 			return
@@ -210,10 +212,10 @@ func append_moves(rows: Dictionary) -> String:
 
 func add_crystals() -> String:
 	var path := Context.table_path("items")
-	if dirty() or tables[table.selected]!="items" or FileAccess.get_file_as_string(path)!=source or Context.read_table("adventure").get("standalone",{}).get("battle_generation",6)!=7:
+	if dirty() or tables[table.selected]!="items" or FileAccess.get_file_as_string(path)!=source or not Records.Battle.is_sun(Context.read_table("adventure").get("standalone",{})):
 		return "Reload an Ultra Sun standalone item table first."
 	var all := Context.read_table("items")
-	all.merge(preload("z_moves.gd").templates())
+	all.merge(preload("z_moves.gd").battle_items())
 	if all.size()>128: return "Adding all the crystals would exceed 128 items. Set the held effect on an individual item instead."
 	return _save_import("items",path,all)
 

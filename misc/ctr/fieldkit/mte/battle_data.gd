@@ -42,7 +42,7 @@ const STATUS := {"sleep":"Sleep","paralysis":"Paralysis","freeze":"Freeze","burn
 # Numeric order matches the standalone loader.
 const EFFECTS := {"none":"No effect","boost":"Boost damage of a type","pinch":"Boost a type at ⅓ HP or less",
 	"immune":"Ignore damage of a type","resist":"Reduce damage from a type","stat":"Raise a stat",
-	"status":"Prevent a condition","armor":"Prevent critical hits"}
+	"status":"Prevent a condition","armor":"Prevent critical hits","sun":"Gen 7 ability"}
 const MULTIPLIERS := [0.0,0.5,1.0,2.0]
 
 static func names(rows: Dictionary) -> Dictionary:
@@ -51,8 +51,17 @@ static func names(rows: Dictionary) -> Dictionary:
 		out[id] = rows[id].name
 	return out
 
+# Keep the behavior ID stable when the designer changes a display name.
+static func sun_effects() -> Dictionary:
+	var labels: Array = preload("ultra_labels.gd").LOOKUP.abilities
+	var results := {}
+	for id in range(192,234):
+		results[str(id)] = labels[id]
+	return results
+
 static func options(effect: String, types: Dictionary) -> Dictionary:
 	match effect:
+		"sun": return sun_effects()
 		"stat": return STATS
 		"status": return STATUS
 		"boost","pinch","immune","resist": return names(types)
@@ -85,10 +94,40 @@ static func defaults(species: Dictionary, tables := {}) -> Dictionary:
 					book.abilities[id] = ability(id)
 	return book
 
+# Named projects are ROM-bound. The generation and terrain tags also
+# identify older standalone projects created before the product was stored.
+static func is_sun(settings: Dictionary) -> bool:
+	var gen = settings.get("battle_generation")
+	return str(settings.get("base_product",""))=="CTR-P-A2AA" or ((gen is float or gen is int) and gen==7) or is_same(settings.get("ultra_terrain"),true)
+
 static func local(cfg: Dictionary, species: Dictionary) -> Dictionary:
-	if cfg.standalone.has("battle"):
-		return cfg.standalone.battle
-	return defaults(species)
+	var book: Dictionary = cfg.standalone.battle if cfg.standalone.has("battle") else defaults(species)
+	if not is_sun(cfg.standalone): return book
+	# Older projects gain assignable presets without changing their ability
+	# slots. Never overwrite custom records or duplicate an existing label.
+	book = book.duplicate(true)
+	var used := {}
+	for row in book.abilities.values():
+		used[str(row.name).strip_edges().to_lower()] = true
+	var presets := sun_effects()
+	for id in presets:
+		var key := "sun_"+str(id)
+		if book.abilities.size()>=LIMITS.abilities: break
+		# Free-text projects have no behavior table. Adopt an existing name
+		# or preset ID in place so species references continue to resolve.
+		if not cfg.standalone.has("battle"):
+			for current in book.abilities:
+				if current.to_lower()==presets[id].to_lower() or current==key:
+					var original: Dictionary = book.abilities[current]
+					original.effect = "sun"
+					original.argument = id
+					if current==key and not used.has(presets[id].to_lower()): original.name = presets[id]
+		if book.abilities.has(key) or used.has(presets[id].to_lower()): continue
+		var row := ability(presets[id])
+		row.effect = "sun"
+		row.argument = id
+		book.abilities[key] = row
+	return book
 
 static func current_types() -> Array:
 	if not Context.root or not FileAccess.file_exists(Context.table_path("adventure")):

@@ -232,7 +232,13 @@ static func check_species(id: String, row, native: bool, species := {}, moves :=
 			if not whole(v,0,2): return "Select a battle size from Small to Large."
 		elif not native and field=="surf_pace":
 			if not whole(v,0,3): return "Select a Surf pace from Standard to Fast."
-		elif not native and field=="song_form":
+		elif not native and field=="sos_mode":
+			if not whole(v,0,2): return "Choose wild, Totem or repeat SOS rules."
+		elif not native and field=="call_rate":
+			if not whole(v,0,255): return "Use a whole SOS call rate between 0 and 255."
+		elif not native and field in ["sos_ally","sos_rare"]:
+			if not v is String or (v!="" and not species.has(v)): return "Select an existing SOS ally."
+		elif not native and field in ["song_form","ultra_form","ability_form"]:
 			if not v is String or (v!="" and (not species.has(v) or v==id)): return "Choose a different species record for the alternate form."
 		elif not native and field in ["mega","stone","key_stone","mega_move"]:
 			if not v is String: return "Choose a Mega Evolution requirement."

@@ -485,13 +485,14 @@ func _show_tab(i: int, keep_scroll := false) -> void:
 static func reference_surf_pace(number: int) -> int:
 	return 3 if number == 319 else 0
 
-static func reference_stats(path: String, number: int, with_moves := false) -> Dictionary:
+static func reference_stats(path: String, number: int, with_moves := false, sun_only := false) -> Dictionary:
 	if number<1 or number>807:
 		return {"error":"Choose a National number from 1 to 807."}
 	var source := FileAccess.open(path,FileAccess.READ)
 	var image := preload("ctr_image.gd").new()
 	if not source or not image._scan(source):
 		return {"error":image.error if image.error else "Choose Omega Ruby Rev 2 or Ultra Sun."}
+	if sun_only and not image.sun: return {"error":"Choose Ultra Sun for a Gen 7 project."}
 	return reference_row(image,number,with_moves)
 
 static func reference_row(image, number: int, with_moves: bool) -> Dictionary:
@@ -511,6 +512,7 @@ static func reference_row(image, number: int, with_moves: bool) -> Dictionary:
 		if not stats.types.has(Rules.TYPES[type]): stats.types.append(Rules.TYPES[type])
 	if image.sun:
 		stats.erase("surf_pace")
+		stats.call_rate = raw[pos+27]
 		var crystal := raw.decode_u16(pos+76)
 		var pairs := preload("z_moves.gd").SIGNATURE
 		stats.z_signature = ""
@@ -546,7 +548,8 @@ static func reference_row(image, number: int, with_moves: bool) -> Dictionary:
 
 func _reference_dialog() -> void:
 	var prompt := ConfirmationDialog.new()
-	prompt.title="Copy battle stats from a 3DS card"
+	var sun := Battle.is_sun(Context.read_table("adventure").get("standalone",{}))
+	prompt.title="Copy battle stats from Ultra Sun" if sun else "Copy battle stats from a 3DS card"
 	prompt.ok_button_text="Choose image…"
 	var box := VBoxContainer.new()
 	prompt.add_child(box)
@@ -560,7 +563,7 @@ func _reference_dialog() -> void:
 	lists.tooltip_text = "Import the Ultra Sun moves in Database first. Level 0 moves become starting moves."
 	box.add_child(lists)
 	_label(box,"Replaces the six base stats, types, catch rate, growth, friendship,")
-	_label(box,"gender ratio, EV yields and base experience. Only Ruby sets Surf pace.")
+	_label(box,"gender ratio, EV yields, base experience, SOS rate and signature." if sun else "gender ratio, EV yields and base experience. Only Ruby sets Surf pace.")
 	_label(box,"Names, abilities, artwork and evolution paths stay in place.")
 	prompt.confirmed.connect(func():
 		number.apply()
@@ -569,9 +572,9 @@ func _reference_dialog() -> void:
 		var file := FileDialog.new()
 		file.access=FileDialog.ACCESS_FILESYSTEM
 		file.file_mode=FileDialog.FILE_MODE_OPEN_FILE
-		file.add_filter("*.3ds,*.cci","Omega Ruby Rev 2 or Ultra Sun")
+		file.add_filter("*.3ds,*.cci","Ultra Sun" if sun else "Omega Ruby Rev 2 or Ultra Sun")
 		file.file_selected.connect(func(path):
-			var stats := reference_stats(path,index,copy_lists)
+			var stats := reference_stats(path,index,copy_lists,sun)
 			if copy_lists and not stats.has("error"):
 				var catalog := Context.read_table("moves")
 				var issue := Rules.check_species(str(index),stats,false,{},catalog)
@@ -641,9 +644,25 @@ func _profile() -> void:
 		_note(data,"The largest active partner on each side determines camera framing. Set each form separately.")
 		_field(data,"Surf pace",_enum(_indices(["Standard","Slow","Swift","Fast"]),int(row.get("surf_pace",0)),func(v): row.surf_pace=v))
 		_note(data,"The lead partner sets your cruising speed on water. Push the Circle Pad gently to sneak.")
-		if Context.read_table("adventure").get("standalone",{}).get("battle_generation",6)==7:
+		if Battle.is_sun(Context.read_table("adventure").get("standalone",{})):
 			var signatures := preload("z_moves.gd").choices("No signature")
 			_field(data,"Signature Z",_pick("Crystal / required move",signatures,row.get("z_signature",""),func(v): row.z_signature=v))
+			_label(stats,"Ultra Sun",TEAL,18)
+			var form_choices := {"":"None"}
+			form_choices.merge(targets)
+			form_choices.erase(key)
+			_field(stats,"Ultra Burst form",_pick("Ultra Burst form",form_choices,row.get("ultra_form",""),func(v): row.ultra_form=v))
+			_field(stats,"Ability form",_pick("Ability form",form_choices,row.get("ability_form",""),func(v): row.ability_form=v))
+			_note(stats,"Link a fused form to its Ultra form. Give the Ultra form the Ultranecrozium Z signature. Ability forms are separate.")
+			_field(stats,"SOS rules",_enum(_indices(["Wild","Totem","Repeat until defeated"]),int(row.get("sos_mode",0)),func(v): row.sos_mode=v; _show_tab(0)))
+			_field(stats,"SOS call rate",_number(row.get("call_rate",0),0,255,func(v): row.call_rate=v))
+			var choices := {"":"Same species"}
+			choices.merge(targets)
+			_field(stats,"SOS ally",_pick("SOS ally",choices,row.get("sos_ally",""),func(v): row.sos_ally=v))
+			choices = {"":"No rare ally"}
+			choices.merge(targets)
+			_field(stats,"Second ally" if row.get("sos_mode",0)==1 else "Rare ally (5%)",_pick("Second SOS ally",choices,row.get("sos_rare",""),func(v): row.sos_rare=v))
+			_note(stats,["Zero disables wild calls. An Adrenaline Orb permits repeated calls.","One call per ally. Below two thirds HP the second ally has priority. Capture is disabled.","The original foe always calls when alone, even with a status condition. Capture is disabled."][int(row.get("sos_mode",0))])
 		_label(stats,"Mega Evolution",TEAL,18)
 		for pair in [["mega","Battle form",targets],["stone","Held stone",items],["key_stone","Key item in Bag",items],["mega_move","Required move",moves]]:
 			var prop: String=pair[0]

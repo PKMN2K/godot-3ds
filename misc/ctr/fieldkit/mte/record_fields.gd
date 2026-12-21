@@ -308,7 +308,12 @@ func _draw_fields() -> void:
 		"items":
 			_text("Description","description")
 			if Context.read_table("adventure").has("standalone"):
-				_add("Effect",_pick(FieldRules.ITEMS,row.effect,_effect))
+				var kinds := FieldRules.ITEMS.duplicate()
+				var held_kinds := FieldRules.HELD.duplicate()
+				if not preload("battle_data.gd").is_sun(Context.read_table("adventure").standalone):
+					kinds.erase("orb")
+					held_kinds.erase("memory")
+				_add("Effect",_pick(kinds,row.effect,_effect))
 				match row.effect:
 					"catch": _add("Capture rule",_pick(FieldRules.BALLS,row.get("ball","normal"),func(v): row.ball=v))
 					"heal": _add("HP restored",_number(row,"amount",1,999,20))
@@ -316,7 +321,7 @@ func _draw_fields() -> void:
 					"repel": _add("Steps",_number(row,"amount",1,999,100))
 					"cure": _add("Condition cured",_pick(FieldRules.CURES,row.get("cure","any"),func(v): row.cure=v))
 					"hold":
-						_add("Held effect",_pick(FieldRules.HELD,row.get("held","none"),func(v):
+						_add("Held effect",_pick(held_kinds,row.get("held","none"),func(v):
 							row.held=v
 							row.erase("z_signature")
 							_draw_fields.call_deferred()

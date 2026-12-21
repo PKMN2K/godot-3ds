@@ -251,8 +251,29 @@ static void combat_hud(void) {
 		id = unit_at(fight.actor)->p.id;
 	}
 	creature(bottom, id, 160, species[id].art ? 105 : 119, 69);
-	center(bottom, 160, 133, feedback, strlen(feedback) <= 24 ? 2 : 1, WHITE, 49);
-	center(bottom, 160, 160, detail_line, 1, GOLD, 49);
+	bool film = arena_active && phase == AFTER_MOVE && fight.z_film;
+	if (film) {
+		char title[100];
+		snprintf(title, sizeof title, "%s%.88s", fight.z_kind == 2 ? "Z-" : "", fight.z_name);
+		center(bottom, 160, 114, species[id].name, 1, CYAN, 45);
+		center(bottom, 160, 134, title, strlen(title) <= 24 ? 2 : 1, WHITE, 49);
+	} else {
+		center(bottom, 160, 133, feedback, strlen(feedback) <= 24 ? 2 : 1, WHITE, 49);
+	}
+	if (film || phase == BURST_BEAT) {
+		float t = progress();
+		Text cue = phase == BURST_BEAT ? "ULTRA BURST" : t < .36f ? "Z-POWER"
+				: fight.z_kind == 2								  ? "STATUS BOOST"
+				: fight.z_kind == 1								  ? "SIGNATURE Z-MOVE"
+																  : "Z-MOVE";
+		center(bottom, 160, 15, cue, 1, GOLD, 32);
+		for (int k = 0; k < 3; k++) {
+			rect(bottom, 79 + k * 55, 184, 51, 3, t >= k * .33f ? GOLD : INK);
+		}
+	}
+	if (!film || progress() >= .61f) {
+		center(bottom, 160, 160, detail_line, 1, GOLD, 49);
+	}
 	if (phase == THROW) {
 		int n = bound(((int)(clock_ms - beat_start) - 760) / 440, 0, attempt.shakes);
 		int count = attempt.critical ? 1 : 3;
@@ -284,7 +305,7 @@ static void arena_stats(void) {
 			y = foe ? 4 : 195;
 		int hp = p->hp, maxhp = ceiling_hp(p);
 		if (phase == AFTER_MOVE || phase == AFTER_ROUND) {
-			hp = bound(a->before + (int)roundf((p->hp - a->before) * unit((progress() - .23f) * 1.7f)), 0, maxhp);
+			hp = bound(a->before + (int)roundf((p->hp - a->before) * (fight.z_film ? shot_ramp(.66f, .93f, progress()) : unit((progress() - .23f) * 1.7f))), 0, maxhp);
 		}
 		bool selected = phase == READY && (menu == AIM ? fight.targets[option] == i : !foe && fight.owner == i);
 		// Five opponents need the compact 77-pixel display.
@@ -381,9 +402,12 @@ static void battle(void) {
 	ui_draw(bottom, UI_BAR, 160, 0, 160, 32, true);
 	snprintf(s, sizeof s, "TURN %02d", turns_done + 1);
 	label(bottom, 10, 4, s, 1, CYAN, 11);
-	center(bottom, 160, 4, arena_active && fight.horde ? "WILD HORDE" : arena_active && fight.foes == 2 ? "DOUBLE BATTLE"
-					: trainer_id < 0																	? "WILD ENCOUNTER"
-																										: trainers[trainer_id].name,
+	char chain[26];
+	snprintf(chain, sizeof chain, "SOS BATTLE   %d", fight.sos_chain);
+	center(bottom, 160, 4, arena_active && fight.sos_chain ? chain : arena_active && fight.horde ? "WILD HORDE"
+					: arena_active && fight.foes == 2											 ? "DOUBLE BATTLE"
+					: trainer_id < 0															 ? "WILD ENCOUNTER"
+																								 : trainers[trainer_id].name,
 			1, GOLD, 25);
 	int team = trainer_id < 0 ? (arena_active ? living(1) : 1) : trainers[trainer_id].n;
 	for (int i = 0; i < team; i++) {
@@ -480,7 +504,9 @@ static void battle(void) {
 		} else if (menu == BATTLE_BAG) {
 			int id = bag_item(bag_page * 6 + i);
 			center(bottom, x + 75, y + (themed ? 10 : 8), items[id].name, 1, fg, themed ? 20 : 23);
-			snprintf(s, sizeof s, "%s    x%d", is_medicine(id) ? "Medicine" : "Capture", game.stock[id]);
+			snprintf(s, sizeof s, "%s    x%d", items[id].effect == ADRENALINE ? "SOS" : is_medicine(id) ? "Medicine"
+																										: "Capture",
+					game.stock[id]);
 			center(bottom, x + 75, y + 26, s, 1, fg, 23);
 		} else if (menu == OFFER) {
 			center(bottom, x + 75, y + 16, i ? "Switch" : "Stay in", 2, fg, 12);
@@ -544,9 +570,11 @@ static void battle(void) {
 		snprintf(s, sizeof s, "L   Prev         B  Back  %d/%d       Next   R", bag_page + 1, (bag_count() + 5) / 6);
 		help = s;
 	}
-	if (arena_active && menu == MOVES && offer_z(fight.owner)) {
-		panel(bottom, 7, 205, 184, 29, fight.request_z ? MINT : INK);
-		center(bottom, 99, 216, fight.request_z ? "Y   Z-Power ON" : "Y   Z-Power", 1, fight.request_z ? NIGHT : GOLD, 28);
+	if (arena_active && menu == MOVES && (can_burst(fight.owner) || offer_z(fight.owner))) {
+		bool burst = can_burst(fight.owner);
+		bool armed = burst ? fight.request_burst : fight.request_z;
+		panel(bottom, 7, 205, 184, 29, armed ? MINT : INK);
+		center(bottom, 99, 216, burst ? (armed ? "Y   Ultra Burst ON" : "Y   Ultra Burst") : (armed ? "Y   Z-Power ON" : "Y   Z-Power"), 1, armed ? NIGHT : GOLD, 28);
 		ui_draw(bottom, UI_BACK, 206, 203, 100, 34, false);
 		if (ui_ink[UI_BACK] != 3) {
 			center(bottom, 256, 216, "B   Back", 1, ui_text(UI_BACK, CYAN), 14);

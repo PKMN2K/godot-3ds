@@ -143,11 +143,12 @@ static func from_sun(reader) -> Dictionary:
 		result["move_%03d" % id] = move
 	return result
 
-static func from_image(path: String) -> Dictionary:
+static func from_image(path: String, sun_only := false) -> Dictionary:
 	var source:=FileAccess.open(path,FileAccess.READ)
 	var reader:=preload("ctr_image.gd").new()
 	if not source or not reader._scan(source): return {"error":reader.error if reader.error else "Choose Omega Ruby Rev 2 or Ultra Sun."}
 	if reader.sun: return from_sun(reader)
+	if sun_only: return {"error":"Ultra Sun projects require the Gen 7 move table from Ultra Sun."}
 	var card:=preload("pokemon_card.gd").new()
 	var error:=card.read(path,reader._records)
 	if error: return {"error":error}

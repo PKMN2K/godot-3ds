@@ -55,8 +55,9 @@ func check_project(target: String) -> String:
 			return "The ROM differs from this project's original. Choose the exact original image."
 	elif target==Project.TARGET:
 		var settings: Dictionary = Context.read_table("adventure").standalone
-		# Existing standalone projects predate the product tag. MTE-OR defaults to Gen 6.
-		var base: String = settings.get("base_product",Card.Sun.PRODUCT if settings.get("battle_generation",6)==7 else Card.PRODUCT)
+		var issue := Project.profile_issue(settings)
+		if issue: return issue
+		var base: String = Card.Sun.PRODUCT if Project.Battle.is_sun(settings) else Card.PRODUCT
 		if base!=plan.product:
 			return "This standalone project needs "+title_for(base)+". Choose Change ROM."
 	return ""
@@ -70,7 +71,7 @@ func populate(tables: Dictionary) -> String:
 	if moves.has("error"): return moves.error
 	tables.moves.merge(moves)
 	if card.sun:
-		tables.items.merge(preload("z_moves.gd").templates())
+		tables.items.merge(preload("z_moves.gd").battle_items())
 		var issue := Terrain.assign(data,path)
 		if issue: return issue
 	return "" if valid() else "The ROM changed while importing data. Choose it again."

@@ -156,7 +156,7 @@ func _load_form() -> void:
 	_field(left,"Frame rate",rate)
 	fields.render_fps = rate
 	var generation := Label.new()
-	generation.text = "Ultra Sun  ·  Gen 7" if cfg.standalone.get("battle_generation",6)==7 else "Omega Ruby  ·  Gen 6"
+	generation.text = "Ultra Sun  ·  Gen 7" if Project.Battle.is_sun(cfg.standalone) else "Omega Ruby  ·  Gen 6"
 	generation.tooltip_text = "The verified ROM sets the battle rules for both CIA sizes."
 	_field(left,"Base game",generation)
 	fields.battle_generation = generation
@@ -239,7 +239,7 @@ func _load_form() -> void:
 	objects_button = _button(object_row,"Add selected object",_add_selected_object)
 	objects_button.tooltip_text = "Add this brush to the independent scenery layer."
 	_button(right,"Manage object library…",_manage_objects)
-	if cfg.standalone.get("battle_generation",6)==7:
+	if Project.Battle.is_sun(cfg.standalone):
 		_button(right,"Import Ultra Sun terrain…",_choose.bind("ultra")).tooltip_text = "Replace the 11 shared field and battle brushes in this draft. Save settings to keep the change."
 	var hint := _label(right,"Save settings, then open Maps & terrain → Objects to choose up to 256 models per map. Import terrain adds all ground brushes from a .blend, .obj or .mtetiles file. Save settings to use them in Maps & terrain. To change a single shared slot, use Assign selected object. Assigned images stay flat. Edit the launcher in Presentation → HOME Menu banner & icon. Use images for the title and battle impacts. A transparent square PNG works best for impacts.")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

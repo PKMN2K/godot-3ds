@@ -275,7 +275,9 @@ func _ability() -> void:
 	if card:
 		_note("Edit the English name and description. The battle effect belongs to the original ability ID. Assign a different ID in Database → Pokémon to change a Pokémon’s ability.")
 		return
-	_field("Effect",_options(Battle.EFFECTS,row.effect,func(effect):
+	var effects := Battle.EFFECTS.duplicate()
+	if not Battle.is_sun(plan.standalone): effects.erase("sun")
+	_field("Effect",_options(effects,row.effect,func(effect):
 		row.effect = effect
 		var values := Battle.options(effect,book.types)
 		row.argument = "" if values.is_empty() else values.keys()[0]
@@ -283,7 +285,7 @@ func _ability() -> void:
 	))
 	var options := Battle.options(row.effect,book.types)
 	if not options.is_empty():
-		var caption: String = {"stat":"Stat","status":"Condition"}.get(row.effect,"Type")
+		var caption: String = {"stat":"Stat","status":"Condition","sun":"Battle behavior"}.get(row.effect,"Type")
 		_field(caption,_options(options,row.argument,func(value): row.argument=value; _changed()))
 	if row.effect in ["boost","pinch","resist","stat"]:
 		var amount := SpinBox.new()

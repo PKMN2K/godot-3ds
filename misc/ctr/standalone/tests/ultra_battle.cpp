@@ -75,6 +75,14 @@ static Unit *exclusive_turn(int serial, int result, int crystal_id, bool pairs =
 	Item &item = items[crystal_slot - 1];
 	item.element = 0;
 	item.z_signature = crystal_id;
+	if (crystal_id == 923) {
+		REQUIRE(!can_z(0, 0));
+		fight.side[0].burst = true;
+		fight.side[0].ultra_slot = u->index + 1;
+		fight.side[0].ultra_turn = turns_done;
+		REQUIRE(!can_z(0, 0));
+		turns_done++;
+	}
 	REQUIRE(can_z(0, 0));
 	return u;
 }

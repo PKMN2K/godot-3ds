@@ -38,7 +38,15 @@ static func templates() -> Dictionary:
 						Labels.LOOKUP.moves[pair[0]],Labels.LOOKUP.moves[pair[1]]]}
 	return items
 
+static func battle_items() -> Dictionary:
+	var rows := templates()
+	rows.adrenaline_orb = {"name":"Adrenaline Orb","effect":"orb","price":300,
+		"description":"Encourages a lone wild opponent to call more allies."}
+	return rows
+
 static func item_issue(item: Dictionary) -> String:
+	if item.get("held")=="memory" and (item.get("effect")!="hold" or not item.get("element","")):
+		return "Set the Memory's held type."
 	var code = item.get("z_signature","")
 	if code!="":
 		if not code is String or not SIGNATURE.has(code) or item.get("held")!="z_crystal" or item.get("effect")!="hold":

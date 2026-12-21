@@ -38,7 +38,9 @@ enum { LANES = 7,
 	TRANSFORM_BEAT = 40,
 	AFTER_MOVE,
 	AFTER_ROUND,
-	NEXT_SEND };
+	NEXT_SEND,
+	SOS_BEAT,
+	BURST_BEAT };
 enum { SELECT_ONE,
 	SELF_OR_ALLY,
 	ALLY_ONLY,
@@ -61,7 +63,7 @@ enum { STRIKE,
 	PASS };
 typedef struct {
 	int actor, kind, slot, target, priority, speed, tie;
-	bool mega, z;
+	bool mega, z, burst;
 } Choice;
 typedef struct {
 	Partner p;
@@ -73,11 +75,14 @@ typedef struct {
 	int old_move, old_pp, temporary, weight, carrier;
 	bool done, flinch, helping, endure, destiny, grudge, root, ring, nightmare, torment, imprison, identified, grounded, minimized, curled, consumed, transformed, rage, magic_coat, snatch, powder, electrified, roost, redirect, vanished;
 	int laser_focus, throat_chop;
+	bool switched, hit_effective, disguise_broken, alt_form, exit_pending;
 	Partner original;
 } Unit;
 typedef struct {
 	int spikes, toxic, web, rock, reflect, screen, veil, mist, tailwind, lucky, swamp, sea, rainbow, retaliate, pledge;
-	bool mega, wide, quick, crafty, mat, happy, spent_z;
+	bool mega, wide, quick, crafty, mat, happy, spent_z, burst;
+	int ultra_slot, ultra_turn;
+	unsigned disguise, persistent_form;
 	int aurora;
 } TeamSide;
 typedef struct {
@@ -87,11 +92,15 @@ typedef struct {
 	int players, foes, next, owner, actor, hit, mega_slot, mega_form, mega_enemy, total, current, dead, replace, swap, selected_move, targets[6], count;
 	int trick, gravity, magic, wonder, water, mud, lock, echo, last, bonus, heal_wish[LANES], round, switch_after;
 	Partner bench[6];
-	int bench_held[6], bench_gender[6], initial_held[6];
+	int bench_held[6], bench_gender[6], initial_held[6], extra_hp[6];
 	unsigned sent, used_bag;
 	int last_damage_type[LANES];
 	ActivationLimits memory[6];
 	bool offered, horde, ion, requested, post, retreat, has_damage, echoed, request_z;
+	bool request_burst, sos_battle, orb, sos_checked, call_failed, dancing;
+	int sos_chain, sos_mode, called_slots, last_call, z_actor, z_target, z_type, z_serial, z_kind;
+	bool z_film;
+	Text z_name;
 } Arena;
 static Arena fight;
 static Unit *unit_at(int pos) {
@@ -156,7 +165,9 @@ static int reserve(int avoid) {
 }
 static int agent_speed(int pos) {
 	Unit *a = unit_at(pos);
-	return stat_value(&a->p, 5, a->stage[5]) * (fight.side[team_of(pos)].tailwind ? 2 : 1) / (fight.side[team_of(pos)].swamp ? 4 : 1);
+	int trait = sun_trait(&a->p);
+	int mult = (trait == UltraRules::SurgeSurfer && battle_terrain == 7) || (trait == UltraRules::SlushRush && battle_weather == 3) ? 2 : 1;
+	return stat_value(&a->p, 5, a->stage[5]) * mult * (fight.side[team_of(pos)].tailwind ? 2 : 1) / (fight.side[team_of(pos)].swamp ? 4 : 1);
 }
 static void focus_pair(int a, int b) {
 	swap_defenses = fight.wonder;
@@ -183,10 +194,14 @@ static void release_pair(int a, int b) {
 		gear[k] = NULL;
 	}
 }
+static void sun_entry(int pos);
 static void arena_event(int pos, int event) {
 	int other = choose_live(!team_of(pos), false);
 	if (other < 0 || !alive(pos)) {
 		return;
+	}
+	if (event == AE_ENTER && ultra_rules) {
+		sun_entry(pos);
 	}
 	focus_pair(pos, other);
 	trigger_ability(0, event);
@@ -202,6 +217,8 @@ static void save_unit(int pos) {
 	}
 	Partner *p = &roster.team[u->index];
 	p->hp = min2(ceiling_hp(p), u->p.hp);
+	// Power Construct may exceed the base species HP while in battle.
+	fight.extra_hp[u->index] = u->alt_form && sun_trait(&u->p) == UltraRules::PowerConstruct ? u->p.hp - p->hp : 0;
 	p->condition = u->p.condition;
 	p->turns = u->p.turns;
 	if (!u->transformed) {
@@ -231,7 +248,7 @@ static void update_team(void) {
 			continue;
 		}
 		Partner *p = roster.team + u->index;
-		u->p.hp = p->hp;
+		u->p.hp = p->hp ? p->hp + fight.extra_hp[u->index] : 0;
 		u->p.condition = p->condition;
 		u->p.turns = p->turns;
 		u->p.level = p->level;
@@ -307,7 +324,9 @@ static void deploy_index(int i, int index) {
 		fight.sent |= 1u << index;
 		fight.next++;
 	}
+	bool replaced_live = alive(i);
 	field_unit(i, fight.bench[index], index, fight.bench_held[index]);
+	u->switched = replaced_live;
 	u->gender = fight.bench_gender[index];
 	fight.bench[index].hp = 0;
 	if (fight.mega_enemy == index) {
@@ -341,7 +360,7 @@ static void deploy_foe(int i) {
 }
 static bool crystal(int held);
 static bool can_mega(int i) {
-	if (!alive(i) || fight.side[team_of(i)].mega) {
+	if (!alive(i) || fight.side[team_of(i)].mega || fight.side[team_of(i)].ultra_slot == unit_at(i)->index + 1) {
 		return false;
 	}
 	Unit *u = unit_at(i);
@@ -381,6 +400,7 @@ static void transform_mega(int i) {
 }
 static void arena_snapshot(void) {
 	hp_snapshot();
+	fight.z_film = false;
 	fight.hit = 0;
 	fight.actor = -1;
 	for (int k = 0; k < LANES; k++) {
@@ -392,6 +412,12 @@ static void start_arena(int idx, int level, const WildPlan *plan) {
 	memset(&fight, 0, sizeof fight);
 	for (int i = 0; i < LANES; i++) {
 		fight.u[i].index = -1;
+	}
+	sos_rewards = false;
+	fight.last_call = -2;
+	fight.sos_battle = ultra_rules && trainer_id < 0 && wild_group == 0;
+	if (fight.sos_battle) {
+		fight.sos_mode = species[idx].sos_mode;
 	}
 	fight.horde = trainer_id < 0 && wild_group == 2;
 	fight.mega_slot = fight.mega_enemy = fight.last = fight.switch_after = -1;
@@ -499,9 +525,11 @@ static void heal_unit(Unit *u, int hp, bool powered = false) {
 		u->p.hp = min2(ceiling_hp(&u->p), u->p.hp + max2(1, hp));
 	}
 }
+static void threshold_response(Unit *u, int old);
 static void enter_hazards(int pos) {
 	Unit *u = unit_at(pos);
 	TeamSide *s = &fight.side[team_of(pos)];
+	int old = u->p.hp;
 	int hp = ceiling_hp(&u->p);
 	if (s->rock) {
 		hurt_unit(u, hp * effectiveness(12, &u->p) / 32);
@@ -517,11 +545,12 @@ static void enter_hazards(int pos) {
 				set_condition(pos, s->toxic > 1 ? BAD_POISON : POISONED);
 			}
 		}
-		if (s->web) {
+		if (s->web && sun_trait(&u->p) != UltraRules::FullMetalBody) {
 			stage_change(u, 5, -1);
 		}
 	}
 	if (alive(pos)) {
+		threshold_response(u, old);
 		arena_event(pos, AE_ENTER);
 	}
 }
@@ -544,7 +573,9 @@ static void switch_to(int pos, int index, bool baton) {
 			fight.u[i].trap = 0;
 		}
 	}
+	bool replaced_live = alive(pos);
 	field_unit(pos, roster.team[index], index, journey.partners[index].held);
+	u->switched = replaced_live;
 	u->wish = wish;
 	u->heal = heal;
 	u->delayed = delayed;

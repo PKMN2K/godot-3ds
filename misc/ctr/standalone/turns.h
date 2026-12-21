@@ -152,9 +152,9 @@ static void queue_action(Choice c) {
 	int i = c.actor;
 	Unit *u = unit_at(i);
 	c.speed = agent_speed(i);
-	if (ultra_rules && c.mega && species[u->base].mega) {
+	if (ultra_rules && ((c.mega && species[u->base].mega) || (c.burst && species[u->base].ultra_form))) {
 		Partner form = u->p;
-		form.id = species[u->base].mega - 1;
+		form.id = (c.burst ? species[u->base].ultra_form : species[u->base].mega) - 1;
 		form.slot = form.changed_ability = 0;
 		const TeamSide *side = &fight.side[team_of(i)];
 		c.speed = stat_value(&form, 5, u->stage[5]) * (side->tailwind ? 2 : 1) / (side->swamp ? 4 : 1);
@@ -165,7 +165,9 @@ static void queue_action(Choice c) {
 															: 9;
 	if (c.kind == STRIKE && c.slot >= 0) {
 		const Move *m = technique(&u->p, c.slot);
-		c.priority = c.z ? z_action(i, m).priority : m->priority;
+		Move selected = c.z ? z_action(i, m) : *m;
+		sun_move(u, selected);
+		c.priority = selected.priority;
 		u->chosen = m - moves;
 	}
 	fight.order[fight.total++] = c;
@@ -189,7 +191,7 @@ static void order_actions(void) {
 static void arena_next(void);
 static void start_turn(void) {
 	fight.current = fight.total = 0;
-	fight.post = false;
+	fight.post = fight.sos_checked = false;
 	fight.offered = false;
 	fight.ion = false;
 	for (int i = 0; i < LANES; i++) {
@@ -200,7 +202,7 @@ static void start_turn(void) {
 		if (!u->bide) {
 			u->source = -1;
 		}
-		u->done = false;
+		u->done = u->switched = u->hit_effective = false;
 		u->limits.used[AL_TURN] = 0;
 	}
 	for (int i = 0; i < 2; i++) {
@@ -213,11 +215,13 @@ static void start_turn(void) {
 			queue_action(fight.plan[i]);
 		}
 	}
-	bool cpu_mega = false, cpu_z = false;
+	bool cpu_mega = false, cpu_z = false, cpu_burst = false;
 	for (int i = FOES; i < FOES + fight.foes; i++) {
 		if (alive(i)) {
 			Choice c = ai_command(i);
-			if (c.kind == STRIKE && !cpu_mega && can_mega(i)) {
+			if (c.kind == STRIKE && !cpu_burst && can_burst(i)) {
+				c.burst = cpu_burst = true;
+			} else if (c.kind == STRIKE && !cpu_mega && can_mega(i)) {
 				c.mega = cpu_mega = true;
 			} else if (trainer_id >= 0 && c.kind == STRIKE && !cpu_z && can_z(i, c.slot)) {
 				c.z = cpu_z = true;
@@ -242,7 +246,7 @@ static void ask_actor(int index) {
 				fight.plan[index] = (Choice){ .actor = index, .kind = STRIKE, .slot = u->locked ? u->locked - 1 : -1, .target = u->lock_aim };
 			} else {
 				fight.owner = index;
-				fight.requested = fight.request_z = false;
+				fight.requested = fight.request_z = fight.request_burst = false;
 				phase = READY;
 				menu = COMMAND;
 				option = 0;
@@ -256,10 +260,11 @@ static void ask_actor(int index) {
 }
 static void plan_command(int kind, int slot, int target) {
 	int i = fight.owner;
-	fight.plan[i] = (Choice){ .actor = i, .kind = kind, .slot = slot, .target = target, .mega = kind == STRIKE && fight.requested, .z = kind == STRIKE && fight.request_z && slot >= 0 };
+	fight.plan[i] = (Choice){ .actor = i, .kind = kind, .slot = slot, .target = target, .mega = kind == STRIKE && fight.requested, .z = kind == STRIKE && fight.request_z && slot >= 0, .burst = kind == STRIKE && fight.request_burst };
 	ask_actor(i + 1);
 }
 static void conclude(bool win) {
+	sos_rewards = false;
 	save_team();
 	if (trainer_id >= 0) {
 		for (int k = 0; k < team_size(); k++) {
@@ -316,6 +321,9 @@ static void arena_next(void) {
 			Unit *u = unit_at(i);
 			if (u->index >= 0 && !u->p.hp && !(fight.dead & (1 << i))) {
 				fight.dead |= 1 << i;
+				if (ultra_rules) {
+					sun_faint(i);
+				}
 				fight.actor = i;
 				fight.side[team_of(i)].retaliate = 2;
 				snprintf(feedback, sizeof feedback, "%.25s fainted!", species[u->p.id].name);
@@ -325,6 +333,14 @@ static void arena_next(void) {
 		}
 		if (!living(1) && !more_opponents()) {
 			conclude(true);
+			return;
+		}
+		if (ultra_rules) {
+			resolve_exits();
+		}
+		if (fight.retreat) {
+			feedback_line("The wild foe fled!");
+			beat(ESCAPED, 650);
 			return;
 		}
 		if (fight.switch_after >= 0) {
@@ -344,6 +360,11 @@ static void arena_next(void) {
 			if (fight.current < fight.total && fight.order[fight.current].kind == STRIKE) {
 				for (int j = fight.current; j < fight.total; j++) {
 					Choice *c = fight.order + j;
+					if (c->burst && can_burst(c->actor)) {
+						c->burst = c->z = false;
+						ultra_burst(c->actor);
+						return;
+					}
 					if (c->mega && alive(c->actor) && can_mega(c->actor)) {
 						c->mega = false;
 						transform_mega(c->actor);
@@ -392,7 +413,15 @@ static void arena_next(void) {
 							return;
 						}
 						save_team();
-						if (use_medicine(c.slot, c.target)) {
+						if (items[c.slot].effect == ADRENALINE) {
+							if (!fight.sos_battle || fight.sos_mode || fight.orb || !game.stock[c.slot]) {
+								feedback_line("It had no effect.");
+							} else {
+								fight.orb = true;
+								game.stock[c.slot]--;
+								feedback_line("The wild foe became nervous!");
+							}
+						} else if (use_medicine(c.slot, c.target)) {
 							update_team();
 						} else {
 							feedback_line("It had no effect.");
@@ -401,7 +430,7 @@ static void arena_next(void) {
 						return;
 					case CAPSULE_USE: {
 						int id = choose_live(1, false);
-						if (id < 0 || living(1) != 1) {
+						if (id < 0 || fight.sos_mode || living(1) != 1) {
 							continue;
 						}
 						Unit *wild = unit_at(id);
@@ -410,6 +439,7 @@ static void arena_next(void) {
 						enemy.condition = wild->p.condition;
 						enemy.turns = wild->p.turns;
 						enemy.id = wild->base;
+						enemy.slot = wild->original.slot;
 						enemy.base_hp = enemy.changed_ability = 0;
 						memset(enemy.battle_stats, 0, sizeof enemy.battle_stats);
 						if (wild->temporary) {
@@ -445,12 +475,19 @@ static void arena_next(void) {
 					}
 					default:
 						use_attack(c.actor, c.slot, c.target, 0, c.z);
-						beat(fight.retreat ? int(ESCAPED) : int(AFTER_MOVE), 850 + max2(0, move_hits - 1) * 165);
+						beat(fight.retreat ? int(ESCAPED) : int(AFTER_MOVE), fight.z_film ? (fight.z_kind == 1 ? 3820 : fight.z_kind == 2 ? 2640
+																																		  : 3240)
+																						  : 850 + max2(0, move_hits - 1) * 165);
 						return;
 				}
 			}
 			fight.post = true;
 			arena_residual();
+			if (fight.retreat) {
+				feedback_line("The wild foe fled!");
+				beat(ESCAPED, 650);
+				return;
+			}
 			if (fight.has_damage) {
 				beat(AFTER_ROUND, 680);
 				return;
@@ -458,6 +495,12 @@ static void arena_next(void) {
 			continue;
 		}
 		fight.post = true;
+		if (!fight.sos_checked) {
+			fight.sos_checked = true;
+			if (sos_call()) {
+				return;
+			}
+		}
 		for (int i = 0; i < fight.players; i++) {
 			if (!alive(i) && reserve(-1) >= 0) {
 				// Only suppress a free switch when both sides need a replacement.
@@ -576,7 +619,7 @@ static void arena_commands(uint32_t keys, int tx, int ty) {
 		if (ty >= 204) {
 			if (menu == BATTLE_BAG && (tx < 80 || tx >= 240)) {
 				keys |= tx < 80 ? KEY_L : KEY_R;
-			} else if (menu == MOVES && tx < 196 && (can_mega(i) || offer_z(i))) {
+			} else if (menu == MOVES && tx < 196 && (can_mega(i) || can_burst(i) || offer_z(i))) {
 				keys |= KEY_Y;
 			} else {
 				keys |= KEY_B;
@@ -593,6 +636,11 @@ static void arena_commands(uint32_t keys, int tx, int ty) {
 		int n = max2(1, (bag_count() + 5) / 6);
 		bag_page = (bag_page + n + ((keys & KEY_L) ? -1 : 1)) % n;
 		option = 0;
+		return;
+	}
+	if ((keys & KEY_Y) && menu == MOVES && can_burst(i)) {
+		fight.request_burst = !fight.request_burst;
+		fight.request_z = fight.requested = false;
 		return;
 	}
 	if ((keys & KEY_Y) && menu == MOVES && offer_z(i)) {
@@ -768,9 +816,21 @@ static void arena_commands(uint32_t keys, int tx, int ty) {
 			feedback_line("Already selected the last one.");
 			return;
 		}
+		if (items[item].effect == ADRENALINE) {
+			if (!fight.sos_battle) {
+				feedback_line("Only usable in a wild single battle.");
+				return;
+			}
+			plan_command(MEDICATE, item, i);
+			return;
+		}
 		if (items[item].effect == CAPSULE) {
 			if (trainer_id >= 0) {
 				feedback_line("You cannot catch a trainer's partner.");
+				return;
+			}
+			if (fight.sos_mode) {
+				feedback_line("You cannot catch a trial opponent.");
 				return;
 			}
 			if (living(1) != 1) {

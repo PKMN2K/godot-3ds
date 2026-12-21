@@ -28,9 +28,15 @@ godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- gamep
   "$NEW_PROJECT/project.mteproj" "$PRIVATE_OUTPUT"
 ```
 
-The copy receives new project and installation IDs. It keeps custom species keys, art, events and map geometry. A conflicting canonical move ID stops the copy. The command adds the Ultra Sun move profiles, selected species data and all eleven verified terrain assignments. Use the editor to review level-zero starting moves and abilities. The compiler stores the optional `MTS7` marker after any `MT40` tag, selects the advanced battle format and includes a Z-Power word per move. Existing Gen 6 projects omit both the marker and the extra word.
+The copy receives new project and installation IDs. It keeps custom species keys, art, events and map geometry. A conflicting canonical move ID stops the copy. The command adds the Ultra Sun move profiles, selected species data and all eleven verified terrain assignments. Use the editor to review level-zero starting moves and abilities. Both Ultra Sun outputs require Gen 7. The compiler emits `MTS7` after any `MT40` tag, selects the advanced battle format and includes a Z-Power word per move. Ruby image settings are ignored during an Ultra Sun gameplay check.
 
 The private terrain importer reads field packs 1 and 298 from `a/0/8/2` and the palm from object pack 46 in `a/0/8/6`. It verifies the compressed members before decoding the materials. The boulder and palm keep their indexed model geometry. Fence, flowers and grass use field textures on simple panels. Ocean lighting and foam share a single texture. The compiler and gameplay check validate the finished brushes before packaging. Tag 4 selects the shared field and battle renderer in both modes. No commercial game executable is imported.
+
+### Ultra Sun runtime
+
+The optional signature section is followed by the `MTG7` marker on new Ultra Sun exports. The ability effect is followed by its Gen 7 ID (0 or 192–233). Species store a call rate, an SOS mode and one-based references for the regular and alternate allies, the Ultra Burst form and the ability form. A zero reference leaves the slot empty. The compiler and ARM runtime must be updated together. No raw structures or battle-only fields are added to save data.
+
+Run `make -C misc/ctr/standalone sun-checks` for the separate ARM11 battle test. Use the same private gameplay procedure below with `build/sun-checks`. Provide a small Ultra Sun project with all 728 moves, all 42 ability presets, a fused holder linked to its Ultra form with signature 923, a separate wild species with a nonzero call rate, Ultranecrozium Z, a typed Memory and an Adrenaline Orb. Use a neutral test opponent vulnerable to Normal moves with no automatic form or immunity effects. The driver checks turn sequencing, switches, fainting, SOS bonuses, scripted allies, ability interactions and the Z-Move presentation state. It temporarily assigns abilities and moves in memory. Check camera framing and touch input separately on both screens. Rebuild the production runtime before packaging Studio.
 
 ### Gen 7 battle checks
 

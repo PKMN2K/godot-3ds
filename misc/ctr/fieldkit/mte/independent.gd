@@ -93,6 +93,18 @@ static func media_path(path: String) -> bool:
 static func label(text, limit: int) -> bool:
 	return text is String and not text.strip_edges().is_empty() and text.to_utf16_buffer().size() <= 2 * limit and not text.contains("\n") and not text.contains("\r")
 
+static func profile_issue(data: Dictionary) -> String:
+	if not is_integer(data.get("battle_generation",6),7) or not data.get("base_product","") is String:
+		return "Invalid ROM profile. Restore the original battle settings."
+	if Battle.is_sun(data):
+		if not data.has("battle_generation") or data.battle_generation!=7 or data.get("base_product","CTR-P-A2AA")!="CTR-P-A2AA":
+			return "Ultra Sun requires Gen 7 battle rules. Restore the original Ultra Sun project settings."
+		if data.get("ruby_terrain",false):
+			return "Ultra Sun projects cannot use the Omega Ruby terrain profile."
+	elif data.get("battle_generation",6)!=6 or data.get("base_product","CTR-P-ECRA")!="CTR-P-ECRA":
+		return "Invalid Omega Ruby project settings."
+	return ""
+
 static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, items: Dictionary) -> String:
 	if maps.size()>preload("zone_data.gd").MAX_MAPS:
 		return "Standalone projects support up to 4,096 maps."
@@ -101,11 +113,8 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 		return "Missing standalone game settings."
 	if not data.get("ultra_terrain",false) is bool or (data.get("ultra_terrain",false) and data.get("ruby_terrain",false)):
 		return "Select one field material set."
-	var generation = data.get("battle_generation",6)
-	if not is_integer(generation,7) or int(generation) not in [6,7]:
-		return "Choose Omega Ruby or Ultra Sun battle rules."
-	if data.has("base_product") and data.base_product!=("CTR-P-A2AA" if generation==7 else "CTR-P-ECRA"):
-		return "The battle rules must match the project's original game."
+	var profile := profile_issue(data)
+	if profile: return profile
 	var fps = data.get("render_fps",60)
 	if not is_integer(fps,60) or int(fps) not in [40,60]:
 		return "Choose the default frame rate or 40 FPS."

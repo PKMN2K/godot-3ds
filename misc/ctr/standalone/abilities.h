@@ -46,12 +46,17 @@ static int tile_terrain(void) {
 	const Cell *c = cell(&maps[game.map], game.x, game.y);
 	return c->detail == 11 ? 6 : ground_kind[c->ground] - 1;
 }
-static bool set_status(Partner *p, int condition) {
+static bool set_status(Partner *p, int condition, bool corrosive = false) {
+	int trait = sun_trait(p);
+	if (trait == UltraRules::Comatose || (trait == UltraRules::WaterBubble && condition == BURNED) ||
+			(trait == UltraRules::ShieldsDown && species[p->id].ability_form)) {
+		return false;
+	}
 	const Ability *a = ability_of(p);
 	if (!p->hp || !condition || p->condition || (a->effect == STATUS_GUARD && a->argument == (condition == BAD_POISON ? POISONED : condition))) {
 		return false;
 	}
-	if ((mode == BATTLE && !has_type(p, 9) && (battle_terrain == 9 || (battle_terrain == 7 && condition == SLEEPING))) || (condition == FROZEN && mode == BATTLE && battle_weather == 2) || (condition == BURNED && has_type(p, FIRE_TYPE)) || ((condition == POISONED || condition == BAD_POISON) && (has_type(p, POISON_TYPE) || has_type(p, STEEL_TYPE))) ||
+	if ((mode == BATTLE && !has_type(p, 9) && (battle_terrain == 9 || (battle_terrain == 7 && condition == SLEEPING))) || (condition == FROZEN && mode == BATTLE && battle_weather == 2) || (condition == BURNED && has_type(p, FIRE_TYPE)) || ((condition == POISONED || condition == BAD_POISON) && !corrosive && (has_type(p, POISON_TYPE) || has_type(p, STEEL_TYPE))) ||
 			(condition == PARALYZED && has_type(p, ELECTRIC_TYPE)) || (condition == FROZEN && has_type(p, ICE_TYPE))) {
 		return false;
 	}
@@ -145,6 +150,9 @@ static void ability_action(int side, AbilityEvent *event, const Instruction *lin
 	switch (op) {
 		case AA_RAISE:
 		case AA_LOWER:
+			if (op == AA_LOWER && target != side && sun_trait(p) == UltraRules::FullMetalBody) {
+				break;
+			}
 			stages[target][b] = bound(stages[target][b] + (op == AA_RAISE ? c : -c), -6, 6);
 			break;
 		case AA_INFLICT:

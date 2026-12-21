@@ -234,6 +234,56 @@ static void entrance_view(bool player_side, float u, int id, LandingBounds shape
 	Point eye = pt(d * sinf(yaw) * cosf(pitch), aim.y + d * sinf(pitch), z + sign * d * cosf(yaw) * cosf(pitch));
 	look_at((BattleView){ eye, aim }, focal_length(35.23f), bank, -1, -1);
 }
+static float shot_ramp(float start, float end, float t) {
+	float x = unit((t - start) / (end - start));
+	return x * x * (3.f - 2.f * x);
+}
+// Staging, camera aim and projectiles use the same lane coordinates.
+static Point lane_origin(int k) {
+	bool foe = team_of(k);
+	int rank = k - start_of(foe);
+	if (fight.horde) {
+		return foe ? pt(1.13f * (rank - 2) - (active_size(1) ? .32f : 1.1f), 0, -1.35f - (rank % 2) * .68f) : pt(0, 0, 1.24f);
+	}
+	if (fight.foes == 2) {
+		return foe ? pt(rank ? 1.24f : -1.24f, 0, -1.82f) : pt(fight.players == 1 ? 0.f : rank ? .93f
+																							   : -1.19f,
+																	0, 1.16f);
+	}
+	return pt(0, 0, foe ? -2.2f : 2.f);
+}
+static bool powered_view(BattleView wide, float t) {
+	bool burst = phase == BURST_BEAT;
+	if (!burst && (phase != AFTER_MOVE || !fight.z_film)) {
+		return false;
+	}
+	int actor = burst ? fight.actor : fight.z_actor;
+	bool aura = burst || fight.z_kind == 2 || fight.z_serial == 702;
+	int target = aura ? actor : fight.z_target;
+	if (actor < 0 || target < 0) {
+		return false;
+	}
+	Point from = lane_origin(actor), to = lane_origin(target);
+	int user = unit_at(actor)->p.id, victim = unit_at(target)->p.id;
+	float ha = model_height(user, body_scale(user)), hb = model_height(victim, body_scale(victim));
+	from.y = .56f * ha;
+	to.y = .52f * hb;
+	float sweep = aura ? 0.f : shot_ramp(.34f, .70f, t);
+	float framing = shot_ramp(0, .14f, t) * (1 - shot_ramp(.84f, 1, t));
+	float size = ha + sweep * (hb - ha);
+	Point aim = between(from, to, sweep);
+	float sign = team_of(actor) ? -1.f : 1.f;
+	float yaw = sign * (2.54f - 1.84f * sweep - .50f * t);
+	if (sign < 0) {
+		yaw += TAU * .5f;
+	}
+	float radius = fmaxf(2.85f, size * 2.35f) + 1.9f * sinf(sweep * TAU * .5f) + .8f * t;
+	float shock = aura ? 0.f : sinf(38 * TAU * t) * shot_ramp(.63f, .69f, t) * (1 - shot_ramp(.69f, .82f, t));
+	Point eye = pt(aim.x + sinf(yaw) * radius, aim.y + .24f + .68f * t + .08f * shock, aim.z + cosf(yaw) * radius);
+	BattleView view = { between(wide.eye, eye, framing), between(wide.aim, aim, framing) };
+	look_at(view, 3.73f - .55f * framing, framing * (.052f * sinf(t * TAU) + .018f * shock), -1, -1);
+	return true;
+}
 static void battle_view(bool group, float u, float zoom) {
 	if (arrival_samples) {
 		// Custom trainer clips are staged separately from creature commands.
@@ -258,6 +308,9 @@ static void battle_view(bool group, float u, float zoom) {
 		return;
 	}
 	BattleView v = command_view(active_size(0), active_size(1), n);
+	if (group && powered_view(v, u)) {
+		return;
+	}
 	if (zoom > 0) {
 		// Project throws, escapes and registration share the same target.
 		v.eye = between(v.eye, pt(.33f, .97f, .48f), zoom);

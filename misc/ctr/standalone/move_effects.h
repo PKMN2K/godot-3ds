@@ -66,6 +66,9 @@ static bool can_z(int pos, int slot) {
 		return false;
 	}
 	const Item &item = items[u->held - 1];
+	if (item.z_signature == 923 && (u->transformed || !fight.side[side].ultra_slot || fight.side[side].ultra_slot != u->index + 1 || turns_done <= fight.side[side].ultra_turn)) {
+		return false;
+	}
 	if (item.z_signature) {
 		const Species &s = species[u->p.id];
 		return s.z_result && UltraRules::signature(item.z_signature, s.z_signature, s.z_base, move->serial);
@@ -161,7 +164,7 @@ static bool is_berry(int held) {
 	return items[held - 1].effect == HOLD && (k == ORAN || k == SITRUS || k == LUM);
 }
 static bool protected_item(Unit *u) {
-	return crystal(u->held) || (u->held && u->held == species[u->base].stone);
+	return crystal(u->held) || (item_kind(u) == MEMORY_DISC && sun_trait(&u->p) == UltraRules::RksSystem) || (u->held && u->held == species[u->base].stone);
 }
 static void clear_hazards(TeamSide *s) {
 	s->rock = s->web = s->spikes = s->toxic = 0;
@@ -272,6 +275,8 @@ static void switch_attack(int pos, bool baton) {
 		fight.swap = baton;
 	}
 }
+#include "sun_battle.h"
+
 static void copy_stats(Unit *a, Unit *b, int effect) {
 	for (int i = 1; i < 8; i++) {
 		if (effect == 243 && i != 1 && i != 3) {
@@ -336,7 +341,7 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			own->screen = 5;
 			break;
 		case 37:
-			if (p->hp < hp && (m->z_status || !a->heal_block) && !uproar_active() && p->condition != SLEEPING) {
+			if (p->hp < hp && (m->z_status || !a->heal_block) && !uproar_active() && !asleep(p)) {
 				int prior = p->condition, remaining = p->turns;
 				clear_status(a);
 				if (set_status(p, SLEEPING)) {
@@ -462,7 +467,7 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			b->trap = pos + 1;
 			break;
 		case 107:
-			b->nightmare = d->condition == SLEEPING;
+			b->nightmare = asleep(d);
 			break;
 		case 108:
 			a->minimized = true;
@@ -573,7 +578,7 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			b->torment = true;
 			break;
 		case 168:
-			if (ultra_rules && !m->changes && !m->stage && !fight.side[team_of(target)].mist) {
+			if (ultra_rules && !m->changes && !m->stage && !blocks_drop(b) && !fight.side[team_of(target)].mist) {
 				stage_change(b, 1, -2);
 				stage_change(b, 3, -2);
 			}
@@ -602,7 +607,13 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			}
 			break;
 		case 178:
+			if (UltraRules::permanent_trait(sun_trait(p)) || UltraRules::permanent_trait(sun_trait(d))) {
+				break;
+			}
 			p->changed_ability = actor_ability(b);
+			if (ultra_rules) {
+				sun_entry(pos);
+			}
 			break;
 		case 179:
 			a->wish = 2;
@@ -626,9 +637,16 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			}
 			break;
 		case 191:
+			if (UltraRules::permanent_trait(sun_trait(p)) || UltraRules::permanent_trait(sun_trait(d))) {
+				break;
+			}
 			tmp = actor_ability(a);
 			p->changed_ability = actor_ability(b);
 			d->changed_ability = tmp;
+			if (ultra_rules) {
+				sun_entry(pos);
+				sun_entry(target);
+			}
 			break;
 		case 192:
 			a->imprison = true;
@@ -673,7 +691,7 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			b->embargo = 5;
 			break;
 		case 234:
-			if (set_status(d, p->condition)) {
+			if (set_status(d, p->condition, sun_trait(p) == UltraRules::Corrosion)) {
 				clear_status(a);
 			}
 			break;
@@ -686,14 +704,20 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			p->battle_stats[2] = tmp;
 			break;
 		case 239:
+			if (UltraRules::permanent_trait(sun_trait(d))) {
+				break;
+			}
 			d->changed_ability = -1;
 			break;
 		case 240:
 			own->lucky = 5;
 			break;
 		case 247:
+			if (UltraRules::permanent_trait(sun_trait(d))) {
+				break;
+			}
 			d->changed_ability = by_ability_name("Insomnia");
-			if (d->condition == SLEEPING) {
+			if (asleep(d)) {
 				clear_status(b);
 			}
 			break;
@@ -709,7 +733,9 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			}
 			break;
 		case 258:
-			stage_change(b, 7, -1);
+			if (!blocks_drop(b)) {
+				stage_change(b, 7, -1);
+			}
 			clear_hazards(opp);
 			clear_hazards(own);
 			opp->screen = opp->reflect = opp->mist = opp->veil = 0;
@@ -751,10 +777,19 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			set_type(b, 2);
 			break;
 		case 298:
+			if (UltraRules::permanent_trait(sun_trait(d))) {
+				break;
+			}
 			d->changed_ability = by_ability_name("Simple");
 			break;
 		case 299:
+			if (UltraRules::permanent_trait(sun_trait(d)) || UltraRules::permanent_trait(sun_trait(p))) {
+				break;
+			}
 			d->changed_ability = actor_ability(a);
+			if (ultra_rules) {
+				sun_entry(target);
+			}
 			break;
 		case 300:
 		case 315:
@@ -829,7 +864,9 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 		case 387: // Strength Sap
 			if (b->stage[1] > -6) {
 				heal_unit(a, stat_value(d, 1, b->stage[1]), m->z_status);
-				stage_change(b, 1, -1);
+				if (!blocks_drop(b)) {
+					stage_change(b, 1, -1);
+				}
 			}
 			break;
 		case 388:
@@ -1051,7 +1088,7 @@ static int modified_power(int pos, int target, int rule, Move *m, int hit) {
 			}
 			break;
 		case 217:
-			if (d->condition == SLEEPING) {
+			if (asleep(d)) {
 				base *= 2;
 			}
 			break;
@@ -1138,7 +1175,7 @@ static int modified_power(int pos, int target, int rule, Move *m, int hit) {
 			base = 20 + 20 * boosts(a);
 			break;
 		case 310:
-			if (d->condition) {
+			if (d->condition || asleep(d)) {
 				base *= 2;
 			}
 			break;
@@ -1256,6 +1293,9 @@ static void stat_effects(int pos, int target, const Move *m, int rule) {
 		if (rule == 316 && battle_weather == 2) {
 			delta *= 2;
 		}
+		if (delta < 0 && !self && blocks_drop(b)) {
+			continue;
+		}
 		if (check < chance * mult) {
 			stage_change(recipient, stat, delta);
 			if (m->category == 2) {
@@ -1308,7 +1348,9 @@ static void apply_secondary(int pos, int target, int rule, const Move *m, int sl
 			if (battle_terrain == 6 || battle_terrain == 8) {
 				cond = SLEEPING;
 			} else if (battle_terrain == 3) {
-				stage_change(b, 1, -1);
+				if (!blocks_drop(b)) {
+					stage_change(b, 1, -1);
+				}
 			} else {
 				cond = PARALYZED;
 			}
@@ -1316,7 +1358,7 @@ static void apply_secondary(int pos, int target, int rule, const Move *m, int sl
 		}
 		if (cond && !(cond == SLEEPING && uproar_active()) && roll(100) < chance) {
 			Unit *r = m->self ? a : b;
-			if (set_status(&r->p, cond)) {
+			if (set_status(&r->p, cond, sun_trait(&a->p) == UltraRules::Corrosion)) {
 				arena_event(m->self ? pos : target, AE_STATUS);
 				announce(conditions[cond]);
 			} else if (m->category == 2) {
@@ -1403,6 +1445,11 @@ static void apply_secondary(int pos, int target, int rule, const Move *m, int sl
 				clear_status(b);
 			}
 			break;
+		case 401: // Core Enforcer
+			if (ultra_rules && b->done && !UltraRules::permanent_trait(sun_trait(d))) {
+				d->changed_ability = -1;
+			}
+			break;
 		case 392:
 			b->throat_chop = 3;
 			break;
@@ -1423,6 +1470,10 @@ static bool can_connect(int pos, int target, int rule, const Move *m) {
 		return true;
 	}
 	TeamSide *def = &fight.side[team_of(target)];
+	if (priority_guard(pos, target, *m)) {
+		announce("Priority move blocked!");
+		return false;
+	}
 	bool bypass = rule == 223 || rule == 272 || rule == 359;
 	if (bypass) {
 		b->guard = 0;
@@ -1437,10 +1488,14 @@ static bool can_connect(int pos, int target, int rule, const Move *m) {
 			set_condition(pos, POISONED);
 		}
 		if (m->contact && b->guard == 355) {
-			stage_change(a, 1, -2);
+			if (!blocks_drop(a)) {
+				stage_change(a, 1, -2);
+			}
 		}
 		if (m->contact && b->guard == 361) {
+			int old = a->p.hp;
 			hurt_unit(a, ceiling_hp(&a->p) / 8);
+			threshold_response(a, old);
 		}
 		announce("Protected!");
 		return false;
@@ -1508,7 +1563,7 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 	}
 	bool ignore = UltraRules::ignores_ability(ultra_rules, m.serial);
 	int crit_stage = m.crit + a->focus + (rule == 43 && !m.crit);
-	bool crit = fixed < 0 && !fight.side[team_of(target)].lucky && (ignore || ability_of(d)->effect != CRIT_GUARD) && (rule == 288 || a->laser_focus || crit_stage >= 3 || !roll(UltraRules::critical(ultra_rules, crit_stage)));
+	bool crit = fixed < 0 && !fight.side[team_of(target)].lucky && (ignore || ability_of(d)->effect != CRIT_GUARD) && ((sun_trait(p) == UltraRules::Merciless && (d->condition == POISONED || d->condition == BAD_POISON)) || rule == 288 || a->laser_focus || crit_stage >= 3 || !roll(UltraRules::critical(ultra_rules, crit_stage)));
 	focus_pair(pos, target);
 	if (rule == 303) {
 		stages[1][2] = stages[1][4] = 0;
@@ -1531,6 +1586,7 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 		if (rule == 169 && p->condition == BURNED) {
 			amount *= 2;
 		}
+		amount = sun_damage(pos, target, m, match, amount, ignore);
 		amount = ability_event(0, AE_OUTGOING, &m, match, crit, amount);
 		if (!ignore) {
 			amount = ability_event(1, AE_INCOMING, &m, match, crit, amount);
@@ -1562,6 +1618,10 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 		release_pair(pos, target);
 		announce("The substitute took the hit.");
 		return dealt;
+	}
+	if (!ignore && amount && shatter_disguise(b)) {
+		release_pair(pos, target);
+		return -1; // Connected without any HP loss. Subsequent strikes still land.
 	}
 	if (d->hp <= amount && (rule == 101 || b->endure || (item_kind(b) == SASH && d->hp == ceiling_hp(d)))) {
 		if (rule != 101 && !b->endure) {
@@ -1612,6 +1672,7 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 		}
 	}
 	release_pair(pos, target);
+	sun_hit(pos, target, m, old, lost, match);
 	if (crit) {
 		announce("Critical hit!");
 	} else if (match > 4) {
@@ -1731,6 +1792,9 @@ static int target_mask(int pos, int dst, const Move *m, int rule) {
 	return dst < 0 ? 0 : 1 << dst;
 }
 static int hit_total(int pos, const Move *m, int rule) {
+	if (m->serial == 594 && unit_at(pos)->alt_form && sun_trait(&unit_at(pos)->p) == UltraRules::BattleBond) {
+		return 3;
+	}
 	if (m->hits == 34 || rule == 44 || rule == 77) {
 		return 2;
 	}
@@ -1771,11 +1835,14 @@ static bool prevented(Unit *a, int rule) {
 		announce(conditions[p->condition]);
 		return true;
 	}
-	if ((rule == 92 || rule == 97) && p->condition != SLEEPING) {
+	if ((rule == 92 || rule == 97) && !asleep(p)) {
 		announce("It only works asleep.");
 		return true;
 	}
 	if (a->confusion && --a->confusion && roll(UltraRules::confusion(ultra_rules)) == 1) {
+		if (shatter_disguise(a)) {
+			return true;
+		}
 		int atk = stat_value(p, 1, a->stage[1]), def = stat_value(p, 2, a->stage[2]);
 		hurt_unit(a, (2 * p->level / 5 + 2) * 40 * atk / def / 50 + 2);
 		announce("Hurt itself in confusion!");
@@ -1804,6 +1871,7 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth,
 		}
 		m = z_action(pos, &moves[id]);
 	}
+	sun_move(a, m);
 	int rule = id < 0 ? 254 : move_rule(&m);
 	if (!alive(target)) {
 		target = choose_live(!team_of(pos), true);
@@ -1829,6 +1897,14 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth,
 			}
 			if (z) {
 				fight.side[team_of(pos)].spent_z = true;
+				fight.z_film = true;
+				fight.z_actor = pos;
+				fight.z_target = target;
+				fight.z_serial = m.serial;
+				fight.z_name = m.name;
+				fight.z_type = m.type;
+				fight.z_kind = m.z_status ? 2 : items[a->held - 1].z_signature ? 1
+																			   : 0;
 			}
 			p->pp[slot]--;
 			if (m.z_status) {
@@ -1869,7 +1945,7 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth,
 	if (depth && id != a->last && a->last >= 0 && moves[a->last].routine == 241) {
 		m.power = m.power * 3 / 2;
 	}
-	if ((rule == 8 && b->p.condition != SLEEPING) || ((rule == 158 || rule == 382) && a->age) || (rule == 170 && a->received) ||
+	if ((rule == 8 && !asleep(&b->p)) || ((rule == 158 || rule == 382) && a->age) || (rule == 170 && a->received) ||
 			(rule == 248 && (b->done || b->chosen < 0 || moves[b->chosen].category == 2)) || (rule == 338 && !a->consumed) ||
 			(rule == 246 && (slots(p) < 2 || a->used != (1 << slots(p)) - 1)) || (fight.gravity && (rule == 155 || rule == 263 || rule == 311 || rule == 45))) {
 		announce("The move failed.");
@@ -2038,6 +2114,7 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth,
 			continue;
 		}
 		int hits = hit_total(pos, &m, rule), landed = 0;
+		int before_hits = d->p.hp;
 		bool sub = d->sub != 0;
 		for (int k = 0; k < hits && alive(pos) && alive(j); k++) {
 			if (rule == 104 && k && !can_connect(pos, j, rule, &m)) {
@@ -2047,10 +2124,13 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth,
 			if (!loss) {
 				break;
 			}
-			damage_sum += loss;
+			damage_sum += max2(0, loss);
 			landed++;
 		}
 		if (landed) {
+			if (sun_trait(&d->p) == UltraRules::Berserk && alive(j) && before_hits * 2 > ceiling_hp(&d->p) && d->p.hp * 2 <= ceiling_hp(&d->p)) {
+				stage_change(d, 3, 1);
+			}
 			fight.hit |= 1 << j;
 			move_hits = max2(move_hits, landed);
 			success++;
@@ -2083,7 +2163,9 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth,
 		p->hp = 0;
 	}
 	if (!success && rule == 45) {
+		int old = p->hp;
 		hurt_unit(a, ceiling_hp(p) / 2);
+		threshold_response(a, old);
 	}
 	if (!success) {
 		a->streak = 0;
@@ -2111,11 +2193,13 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth,
 			a->spent = a->held;
 			a->held = 0;
 		}
+		int before_recoil = a->p.hp;
 		if (rule == 254) {
 			hurt_unit(a, ceiling_hp(p) / 4);
 		} else if (m.recoil && damage_sum) {
 			hurt_unit(a, (damage_sum * m.recoil + 2048) / 4096);
 		}
+		threshold_response(a, before_recoil);
 		if (rule == 301) {
 			fight.round = 1;
 		}
@@ -2135,6 +2219,30 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth,
 		a->charge_boost = 0;
 	}
 
+	if (success && ultra_rules && !fight.dancing && UltraRules::dance(m.serial) && !m.z_attack) {
+		// Copies are extra actions in descending Speed order and never consume PP.
+		fight.dancing = true;
+		unsigned copied = 1u << pos;
+		for (;;) {
+			int next = -1;
+			for (int j = 0; j < LANES; j++) {
+				if (!(copied & (1u << j)) && alive(j) && !unit_at(j)->vanished && sun_trait(&unit_at(j)->p) == UltraRules::Dancer && (next < 0 || agent_speed(j) > agent_speed(next))) {
+					next = j;
+				}
+			}
+			if (next < 0) {
+				break;
+			}
+			copied |= 1u << next;
+			int dst = m.aim == SELF_ONLY ? next : team_of(next) == team_of(pos) ? target
+																				: pos;
+			int chosen = unit_at(next)->chosen;
+			perform_arena_move(next, -1, dst, id, depth + 1);
+			unit_at(next)->chosen = chosen;
+			announce("Dancer copied the move!");
+		}
+		fight.dancing = false;
+	}
 	fight.last = id;
 	if (spread && success > 0) {
 		snprintf(detail_line, sizeof detail_line, "%d targets affected.", success);
@@ -2153,6 +2261,16 @@ static void use_attack(int pos, int slot, int target, int depth, bool z) {
 	snprintf(feedback, sizeof feedback, "%.18s couldn't move!", species[a->p.id].name);
 	int id = slot < 0 ? -1 : (int)(technique(&a->p, slot) - moves);
 	perform_arena_move(pos, slot, target, id, depth, z);
+	// Follow a redirection or a retargeted strike in both camera and effects.
+	if (fight.z_film && fight.hit && !(fight.hit & (1 << fight.z_target))) {
+		for (int j = 0; j < LANES; j++) {
+			if (fight.hit & (1 << j)) {
+				fight.z_target = j;
+				break;
+			}
+		}
+	}
+	resolve_exits();
 }
 static void tick_down(int *counter) {
 	if (*counter > 0) {
@@ -2201,7 +2319,7 @@ static void arena_residual(void) {
 			if (u->curse) {
 				hurt_unit(u, hp / 4);
 			}
-			if (u->nightmare && p->condition == SLEEPING) {
+			if (u->nightmare && asleep(p)) {
 				hurt_unit(u, hp / 4);
 			}
 			if (fight.side[team_of(i)].sea && !has_type(p, 1)) {
@@ -2241,6 +2359,10 @@ static void arena_residual(void) {
 				tick_down(timers[k]);
 			}
 			u->age++;
+			threshold_response(u, old);
+			if (ultra_rules) {
+				health_form(i, false);
+			}
 			if (old != p->hp) {
 				fight.has_damage = true;
 				fight.hit |= 1 << i;
@@ -2254,6 +2376,7 @@ static void arena_residual(void) {
 			tick_down(timers[j]);
 		}
 	}
+	resolve_exits();
 	tick_down(&fight.trick);
 	tick_down(&fight.wonder);
 	tick_down(&fight.gravity);

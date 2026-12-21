@@ -32,6 +32,15 @@
 
 using namespace UltraRules;
 
+static_assert(call_chance(9, 51, 100, false) == 9 && call_chance(9, 50, 100, false) == 27);
+static_assert(call_chance(9, 20, 100, false) == 27 && call_chance(9, 19, 100, true) == 90);
+static_assert(answer_chance(3, true, true, true, true) == 12960);
+static_assert(answer_chance(3, false, false, false, false) == 1200);
+static_assert(perfect_ivs(4) == 0 && perfect_ivs(5) == 1 && perfect_ivs(29) == 3 && perfect_ivs(30) == 4);
+static_assert(shiny_rolls(10) == 1 && shiny_rolls(11) == 5 && shiny_rolls(21) == 9 && shiny_rolls(31) == 13);
+static_assert(hidden_chance(9) == 0 && hidden_chance(10) == 5 && hidden_chance(20) == 10 && hidden_chance(30) == 15);
+static_assert(permanent_trait(RksSystem) && !permanent_trait(Stamina));
+
 static_assert(paralysis(false) == 4 && paralysis(true) == 2);
 static_assert(confusion(false) == 2 && confusion(true) == 3);
 static_assert(residual(false, true) == 8 && residual(true, true) == 16);

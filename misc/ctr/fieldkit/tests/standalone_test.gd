@@ -149,7 +149,29 @@ func check_ultra_moves() -> void:
 	for invalid in [{"z_power":256},{"z_power":-1},{"z_power":2.5},{"serial":729},{"routine":420}]:
 		check(not profiles.valid(invalid),"Reject move "+str(invalid))
 
+func check_ultra_battles() -> void:
+	var battles := preload("res://mte/battle_data.gd")
+	var rules := preload("res://mte/pokemon_rules.gd")
+	var z := preload("res://mte/z_moves.gd")
+	var cfg := {"standalone":{"battle_generation":7}}
+	var rows := {"base":{"ability":"Water Bubble"},"alt":{"ability":"sun_233"}}
+	var book: Dictionary = battles.local(cfg,rows)
+	check(battles.validate(book)=="" and book.abilities.size()==42,"All Gen 7 presets resolve exactly once")
+	check(book.abilities["Water Bubble"].argument=="199" and book.abilities.sun_233.argument=="233","Legacy names and stable preset IDs")
+	book.abilities.sun_233.name="Edited display name"
+	cfg.standalone.battle=book
+	var restored: Dictionary=battles.local(JSON.parse_string(JSON.stringify(cfg)),rows)
+	check(restored.abilities.sun_233.argument=="233" and restored.abilities.sun_233.name=="Edited display name","Preserve edited presets after reload")
+	check(battles.local({"standalone":{}},rows).abilities.size()==2,"Ruby has no additional presets")
+	var settings := {"call_rate":9,"sos_mode":1,"sos_ally":"base","sos_rare":"alt","ultra_form":"alt","ability_form":"alt"}
+	check(rules.check_species("base",settings,false,rows)=="","Valid form and SOS links")
+	for invalid in [{"call_rate":256},{"call_rate":-1},{"call_rate":0.5},{"sos_mode":3},{"ultra_form":"base"},{"ability_form":"missing"},{"sos_ally":"missing"}]:
+		check(rules.check_species("base",invalid,false,rows)!="","Reject invalid battle settings "+str(invalid))
+	check(z.battle_items().adrenaline_orb.effect=="orb" and not z.templates().has("adrenaline_orb"),"Orb is separate from the crystal list")
+	check(z.item_issue({"held":"memory","effect":"hold"})!="","RKS memory needs a type")
+
 func check_frame_rate(page, store) -> void:
+	check_ultra_battles()
 	check_ultra_moves()
 	check_ultra_terrain()
 	var initial := Context.read_table("adventure")
@@ -181,26 +203,34 @@ func check_frame_rate(page, store) -> void:
 			check(bytes.decode_u32(32)==int(not inline_data),"Preserve CIA storage mode")
 			check((bytes.decode_u32(36)==0x3034544d)==(fps==40),"MT40 tag in both CIA modes")
 			check(bytes.decode_u32(40 if fps==40 else 36)==0x3745544d,"World version after frame rate")
-		for gen in [7,6]:
-			var settings := Context.read_table("adventure")
-			var updated := settings.duplicate(true)
-			updated.standalone.battle_generation = gen
-			check(store.save_independent(updated,settings),"Save battle rules")
-			page._load_form()
-			check(page.fields.battle_generation.text.ends_with("Gen "+str(gen)),"Reload battle rules")
-			for inline_data in [true,false]:
-				var stream := Build.Large.new()
-				stream.counting = true
-				stream.inline_data = inline_data
-				var build := Build.new()
-				check(build._compile_world(stream),build.error)
-				var bytes := build.buffer.data_array
-				var offset := 40 if fps==40 else 36
-				check(bytes.decode_u32(32)==int(not inline_data),"Battle rules preserve CIA mode")
-				if gen==7:
-					check(bytes.decode_u32(offset)==0x3753544d and bytes.decode_u32(offset+4)==0x4145544d,"MTS7 and advanced combat header")
-				else:
-					check(bytes.decode_u32(offset)==0x3745544d,"Return to original world format")
+		# Build a separate Ultra Sun fixture. No project can change its ROM profile on save.
+		var settings := Context.read_table("adventure")
+		var sun := settings.duplicate(true)
+		sun.standalone.battle_generation = 7
+		sun.standalone.base_product = "CTR-P-A2AA"
+		check(not store.save_independent(sun,settings),"Cannot change the active project's source game")
+		check(store._json(Context.table_path("adventure"),sun),"Write Ultra Sun fixture")
+		page._load_form()
+		check(page.fields.battle_generation.text.ends_with("Gen 7"),"Ultra Sun always shows Gen 7")
+		check(not store.save_independent(settings,sun),"Cannot save a Gen 6 profile over Ultra Sun")
+		for inline_data in [true,false]:
+			var stream := Build.Large.new()
+			stream.counting = true
+			stream.inline_data = inline_data
+			var build := Build.new()
+			check(build._compile_world(stream),build.error)
+			var bytes := build.buffer.data_array
+			var offset := 40 if fps==40 else 36
+			check(bytes.decode_u32(32)==int(not inline_data),"Battle rules preserve CIA mode")
+			check(bytes.decode_u32(offset)==0x3753544d and bytes.decode_u32(offset+4)==Build.GEN7_MAGIC and bytes.decode_u32(offset+8)==0x4145544d,"MTS7, MTG7 and advanced combat header")
+			var invalid := sun.duplicate(true)
+			invalid.standalone.erase("battle_generation")
+			check(store._json(Context.table_path("adventure"),invalid) and not Build.new()._compile_world(stream),"No fallback when Ultra Sun generation is missing")
+			invalid.standalone.battle_generation = 6
+			check(store._json(Context.table_path("adventure"),invalid) and not Build.new()._compile_world(stream),"No Gen 6 export from Ultra Sun")
+			check(store._json(Context.table_path("adventure"),sun),"Restore Ultra Sun fixture")
+		check(store._json(Context.table_path("adventure"),settings),"Restore frame rate fixture")
+		page._load_form()
 	check(page.cfg.standalone.uid==initial.standalone.uid,"Changing frame rate preserves installation ID")
 
 func _run() -> void:

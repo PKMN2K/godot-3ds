@@ -33,6 +33,116 @@
 
 // Ordinary projects retain their original format and their Gen 6 probabilities.
 namespace UltraRules {
+enum Trait {
+	Stamina = 192,
+	WimpOut,
+	EmergencyExit,
+	WaterCompaction,
+	Merciless,
+	ShieldsDown,
+	Stakeout,
+	WaterBubble,
+	Steelworker,
+	Berserk,
+	SlushRush,
+	LongReach,
+	LiquidVoice,
+	Triage,
+	Galvanize,
+	SurgeSurfer,
+	Schooling,
+	Disguise,
+	BattleBond,
+	PowerConstruct,
+	Corrosion,
+	Comatose,
+	QueenlyMajesty,
+	InnardsOut,
+	Dancer,
+	Battery,
+	Fluffy,
+	Dazzling,
+	SoulHeart,
+	TanglingHair,
+	Receiver,
+	PowerOfAlchemy,
+	BeastBoost,
+	RksSystem,
+	ElectricSurge,
+	PsychicSurge,
+	MistySurge,
+	GrassySurge,
+	FullMetalBody,
+	ShadowShield,
+	PrismArmor,
+	Neuroforce
+};
+static_assert(Neuroforce == 233);
+constexpr int call_chance(int rate, int hp, int max_hp, bool orb) {
+	return rate * (hp * 5 < max_hp ? 5 : hp * 2 <= max_hp ? 3
+														  : 1) *
+			(orb ? 2 : 1);
+}
+// Hundredths of one percent, including both fractional answer multipliers.
+constexpr int answer_chance(int rate, bool pressure, bool consecutive, bool failed, bool effective) {
+	return 4 * rate * (pressure ? 12 : 10) * (consecutive ? 15 : 10) * (failed ? 3 : 1) * (effective ? 2 : 1);
+}
+constexpr int perfect_ivs(int chain) {
+	return chain >= 30 ? 4 : chain >= 20 ? 3
+			: chain >= 10				 ? 2
+			: chain >= 5				 ? 1
+										 : 0;
+}
+constexpr int shiny_rolls(int chain) {
+	return chain >= 31 ? 13 : chain >= 21 ? 9
+			: chain >= 11				  ? 5
+										  : 1;
+}
+constexpr int hidden_chance(int chain) {
+	return chain >= 30 ? 15 : chain >= 20 ? 10
+			: chain >= 10				  ? 5
+										  : 0;
+}
+constexpr bool permanent_trait(int id) {
+	return id == ShieldsDown || id == Schooling || id == Disguise || id == BattleBond || id == Comatose || id == PowerConstruct || id == RksSystem;
+}
+constexpr bool dance(int id) {
+	return id == 14 || id == 80 || id == 297 || id == 298 || id == 349 || id == 461 || id == 483 || id == 552 || id == 686;
+}
+constexpr bool healing(int id) {
+	switch (id) {
+		case 71:
+		case 72:
+		case 105:
+		case 135:
+		case 138:
+		case 141:
+		case 156:
+		case 202:
+		case 208:
+		case 234:
+		case 235:
+		case 236:
+		case 256:
+		case 303:
+		case 355:
+		case 361:
+		case 409:
+		case 456:
+		case 505:
+		case 532:
+		case 570:
+		case 577:
+		case 613:
+		case 659:
+		case 666:
+		case 668:
+		case 685:
+			return true;
+		default:
+			return false;
+	}
+}
 constexpr int paralysis(bool sun) {
 	return sun ? 2 : 4;
 }

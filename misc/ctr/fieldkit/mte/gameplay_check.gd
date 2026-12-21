@@ -44,6 +44,8 @@ func run(args: PackedStringArray) -> String:
 	var store:=Store.new()
 	if not store.activate(args[0]): return store.error
 	if not store.is_independent(): return "Choose a standalone project."
+	var sun := Builder.Project.Battle.is_sun(Context.read_table("adventure").standalone)
+	if sun and args.size()==3: return "Ultra Sun checks use the project’s assigned artwork. Omit the Ruby image."
 	var error:=_check_battle()
 	if error: return error
 	var hero: Dictionary=Context.read_table("adventure").standalone.assets.hero
@@ -59,12 +61,12 @@ func run(args: PackedStringArray) -> String:
 	var checkpoint:=dest.path_join("input.mtepack")
 	if not store.pack(checkpoint) or not store.restore(checkpoint,dest.path_join("test")): return store.error
 	DirAccess.remove_absolute(checkpoint)
-	var image:=args[2] if args.size()==3 else OS.get_environment("MTE_OR_RUBY_IMAGE")
+	var image:="" if sun else (args[2] if args.size()==3 else OS.get_environment("MTE_OR_RUBY_IMAGE"))
 	var field: Dictionary = Context.read_table("adventure").standalone
 	if field.get("ultra_terrain",false):
 		error=preload("ultra_terrain.gd").verify(field)
 		if error.is_empty(): print("Verified all 11 Ultra Sun terrain brushes in the private copy.")
-	elif field.get("battle_generation",6)==7:
+	elif sun:
 		return "Import Ultra Sun terrain in Game Settings before the Gen 7 gameplay check."
 	else:
 		error=preload("ruby_terrain.gd").prepare(store,image,dest.path_join("terrain"))
@@ -79,7 +81,7 @@ func run(args: PackedStringArray) -> String:
 		if art.edits.get(key)!=prior[key]: return "Artwork unexpectedly replaced for "+key
 	for id in [0,2,4,6,10,11,16,18,63,64,67,68,69,70,79]:
 		var key: String=Art.Slots.SLOTS[id][0]
-		if not art.edits.has(key): return "Supply your own "+art.slots[key].label+" or a Ruby image."
+		if not art.edits.has(key): return "Supply your own "+art.slots[key].label+("." if sun else " or a Ruby image.")
 	for key in art.edits:
 		if art.edits[key].png==Art.guide(art.slots[key]).save_png_to_buffer():
 			return "Replace the example with your own art for "+key

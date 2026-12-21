@@ -79,6 +79,9 @@ func create_independent(dest: String, title: String, populate := Callable()) -> 
 func save_independent(cfg: Dictionary, prior: Dictionary) -> bool:
 	if not is_independent() or Context.read_table("adventure") != prior:
 		return _fail("The project changed. Reload settings before saving.")
+	var previous: Dictionary = prior.get("standalone",{})
+	if cfg.get("standalone") is Dictionary and (Independent.Battle.is_sun(previous)!=Independent.Battle.is_sun(cfg.standalone) or not is_same(previous.get("base_product"),cfg.standalone.get("base_product"))):
+		return _fail("The base game is fixed by the original ROM. Create a new project for another game.")
 	error = Independent.validate(cfg, Context.read_table("maps"), Context.read_table("species"), Context.read_table("items"))
 	if not error.is_empty():
 		return false

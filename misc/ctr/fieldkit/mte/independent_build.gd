@@ -15,6 +15,7 @@ const Scenery = preload("res://addons/map_painter/scenery.gd")
 const ULTRA_MAGIC := 0x3753544d # MTS7, after the optional frame rate and before the UI.
 var ultra_rules := false
 const ZMoves = preload("z_moves.gd")
+const GEN7_MAGIC := 0x3747544d # MTG7, after the optional Z-Move profiles
 const Z_MAGIC := 0x315a544d # MTZ1, optional after MTS7
 var z_profiles := false
 const FPS40_MAGIC := 0x3034544d # MT40, optional render cap before UI and world data.
@@ -580,7 +581,8 @@ func _traits() -> void:
 	_word(battle.abilities.size())
 	for a in battle.abilities.values():
 		_text(a.name)
-		_word(Battle.EFFECTS.keys().find(a.effect))
+		_word(0 if a.effect=="sun" else Battle.EFFECTS.keys().find(a.effect))
+		if ultra_rules: _word(int(a.argument) if a.effect=="sun" else 0)
 		match a.effect:
 			"stat": _word(STAGES.find(a.argument))
 			"status": _word(CONDITIONS.find(a.argument))
@@ -710,6 +712,8 @@ func _compile_world(stream: Large) -> bool:
 	art = Art.new()
 	var cfg := Context.read_table("adventure")
 	var data: Dictionary = cfg.standalone
+	var profile := Project.profile_issue(data)
+	if profile: return _fail(profile)
 	var sun_field: bool = data.get("ultra_terrain",false)==true
 	field_terrain = sun_field or data.get("ruby_terrain",false)==true
 	if field_terrain:
@@ -774,12 +778,16 @@ func _compile_world(stream: Large) -> bool:
 		if large.size!=audio.bytes: return _fail("Unexpected audio stream length.")
 	item_keys=items.keys()
 	Profiles.field_bindings(moves)
-	ultra_rules = data.get("battle_generation",6)==7
+	ultra_rules = Battle.is_sun(data)
 	multi=ultra_rules or Profiles.advanced(maps,species,trainers,moves,items)
 	var signatures := ZMoves.resolve(species,moves) if ultra_rules else {}
 	if signatures.has("error"): return _fail(signatures.error)
 	z_profiles = ultra_rules and (not signatures.is_empty() or moves.values().any(func(row): return row.has("z_bonus")))
+	for a in battle.abilities.values():
+		if a.effect=="sun" and not ultra_rules: return _fail("Gen 7 abilities require Ultra Sun battle rules.")
 	for item in items.values():
+		if not ultra_rules and (item.effect=="orb" or item.get("held")=="memory"):
+			return _fail("Memories and Adrenaline Orbs require Ultra Sun battle rules.")
 		var crystal_issue := ZMoves.item_issue(item)
 		if crystal_issue: return _fail(crystal_issue)
 		if item.get("held","")=="z_crystal":
@@ -790,6 +798,7 @@ func _compile_world(stream: Large) -> bool:
 	if data.get("render_fps",60)==40: _word(FPS40_MAGIC)
 	if ultra_rules: _word(ULTRA_MAGIC)
 	if z_profiles: _word(Z_MAGIC)
+	if ultra_rules: _word(GEN7_MAGIC)
 	var ui := preload("ui_art.gd").new()
 	if not ui.open_project(Context.root,false) or not ui.compile(buffer): return _fail(ui.error)
 	if not ui.edits.is_empty(): _account("UI artwork")
@@ -842,6 +851,14 @@ func _compile_world(stream: Large) -> bool:
 				if code!="":
 					_word(ZMoves.SIGNATURE[code][0])
 					_word(signatures[code])
+			if ultra_rules:
+				_word(s.get("call_rate",0))
+				_word(s.get("sos_mode",0))
+				for tag in ["sos_ally","sos_rare","ultra_form","ability_form"]:
+					var linked: String = s.get(tag,"")
+					if linked!="" and not species.has(linked): return _fail("Missing battle link on "+s.name)
+					if linked==id and tag.ends_with("_form"): return _fail("Select a different battle form for "+s.name)
+					_word(species.keys().find(linked)+1)
 			_word(data.get("pokedex",{}).get(id,{}).get("weight",100))
 			_word(s.get("egg",[]).size())
 			for egg in s.get("egg",[]): _word(moves.keys().find(egg))
