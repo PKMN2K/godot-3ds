@@ -269,6 +269,7 @@ static void conclude(bool win) {
 			int coins = t->reward * (fight.side[0].happy ? 2 : 1);
 			game.won[trainer_id] = 1;
 			game.coins = min2(99999999, game.coins + coins);
+			lua_hook({ "trainer_win", { { MteLua::TRAINERS, trainer_id } } });
 			if (match[trainer_id][2]) {
 				play_clip(&music, match[trainer_id][2], false);
 			}

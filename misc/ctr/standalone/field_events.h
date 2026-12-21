@@ -160,6 +160,9 @@ static void perform_field_move(void) {
 	if (!f || !can_use_object(f, pending_action)) {
 		return;
 	}
+	MteLua::Context action = { "field_move", { { MteLua::MAP, game.map } } };
+	action.kind = action_name[pending_action];
+	lua_hook(action);
 	if (f->kind == TREE || f->kind == ROCK) {
 		// Puzzle rocks use the spare destination field to skip all rewards.
 		bool rock = f->kind == ROCK && f->to == 0;

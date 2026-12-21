@@ -106,6 +106,7 @@ static void catch_wild(int item) {
 		return;
 	}
 	game.stock[item]--;
+	lua_item(item);
 	hp_snapshot();
 	attempt = throw_result(item);
 	snprintf(feedback, sizeof feedback, "You threw %.26s!", items[item].name);
@@ -138,6 +139,7 @@ static void resolve_throw(void) {
 	journey.partners[slot].held = enemy_held;
 	journey.partners[slot].gender = enemy_gender;
 	game.seen[enemy.id] = max2(game.seen[enemy.id], enemy.level);
+	lua_species(&enemy, "caught");
 	snprintf(feedback, sizeof feedback, "Caught %.28s!", species[enemy.id].name);
 	snprintf(detail_line, sizeof detail_line, "%s", slot < 6 ? "Joined your party." : "Party full. Sent to storage.");
 	beat(REGISTER, attempt.first ? 2450 : 1450);

@@ -1647,6 +1647,7 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth)
 	}
 	a->chosen = id;
 	snprintf(feedback, sizeof feedback, "%.19s used %.19s!", species[p->id].name, m.name);
+	lua_power(m, id, p, team_of(pos));
 	int call_id = called_move(pos, target, rule);
 	if (call_id != -2) {
 		if (call_id < 0 || call_id == id || depth >= 2) {

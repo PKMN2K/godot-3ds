@@ -187,6 +187,8 @@ func _draw_fields() -> void:
 		child.free()
 	inputs.clear()
 	_text("Name","name")
+	if Context.read_table("adventure").has("standalone"):
+		_add("Lua script",preload("lua_editor.gd").button(row,table,_changed))
 	match table:
 		"species":
 			_types()

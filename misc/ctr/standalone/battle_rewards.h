@@ -176,6 +176,7 @@ static void continue_match(void) {
 			play_clip(&music, match[trainer_id][2], false);
 		}
 		game.coins = min2(99999999, game.coins + t->reward);
+		lua_hook({ "trainer_win", { { MteLua::TRAINERS, trainer_id } } });
 		char line[2048];
 		snprintf(line, sizeof line, "Won %d coins!\n%.1950s", t->reward, t->after);
 		say(t->name, line, FIELD);

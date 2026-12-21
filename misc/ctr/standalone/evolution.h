@@ -192,6 +192,7 @@ static bool evolve(unsigned triggers, int item) {
 		lead.xp = min2(lead.xp, growth(&lead) - 1);
 		if (item >= 0) {
 			game.stock[item]--;
+			lua_item(item);
 		}
 		if (spend_held) {
 			h->held = 0;
@@ -200,6 +201,7 @@ static bool evolve(unsigned triggers, int item) {
 		memset(h->defeated, 0, sizeof(h->defeated));
 		h->wins = 0;
 		game.seen[lead.id] = max2(game.seen[lead.id], lead.level);
+		lua_species(&lead, "evolved");
 		char line[192];
 		snprintf(line, sizeof line, "%.48s evolved into %.48s!\nLevel %d", species[old.id].name, species[lead.id].name, lead.level);
 		say("Evolution", line, FIELD);

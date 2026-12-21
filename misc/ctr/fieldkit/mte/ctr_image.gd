@@ -32,7 +32,14 @@ var _records := PackedByteArray()
 var _prefix := PackedByteArray()
 
 static func validate(plan: Dictionary) -> String:
-	if plan.size() != 5 + int(plan.has("pokemon")) + int(plan.has("pokedex")) + int(plan.has("battle")) or plan.get("version") != 1 or plan.get("product") != PRODUCT:
+	var lua_issue := preload("lua_program.gd").validate(plan)
+	if lua_issue: return lua_issue
+	var doors = plan.get("lua_templates",{})
+	if not doors is Dictionary or doors.size()>1024: return "Invalid Lua message templates."
+	for key in doors:
+		if not key is String or key.length()>40 or preload("lua_program.gd").source_error(doors[key]):
+			return "Invalid Lua message template."
+	if plan.size() != 5 + int(plan.has("lua_globals")) + int(plan.has("lua_templates")) + int(plan.has("pokemon")) + int(plan.has("pokedex")) + int(plan.has("battle")) or plan.get("version") != 1 or plan.get("product") != PRODUCT:
 		return "Expected a version 1 CTR-P-ECRA build plan."
 	var sha = plan.get("source_sha256")
 	if not sha is String or sha.length() != 64 or not sha.is_valid_hex_number(false) or sha.begins_with("-") or sha.begins_with("+") or sha != sha.to_lower():

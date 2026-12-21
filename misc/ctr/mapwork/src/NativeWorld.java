@@ -202,9 +202,11 @@ final class NativeWorld {
 					connect(table, id, args);
 					message = "Both doors saved.";
 					break;
+				case "zone-sign":
 				case "zone-trigger":
-					trigger(table, id, args);
-					message = "Door event saved.";
+					boolean sign = args[0].equals("zone-sign");
+					trigger(id, args, sign);
+					message = sign ? "Interactive sign saved." : "Door event saved.";
 					break;
 				default:
 					throw new IOException("Unknown world operation.");
@@ -363,15 +365,15 @@ final class NativeWorld {
 		return count;
 	}
 
-	private void trigger(MasterTable table, int id, String[] a) throws Exception {
-		check(a.length == 11, "Select a door and a step event.");
+	private void trigger(int id, String[] a, boolean sign) throws Exception {
+		check(a.length == 11, "Choose a tile and a message.");
 		Zone zone = new Zone(new ZO(file(ZONE_DATA, id), ws), ws.game());
-		int door = num(a[7], 0, zone.entities.warps.size() - 1);
+		int door = sign ? -1 : num(a[7], 0, zone.entities.warps.size() - 1);
 		int x = num(a[8], 0, 1819), y = num(a[9], 0, 1819);
 		String message = decode(a[10]).trim();
 		check(!message.isEmpty(), "Enter a message.");
-		Warp w = zone.entities.warps.get(door);
-		check(Math.abs(x - w.x / 18) + Math.abs(y - w.y / 18) <= 4, "Choose a tile near this door.");
+		Warp w = sign ? null : zone.entities.warps.get(door);
+		check(sign || Math.abs(x - w.x / 18) + Math.abs(y - w.y / 18) <= 4, "Choose a tile near this door.");
 		byte[] matrix = read(MAP_MATRIX, zone.header.mapmatrixID);
 		MapMatrix.Grid g = MapMatrix.Grid.of(matrix);
 		check(owns(matrix, g, id, x, y) && region(g.id(x / 40, y / 40)).get(y % 40 * 40 + x % 40),
@@ -380,23 +382,43 @@ final class NativeWorld {
 			check(x < t.x || y < t.y || x >= t.x + t.w || y >= t.y + t.h, "That tile already has a trigger.");
 		for (Trigger t : zone.entities.triggers2)
 			check(x < t.x || y < t.y || x >= t.x + t.w || y >= t.y + t.h, "That tile already has an area event.");
-		Trigger event = new Trigger();
-		event.u14 = w.z;
-		event.x = x;
-		event.y = y;
-		zone.entities.triggers1.add(event);
+		if (sign) {
+			for (Prop p : zone.entities.furniture)
+				check(x < p.x || y < p.y || x >= p.x + p.w || y >= p.y + p.h, "This tile already has an interaction.");
+			for (NPC npc : zone.entities.npcs)
+				check(x != npc.xTile || y != npc.yTile, "This tile has an NPC.");
+			for (Warp warp : zone.entities.warps)
+				check(x != warp.x / 18 || y != warp.y / 18, "This tile has a warp.");
+		}
+		// Count the new entity in ZoneScriptEdit's zone budget check.
+		Prop prop = null;
+		Trigger event = null;
+		if (sign) {
+			prop = NpcTemplates.makeSignFurniture(NpcTemplates.measuredOn(ws.game()), 0, x, y);
+			zone.entities.furniture.add(prop);
+		} else {
+			event = new Trigger();
+			event.u14 = w.z;
+			event.x = x;
+			event.y = y;
+			zone.entities.triggers1.add(event);
+		}
 		File bank = file(STORYTEXT, zone.header.textID);
 		GFMessageFile story = new GFMessageFile(Files.readAllBytes(bank.toPath()));
-		ZoneScriptEdit edit = new ZoneScriptEdit(zone, "the doorway message")
+		ZoneScriptEdit edit = new ZoneScriptEdit(zone, sign ? "the sign" : "the doorway message")
 									  .withText(story, zone.header.textID, List.of(GFMessageFile.escapeTyped(message)))
 									  .injectSignWrapperFrom(SignWrapperInjector.donorFrom(ws));
-		event.script = edit.apply((profile, work, line) -> NpcTemplates.addSignScript(profile, work, line, 6), (key, text) -> {
+		int script = edit.apply((profile, work, line) -> NpcTemplates.addSignScript(profile, work, line, 6), (key, text) -> {
 			check(key == zone.header.textID, "Unexpected story table.");
 			byte[] bytes = text.write();
 			ZoneBudget.checkStory(key, bytes.length);
 			WorkspaceUnit.write(bank, bytes);
 			ws.addPersist(bank);
 		});
+		if (sign)
+			prop.script = script;
+		else
+			event.script = script;
 		zone.entities.modified = true;
 		zone.store();
 	}

@@ -192,6 +192,7 @@ public final class MteMaps {
 				return sync(ws);
 			case "zone-set":
 			case "zone-connect":
+			case "zone-sign":
 			case "zone-trigger":
 				check(!Files.exists(pending), "Sync pending changes first.");
 				NativeWorld world = new NativeWorld(ws, project);

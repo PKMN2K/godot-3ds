@@ -101,6 +101,8 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 	var data = cfg.get("standalone")
 	if not data is Dictionary or not data.get("uid") is String or not data.get("assets") is Dictionary:
 		return "Missing standalone game settings."
+	var scripts := preload("lua_program.gd").validate(data)
+	if scripts: return scripts
 	var fps = data.get("render_fps",60)
 	if not is_integer(fps,60) or int(fps) not in [40,60]:
 		return "Choose the default frame rate or 40 FPS."

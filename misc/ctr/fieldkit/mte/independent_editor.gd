@@ -164,6 +164,7 @@ func _load_form() -> void:
 	_choice(left,"Partner","species",cfg.starters[0],func(key): cfg.starters[0] = key)
 	_text(left,"Introduction",cfg,"intro",500)
 	_amount(left,"Funds",cfg,"funds",9999999)
+	_button(left,"Global Scripts  /  Lua…",func(): preload("lua_editor.gd").global_scripts(self,cfg.standalone,false))
 	_button(left,"Field rules, mounts and crossings",_field_script)
 	fields.bag = _label(left,"Starting bag",true)
 	var items := Context.read_table("items")

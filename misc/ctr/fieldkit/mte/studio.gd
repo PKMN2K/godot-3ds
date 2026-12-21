@@ -280,6 +280,7 @@ func _open_world(command: String) -> void:
 		_show_page("standalone")
 	var panel := ZoneManager.new()
 	body.add_child(panel)
+	if card: panel.card_editor = workspace
 	var error := panel.open(workspace.maps.zones if card else [],str(workspace.maps.selected) if card else last_map,command,card)
 	if error:
 		panel.queue_free()
@@ -400,6 +401,15 @@ func _navigate(command: String) -> void:
 			Context.root = ""
 			Context.project_id = ""
 			_reset_session()
+		"lua_scripts":
+			if not _can_leave(): return
+			if mode=="card":
+				workspace._settings()
+				preload("lua_editor.gd").global_scripts(workspace,workspace.plan,true)
+			else:
+				_show_page("standalone")
+				preload("lua_editor.gd").global_scripts(workspace,workspace.cfg.standalone,false)
+			nav.mark(command)
 		"save": _save_current()
 		"validate": _validate()
 		"memory": _measure_world()
@@ -636,7 +646,13 @@ func _import_failed(message: String) -> void:
 func _validate() -> void:
 	if not _can_leave():
 		return
-	status.text = "Project data validated." if store.validate_active() else store.error
+	if not store.validate_active():
+		status.text = store.error
+		return
+	var issue := ""
+	if mode in ["card","standalone"]:
+		issue = preload("lua_program.gd").new().check_project(mode=="card")
+	status.text = issue if issue else "Project data validated."
 
 func _show_page(page: String, force := false) -> void:
 	if not force and (page == active_page or not _can_leave()):

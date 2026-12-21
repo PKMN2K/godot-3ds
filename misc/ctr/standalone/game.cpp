@@ -32,6 +32,7 @@
 extern "C" {
 #include "runtime.h"
 }
+#include "lua_vm.h"
 #include <3ds.h>
 #include <math.h>
 #include <stddef.h>
@@ -39,6 +40,10 @@ extern "C" {
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+// Newlib references this through the Lua panic path. The bare-metal
+// launcher has no C runtime finalizers or exception index.
+extern "C" void _fini(void) {}
 
 #define LEGACY_MAPS 64
 #define MAX_MAPS 4096
@@ -224,6 +229,8 @@ static Item items[MAX_ITEMS];
 static int art_count, num_maps, num_items, num_species, num_trainers, num_moves, home, player, cover;
 static Text title, player_name, intro;
 static Progress game;
+static MteLua::VM scripts;
+static int32_t script_vars[MteLua::VARIABLES];
 static bool ruby_terrain;
 static int failures;
 static const uint8_t *cursor, *end_data;
@@ -456,6 +463,13 @@ static int load_world(void) {
 	// MT40 precedes the optional UI block and leaves legacy worlds unchanged.
 	limit_fps = format == FPS40_MAGIC;
 	if (limit_fps) {
+		format = word();
+	}
+	if (format == MteLua::PACKET_MAGIC) {
+		int size = bounded(1, MteLua::MAX_PACKET);
+		if (!scripts.read(take((size + 3) & ~3), size)) {
+			return 0;
+		}
 		format = word();
 	}
 	memset(ui_pixels, 0, sizeof ui_pixels);
@@ -819,6 +833,14 @@ static int load_world(void) {
 			}
 		}
 	}
+	if (scripts.count) {
+		const int sizes[] = { 0, num_maps, num_moves, num_items, num_trainers, num_species, num_abilities, num_natures, num_types };
+		for (int i = MteLua::MAP; i <= MteLua::TYPES; i++) {
+			if (scripts.sizes[i] != sizes[i]) {
+				return 0;
+			}
+		}
+	}
 	game.map = home;
 	if (!activate_region(home)) {
 		return 0;
@@ -855,6 +877,8 @@ static int roll(int limit);
 static int face;
 #include "field_defaults.h"
 #include "party.h"
+
+#include "lua_game.h"
 
 // Access checks use the current party and its save layout.
 #include "field_access.h"
@@ -1297,6 +1321,7 @@ static void start_trainer(int idx, int event) {
 	reset_search(true);
 	break_cast_chain();
 	trainer_id = idx;
+	lua_hook({ "trainer_start", { { MteLua::TRAINERS, idx } } });
 	party_index = 0;
 	next_trainer();
 	if (match[idx][0]) {
@@ -1354,6 +1379,9 @@ static void interact(void) {
 	speaker_event = best;
 	speaker_start = motion_clock;
 	event_audio(best);
+	if (!lua_event(best)) {
+		return;
+	}
 	char line[124];
 	switch (v->kind) {
 		case TALK:
@@ -1375,6 +1403,7 @@ static void interact(void) {
 			evolution_pending = 1u << EVO_EVENT;
 			*event_word(game.map, best, false) |= 1u << (best % 32);
 			game.stock[v->ref] = min2(9999, game.stock[v->ref] + v->dx);
+			lua_item(v->ref, "item_pickup");
 			share_available();
 			snprintf(line, sizeof line, "Received %d x %s.", v->dx, items[v->ref].name);
 			say(player_name, line, FIELD);
@@ -1424,6 +1453,9 @@ static void enter_map(int id, int x, int y, bool first) {
 	if (first || !from->group[0] || strcmp(from->group, to->group) != 0) {
 		illuminated = false;
 	}
+	if (!first) {
+		lua_hook({ "map_leave", { { MteLua::MAP, game.map } } });
+	}
 	game.map = id;
 	reset_features();
 	game.x = x;
@@ -1435,6 +1467,7 @@ static void enter_map(int id, int x, int y, bool first) {
 	if ((exit_action | to->entry) & 2) {
 		rest_team();
 	}
+	lua_hook({ "map_enter", { { MteLua::MAP, id } } });
 	trigger_ability(0, AE_MAP);
 	if ((exit_action | to->entry) & 1) {
 		char messages[512];
@@ -1603,6 +1636,7 @@ static void arrive(void) {
 	if (grace) {
 		grace_steps--;
 	}
+	lua_hook({ "step", { { MteLua::MAP, game.map } } });
 	trigger_ability(0, AE_STEP);
 	if (slope(terrain_here())) {
 		// Finish the forced move before trainer, wild or menu transitions.
@@ -1617,6 +1651,9 @@ static void arrive(void) {
 		const Event *v = m->events + j;
 		int x = game.x - v->x, y = game.y - v->y;
 		if (warp_at(v, game.x, game.y)) {
+			if (!lua_event(j)) {
+				return;
+			}
 			event_audio(j);
 			enter_map(v->ref, v->dx, v->dy, false);
 			return;
@@ -1631,7 +1668,7 @@ static void arrive(void) {
 						break;
 					}
 				}
-				if (clear) {
+				if (clear && lua_event(j)) {
 					alert_trainer(j, d);
 					return;
 				}
@@ -1747,6 +1784,7 @@ static void choose_item(uint32_t pressed) {
 		} else if (game.coins >= items[choice].price && game.stock[choice] < 9999) {
 			game.coins -= items[choice].price;
 			game.stock[choice]++;
+			lua_item(choice, "item_buy");
 			say("Purchase", items[choice].name, MARKET);
 		} else {
 			say("Shop", "Check your funds and bag space.", MARKET);
@@ -1760,6 +1798,7 @@ static void choose_item(uint32_t pressed) {
 			repel_item = choice;
 			field_log.repel = items[choice].param;
 			game.stock[choice]--;
+			lua_item(choice);
 			say("Repel", "Weaker wild creatures will stay away.", FIELD);
 		}
 	} else if (game.stock[choice] && is_medicine(choice)) {
@@ -1957,11 +1996,13 @@ static void input(uint32_t held, int tx, int ty) {
 		if (down & KEY_Y) {
 			if (persist(0)) {
 				locate();
+				lua_hook({ "continue_game", {} }, true);
 				mode = FIELD;
 			} else {
 				say("Continue", "No matching save was found for this project.", TITLE);
 			}
 		} else if (down & (KEY_A | KEY_START)) {
+			lua_hook({ "new_game", {} }, true);
 			if (*intro) {
 				intro_arrival = true;
 				say(player_name, intro, FIELD);
@@ -2574,7 +2615,11 @@ int play(Pixel *upper, Pixel *lower, uint32_t held, int tx, int ty) {
 	clock_ms = motion_clock / (30ull * SYSCLOCK_ARM11 / 1000);
 	rng += held;
 	int previous_mode = mode;
-	if (mode == FIELD && expired_repel && !step) {
+	if (mode == FIELD && *lua_notice && !step && !slope(terrain_here())) {
+		say(scripts.L ? "Message" : "Lua error", lua_notice, FIELD);
+		lua_notice[0] = 0;
+		prior = held;
+	} else if (mode == FIELD && expired_repel && !step) {
 		repel_prompt();
 		prior = held;
 	} else {

@@ -162,6 +162,7 @@ static void focus_pair(int a, int b) {
 	for (int k = 0; k < 2; k++) {
 		Unit *u = unit_at(pair[k]);
 		duo[k] = &u->p;
+		lua_side[k] = team_of(pair[k]);
 		gear[k] = &u->held;
 		no_items[k] = fight.magic || u->embargo;
 		memcpy(stages[k], u->stage, sizeof u->stage);
@@ -178,6 +179,7 @@ static void release_pair(int a, int b) {
 		}
 		swap_defenses = false;
 		duo[k] = NULL;
+		lua_side[k] = k;
 		gear[k] = NULL;
 	}
 }

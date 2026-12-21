@@ -34,13 +34,13 @@ const SECTIONS := {
 	"Characters": {"hero":"Player", "rival":"Rival", "actors":"NPCs", "registry":"Character registry", "motion":"Trainer animations…"},
 	"Assets": {"music":"Music & cries", "art":"Game artwork", "models":"Models & terrain"},
 	"Presentation": {"ui_art":"UI Artwork…", "title":"Game title", "icon":"Launcher icon", "cover":"Title screen", "intro":"Introduction"},
-	"Game Settings": {"settings":"General", "start":"Starting conditions", "bag":"Starting bag", "link":"Select original .3ds…"},
+	"Game Settings": {"settings":"General", "lua_scripts":"Global Scripts…", "start":"Starting conditions", "bag":"Starting bag", "link":"Select original .3ds…"},
 	"Playtest": {"validate":"Validate project", "check":"Check map", "guide":"Testing in Azahar…"},
 	"Build": {"memory":"Memory Usage Monitor…","build":"Build game…", "large_cia":"Build large .cia…  (over 4 GiB)", "output":"Open build folder"}
 }
 const SHORTCUTS := {"open":KEY_MASK_CTRL | KEY_O, "save":KEY_MASK_CTRL | KEY_S}
 const PROJECT_FREE := ["standalone","source","open","restore","backups","guide"]
-const OFFLINE := ["validate","pack","close","settings","link","output"]
+const OFFLINE := ["lua_scripts","validate","pack","close","settings","link","output"]
 const LOCAL_EVENTS := ["trainer","pickup","shop","heal","storage","spawn"]
 const STANDALONE := ["github","registry","memory","large_cia","art","start","bag","hero","rival","icon"]
 
@@ -177,7 +177,7 @@ func reason(command: String) -> String:
 		return "Build a game in this session first."
 	if command in ["link","sync"] and mode!="card":
 		return "Available in New from 3DS projects."
-	if mode=="legacy" and command in ["ui_art","motion","abilities","natures","types","type_chart","zones","properties","connections","atlas","music","map_music","event_audio","trainer_audio","pokedex","build","output","settings","tiles","title"]:
+	if mode=="legacy" and command in ["lua_scripts","ui_art","motion","abilities","natures","types","type_chart","zones","properties","connections","atlas","music","map_music","event_audio","trainer_audio","pokedex","build","output","settings","tiles","title"]:
 		return "This tool needs a standalone or cartridge project."
 	if mode!="standalone" and command in STANDALONE and not (mode=="legacy" and command=="icon"):
 		return "Available in standalone projects."

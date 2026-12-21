@@ -167,6 +167,7 @@ static func validate(book) -> String:
 				return "Invalid ID in "+group+"."
 			if not _plain(row.get("name"),100 if group=="abilities" else 20,false):
 				return "Enter a single-line name for "+group+" / "+key+"."
+			if preload("lua_program.gd").source_error(row.get("lua","")): return "Invalid Lua script in "+group+" / "+key
 			var label: String = row.name.strip_edges().to_lower()
 			if used.has(label):
 				return "That name is already in use in "+group+"."
@@ -175,17 +176,17 @@ static func validate(book) -> String:
 		if not book.types.has(id): return "Missing standard type "+id+"."
 	if book.chart.size()!=book.types.size(): return "Every type needs a matchup row."
 	for id in book.types:
-		if not id.is_valid_ascii_identifier() or book.types[id].size()!=1 or not book.chart.get(id) is Dictionary:
+		if not id.is_valid_ascii_identifier() or book.types[id].size()!=1+int(book.types[id].has("lua")) or not book.chart.get(id) is Dictionary:
 			return "Invalid type or missing matchups for "+id+"."
 		var issue := _chart_error(book.chart[id],book.types.keys())
 		if issue: return issue
 	for i in book.natures.size():
 		var n = book.natures.get(str(i))
-		if not n is Dictionary or n.size()!=3 or not _valid_nature(n):
+		if not n is Dictionary or n.size()!=3+int(n.has("lua")) or not _valid_nature(n):
 			return "Choose two different stats or make the nature neutral."
 	if book.natures.size()<25: return "The original 25 nature slots are required."
 	for a in book.abilities.values():
-		if a.size()!=5+int(a.has("rules")) or not _plain(a.get("description"),240,false,true) or not EFFECTS.has(a.get("effect")):
+		if a.size()!=5+int(a.has("rules"))+int(a.has("lua")) or not _plain(a.get("description"),240,false,true) or not EFFECTS.has(a.get("effect")):
 			return "Check the ability effect and description (up to 240 characters)."
 		var issue := preload("ability_rules.gd").validate(a.get("rules",[]),book.types)
 		if issue: return a.name+" • "+issue

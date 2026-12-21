@@ -19,12 +19,12 @@ PLAY_SOURCE := game.cpp
 APP_DIR := build
 
 .PHONY: all clean sdk parity-checks ability-checks field-checks multi-checks stream-checks capacity-checks scenery-checks defaults-checks
-all: sdk build/field.shbin
+all: sdk build/field.shbin build/lua-arm.o build/mte-lua
 	$(MAKE) build/renderer.a
 	$(MAKE) -C $(DUAL) build/app.elf PLAY=../standalone/$(PLAY_SOURCE) \
 		PLAYFLAGS="-x c++ -std=gnu++20 -fno-exceptions -fno-rtti -fno-threadsafe-statics" \
-		CPPFLAGS="-I../standalone/build/citro3d/include" \
-		EXTRA="-Wl,--wrap=__system_allocateHeaps -Wl,--whole-archive ../standalone/build/renderer.a -Wl,--no-whole-archive"
+		CPPFLAGS="-I../standalone/build/citro3d/include -I../standalone/$(LUA)" \
+		EXTRA="../standalone/build/lua-arm.o -Wl,--defsym=__exidx_start=0,--defsym=__exidx_end=0 -Wl,--wrap=__system_allocateHeaps -Wl,--whole-archive ../standalone/build/renderer.a -Wl,--no-whole-archive"
 	cp $(DUAL)/build/app.elf $(APP_DIR)/mte.elf
 
 # Keep the diagnostic runtime separate from anything used by Studio.
@@ -104,4 +104,6 @@ build/renderer.a: $(OBJECTS)
 
 clean:
 	$(MAKE) -C $(DUAL) clean
-	rm -f build/*.o build/renderer.a build/assembler build/field.shbin build/mte.elf build/checks/mte.elf build/stream-checks/mte.elf build/capacity-checks/mte.elf
+	rm -f build/mte-lua build/mte-lua.exe build/*.o build/renderer.a build/assembler build/field.shbin build/mte.elf build/checks/mte.elf build/stream-checks/mte.elf build/capacity-checks/mte.elf
+
+include lua.mk

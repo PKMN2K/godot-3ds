@@ -30,6 +30,7 @@ var _form: GridContainer
 var _notice: Label
 var _fields: Dictionary
 var _rows: Array
+var _scripted_encounters := false
 var _catalog: Dictionary
 var _scale := 1.0
 
@@ -93,6 +94,7 @@ func place(maps: Dictionary, id: String, at: Vector2i, kind: String, existing_in
 			checkpoint.text = "Return here after a loss"
 			checkpoint.button_pressed = _event.get("checkpoint",true)
 			_field("checkpoint","Recovery",checkpoint)
+		_field("lua","Lua script",preload("res://mte/lua_editor.gd").button(_event,"events",func(): pass))
 	_show(_save_event)
 
 
@@ -111,8 +113,9 @@ func encounters(maps: Dictionary, id: String) -> void:
 	scroll.custom_minimum_size = Vector2(804, 240) * _scale
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_child(scroll)
-	_grid(9, scroll)
-	for heading in ["Species", "Habitat", "Format", "Last slot", "Min Lv", "Max Lv", "Weight", "Chance", ""]:
+	_scripted_encounters = _table("adventure").has("standalone")
+	_grid(10, scroll)
+	for heading in ["Species", "Habitat", "Format", "Last slot", "Min Lv", "Max Lv", "Weight", "Chance", "", ""]:
 		_form.add_child(_label(heading))
 	for row in maps[id].get("encounters", []):
 		_add_row(row if row is Dictionary else {})
@@ -536,12 +539,13 @@ func _add_row(existing: Dictionary = {}) -> void:
 	var entry := {
 		"formation":_picker(Profiles.PartySizes,existing.get("formation","single")),
 		"guest":_picker(guests,existing.get("guest","")),
-		"original": existing, "species": _picker(_catalog, selected),
+		"original": existing.duplicate(true), "species": _picker(_catalog, selected),
 		"method": _picker(FieldRules.HABITATS,existing.get("method","grass")),
 		"low": _number(levels[0], 1, 100), "high": _number(levels[1], 1, 100),
 		"weight": _number(weight, 1, 9999),
 		"chance": _label(""), "remove": Button.new()
 	}
+	entry.lua_button = preload("res://mte/lua_editor.gd").button(entry.original,"encounters",func(): pass,true) if _scripted_encounters else Control.new()
 	_rows.append(entry)
 	entry.chance.custom_minimum_size.x = 64 * _scale
 	entry.remove.text = "Remove"
@@ -549,7 +553,7 @@ func _add_row(existing: Dictionary = {}) -> void:
 	entry.weight.value_changed.connect(_chances)
 	entry.method.item_selected.connect(_chances)
 	entry.formation.item_selected.connect(_chances)
-	for key in ["species", "method", "formation", "guest", "low", "high", "weight", "chance", "remove"]:
+	for key in ["species", "method", "formation", "guest", "low", "high", "weight", "chance", "lua_button", "remove"]:
 		_form.add_child(entry[key])
 	if existing.is_empty():
 		_chances()
@@ -561,7 +565,7 @@ func _remove_row(button: Button) -> void:
 	for row in _rows:
 		if row.remove != button:
 			continue
-		for key in ["species", "method", "formation", "guest", "low", "high", "weight", "chance", "remove"]:
+		for key in ["species", "method", "formation", "guest", "low", "high", "weight", "chance", "lua_button", "remove"]:
 			_form.remove_child(row[key])
 			row[key].queue_free()
 		_rows.erase(row)

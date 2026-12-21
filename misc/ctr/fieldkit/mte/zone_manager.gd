@@ -37,6 +37,10 @@ var building := false
 var _locations := {}
 var pickers := {}
 var destination_hint := ""
+var lua_map := {}
+var template_button: Button
+var card_editor
+const LuaEditor = preload("lua_editor.gd")
 
 func open(source: Array, key: String, view: String, cartridge: bool) -> String:
 	native = cartridge
@@ -506,12 +510,14 @@ func _properties(r: Dictionary) -> void:
 		_choice("return_map","Escape Rope goes to",exits,r.return_map)
 	_section("Arrival and departure")
 	if native:
-		_hint("Add a doorway step message in Map Connections. For more complex events, open Events.")
+		_hint("Add a doorway message or interactive sign in Map Connections. For more complex events, open Events.")
 		_button(form,"Edit doorway events",show_page.bind("connections"))
 	else:
 		for k in ["entry","exit"]:
 			_choice(k,"On arrival" if k=="entry" else "On departure",Z.ACTION,int(r[k]))
 			_text(k+"_text","Message",r[k+"_text"],240)
+		lua_map = {"lua":doc.maps[current].get("lua","")}
+		form.add_child(LuaEditor.button(lua_map,"maps",_edit))
 
 func _landmark_link(key: String) -> void:
 	if not dirty: destination_hint = key
@@ -601,35 +607,80 @@ func _connections(r: Dictionary) -> void:
 	else:
 		save_button.hide()
 		_hint("Create another map to connect it here.")
-	if native and r.doors.size():
-		_section("Doorway event")
+	if native and (card_editor or r.doors.size()):
+		_section("Native message event")
 		var doors := {}
 		for d in r.doors:
 			var a = d.split(",")
 			doors[doors.size()] = "(%s, %s)   →   "%[a[0],a[1]]+_title(a[2])
-		_choice("door","Door",doors,0)
-		_choice("side","Event tile",["Approach from inside","Arrival tile","Custom nearby tile"],0)
-		var parts = r.doors[0].split(",")
+		if card_editor: doors[-1] = "Interactive sign at custom tile"
+		_choice("door","Event",doors,0 if r.doors.size() else -1)
+		_choice("side","Doorway tile",["Approach from inside","Arrival tile","Custom nearby tile"],0)
+		var parts = r.doors[0].split(",") if r.doors.size() else ["0","0"]
 		var line := _row(form,"Custom tile")
 		_spin(line,"tx","X",int(parts[0]),1819)
 		_spin(line,"ty","Y",int(parts[1])+2,1819)
-		_text("message","Step message","",240)
-		_hint("Fires on stepping onto a nearby tile in either direction. Landing by warp can skip that step.")
-		_button(form,"Add step message",_trigger)
+		_text("message","Message or input","",240)
+		if card_editor:
+			template_button = _button(form,"Lua template…",_edit_template)
+			fields.door.item_selected.disconnect(_edit)
+			fields.door.item_selected.connect(_refresh_template)
+			_refresh_template()
+			_hint("Templates are saved per door or per map for signs. Add message runs Lua once and writes a native 3DS event. Use Events to change a compiled event.")
+		_hint("Doorway messages fire when stepping onto a nearby tile. An interactive sign uses the custom tile and has no visible model.")
+		_button(form,"Add message",_trigger)
 	_section("Existing doors")
 	_doors(r)
 
+func _template_key() -> String:
+	return current+"/"+str(_get_value("door"))
+
+func _template_source() -> String:
+	return card_editor.plan.get("lua_templates",{}).get(_template_key(),"") if card_editor else ""
+
+func _refresh_template(_i := 0) -> void:
+	fields.side.disabled = _get_value("door")==-1
+	template_button.text = "Edit Lua template…  •" if _template_source() else "Add Lua template…"
+
+func _edit_template() -> void:
+	var popup := LuaEditor.new()
+	var key := _template_key()
+	popup.open(self,"door",[{"name":"Message","enabled":true,"code":_template_source()}],func(scripts: Array) -> String:
+		var code: String = scripts[0].code
+		var before: Dictionary = card_editor.plan.duplicate(true)
+		if not card_editor.plan.has("lua_templates"): card_editor.plan.lua_templates = {}
+		if code.strip_edges(): card_editor.plan.lua_templates[key] = code
+		else: card_editor.plan.lua_templates.erase(key)
+		if card_editor.plan.lua_templates.is_empty(): card_editor.plan.erase("lua_templates")
+		if not card_editor._save():
+			card_editor.plan = before
+			return card_editor.status.text
+		_refresh_template()
+		info.text = "Lua template saved. Add message to compile a native event."
+		return ""
+	)
+
 func _trigger() -> void:
 	var door := int(_get_value("door"))
-	var parts = rows[current].doors[door].split(",")
+	var x := int(_get_value("tx"))
+	var y := int(_get_value("ty"))
 	var side := int(_get_value("side"))
-	var x = _get_value("tx") if side==2 else int(parts[0])
-	var y = _get_value("ty") if side==2 else int(parts[1])+2-side
+	if door>=0 and side!=2:
+		var parts = rows[current].doors[door].split(",")
+		x = int(parts[0])
+		y = int(parts[1])+2-side
 	var message: String = _get_value("message")
+	var code := _template_source()
+	if code:
+		var program := preload("lua_program.gd").new()
+		message = program.template_message(card_editor.plan,code,{"map":int(current),"index":door,"x":x,"y":y,"message":message})
+		if program.error:
+			info.text = program.error
+			return
 	if not message:
 		info.text = "Enter a message."
 		return
-	_send("zone-trigger",[current,rows[current].data[1],door,x,y,Marshalls.utf8_to_base64(message)],current)
+	_send("zone-sign" if door<0 else "zone-trigger",[current,rows[current].data[1],door,x,y,Marshalls.utf8_to_base64(message)],current)
 
 func _atlas(r: Dictionary) -> void:
 	_pin(r)
@@ -725,7 +776,7 @@ func _native_save() -> void:
 	var a: PackedStringArray = r.data
 	if page=="connections":
 		if fields.has("message") and _get_value("message"):
-			info.text = "Use Add step message or clear the message before linking doors."
+			info.text = "Use Add message or clear the message before linking doors."
 			return
 		var args := [current,a[1],_get_value("target")]
 		for key in ["ax","ay","az","bx","by","bz"]: args.append(_get_value(key))
@@ -763,6 +814,9 @@ func save() -> void:
 		for k in fields:
 			if k in Z.DEFAULT: row.world[k] = _get_value(k)
 			if k in ["name","landmark","weather"]: row[k] = _get_value(k)
+		if page=="properties":
+			if lua_map.get("lua",""): row.lua = lua_map.lua
+			else: row.erase("lua")
 		err = Z.validate(row.world,doc.maps)
 	else:
 		var target := ""

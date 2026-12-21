@@ -106,6 +106,9 @@ static func _label(value) -> bool:
 
 
 static func validate(table: String, row: Dictionary, available_types := []) -> String:
+	if row.has("lua"):
+		var problem := preload("res://mte/lua_program.gd").source_error(row.lua)
+		if problem: return problem
 	if available_types.is_empty() and table in ["species", "moves"]:
 		available_types = Battle.current_types()
 	if not _label(row.get("name")):

@@ -223,6 +223,11 @@ static bool begin_wild(int row, int traits, bool repelling, bool forced) {
 	wild_kind = battle_habitat(habitat(m, row));
 	wild_group = (code >> 2) & 3;
 	wild_guest = encounter_guest(code);
+	MteLua::Context encounter = { "encounter", { { MteLua::WILD, game.map * 1024 + row } } };
+	encounter.index = row;
+	encounter.species = m->wild[row].id;
+	encounter.value = encounter.level = plan.levels[0];
+	plan.levels[0] = bound(lua_hook(encounter), 1, 100);
 	challenge(m->wild[row].id, plan.levels[0], &plan);
 	return true;
 }

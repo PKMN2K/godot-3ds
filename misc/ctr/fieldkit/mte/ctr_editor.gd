@@ -85,6 +85,7 @@ func _ready() -> void:
 	options.add_child(actions)
 	_button(actions, "Save settings", _save)
 	_button(actions, "Revert", _revert)
+	_button(actions,"Global Scripts  /  Lua…",func(): preload("lua_editor.gd").global_scripts(self,plan,true))
 	add_child(maps)
 	maps.hide()
 	maps.action.connect(_map_job)

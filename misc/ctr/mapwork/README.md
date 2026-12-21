@@ -2,6 +2,91 @@
 
 MTE-OR offers standalone games and edits to an existing Omega Ruby Rev 2 game. Source projects use Porymap3D 0.5 for native map and event editing. The companion runs in its own desktop window. Studio selects the project and zone, syncs saved edits, creates portable checkpoints and builds a dual-screen game card.
 
+## Global Scripts and Lua
+
+Open **Game Settings → Global Scripts**. Name each section and use **Up** and **Down** to set the load order. **Enabled** lets you keep an unfinished section in the project. **Check syntax** checks the current section. **Save global scripts** checks enabled sections and saves them in the project. Use **Insert example** in any Lua window for a starting point. Closing the window with Cancel discards its changes.
+
+### Standalone example
+
+Put this in a global section named `Rewards`. Both standalone CIA modes run Lua 5.4 in the ARM11 C++ game. Each New Game or Continue creates a fresh Lua state, loads the enabled sections in order, then calls the matching handlers. Ordinary Lua globals last until the next game or load.
+
+```lua
+function reward_once(slot, coins)
+    if mte.get(slot) == 0 then
+        mte.add_money(coins)
+        mte.set(slot, 1)
+        mte.say("Received " .. coins .. " coins.")
+    end
+end
+
+mte.on("new_game", function(ctx)
+    mte.set(10, 0)
+end)
+```
+
+Then open **World → Maps & terrain**, edit a talk event and choose **Add Lua script**. Enter the following, choose **Apply to draft**, confirm the event, then save the map. Slot 10 prevents repeated rewards, including after saving and continuing.
+
+```lua
+reward_once(10, 100)
+```
+
+A local script can also replace an action. On a warp, this example keeps the player on the current map until the reward has been collected.
+
+```lua
+if mte.get(10) == 0 then
+    mte.say("Talk to the guide first.")
+    return 0
+end
+```
+
+Local scripts belong to their record. Apply the script, then save the parent tool. Clear the script and apply to remove it. Run **Playtest → Validate project** before building. Syntax checks compile text without running it. Test logic in the actual game.
+
+### Standalone hooks
+
+Use `mte.on("hook_name", function(ctx) ... end)` in global sections. Registered handlers run in registration order before local scripts. Local scripts can read `ctx` directly. An integer return replaces `ctx.value` for the next handler. Omit the return to leave it alone. Only the actions listed below use the final result.
+
+| Tool | Hook names | When or how to use them |
+| --- | --- | --- |
+| Global Scripts | `new_game`, `continue_game` | Initialize or restore session state. |
+| Map Properties | `map_enter`, `map_leave`, `step`, `field_move` | Use the current map ID and player tile. Field moves include the action in `ctx.kind`. |
+| Map events | `event` | Runs before talk, heal, pickup, warp, trainer, shop or storage. Use `ctx.kind`, `ctx.index` and `ctx.message`. Return 0 to skip the action. |
+| Wild encounters | `encounter` | Runs on the selected row. Return the first wild partner's level, clamped to 1–100. |
+| Trainers | `trainer_start`, `trainer_win` | Runs on starting a battle or after awarding the victory. |
+| Items | `item_pickup`, `item_buy`, `item_use` | Runs after a pickup, purchase or consumption. |
+| Moves and Types | `move` | Move first, then type. Return a base power from 0–999 for this use. Moves with their own power formulas can recalculate it. |
+| Pokémon | `caught`, `evolved` | Runs on the resulting species. |
+| Pokémon, Abilities and Natures | `enter`, `leave`, `before_move`, `outgoing`, `incoming`, `hit`, `hurt`, `ko`, `threshold`, `status`, `turn_end`, `weather`, `terrain`, `field_enter`, `field_step`, `encounter_rate`, `fishing_rate`, `wild_traits` | These share the existing ability events. Local scripts run in species, ability, nature order. Return damage for outgoing or incoming, or a percentage for either rate. |
+
+All hooks have `ctx.hook`, `ctx.map`, `ctx.x`, `ctx.y` and `ctx.value`. For named records, `ctx.id` identifies the local record or the first record in a global handler. Map event and encounter indices start at zero within the map. Depending on the hook, you can also read `ctx.species`, `ctx.level`, `ctx.hp`, `ctx.side` (0 player, 1 opponent), `ctx.critical`, `ctx.move`, `ctx.type`, `ctx.ability` and `ctx.nature`. Changes to the context table itself do not change the game.
+
+| Function | Effect |
+| --- | --- |
+| `mte.get(slot)`, `mte.set(slot, n)` | Read or write one of 128 signed 32-bit integers. Number slots from 1. Older saves start with zeroes. Saves made with active scripts include a checksummed extension. |
+| `mte.money()`, `mte.add_money(n)` | Read or change funds. The result must stay between 0 and 99,999,999. |
+| `mte.count(id)`, `mte.give(id, n)` | Read or change an item count. Use a project ID such as `"tonic"`. A negative amount removes items. Stay within 0–9,999. |
+| `mte.won(id)` | Check whether a trainer has been defeated. |
+| `mte.say(text)` | Queue a short message for the next time the player is free in the field. Battle messages wait until play returns to the field. |
+
+### New from 3DS example
+
+In a cartridge project, Lua generates text for the native 3DS script compiler in Studio. Create a global section with this helper.
+
+```lua
+function welcome(place)
+    return "Welcome to " .. place .. "!"
+end
+```
+
+Open **World → Map Connections**. Select a doorway and its step tile, or choose **Interactive sign at custom tile** and enter a walkable tile. In **Add Lua template**, enter `return welcome(ctx.message)`, choose **Save template**, enter a place name in **Message or input**, then choose **Add message**. This creates a native event and story text. The sign adds an interaction point. Place visible scenery separately.
+
+Templates can use `ctx.kind` (`"door"` or `"sign"`), numeric zone `ctx.map`, door index `ctx.index` (−1 for signs), tile `ctx.x` and `ctx.y`, and `ctx.message`. Return one line of up to 240 characters. Templates are saved per door or per map for signs. Editing the template affects future additions. Use **Events** to edit an existing compiled event. Build a new .3ds to play it. The cartridge runs its own native scripts. Live Lua callbacks and the C++ game API are exclusive to standalone.
+
+### Limits and troubleshooting
+
+The editor and game use the same pinned Lua sources. `mte.target` is `"standalone"` or `"cartridge"`. The restricted environment includes basic Lua, math and selected string functions. There is no filesystem, package loader, bytecode input, debug library or OS access. Use up to 64 uniquely named global sections, 256 callbacks, 16 KiB of UTF-8 per script and 1,024 active scripts. The script packet including ID tables must fit in 1 MiB. Lua has a 1 MiB heap and a 50,000 instruction budget per global section or hook dispatch. Keep step scripts short.
+
+A runtime error cancels the pending Lua changes for that dispatch, disables Lua for the session and reports the error when the field is available. Earlier successful changes remain. Correct the script in Studio and rebuild. Reopen the game with the matching editor and runtime. Keep a backup before taking a save to an older build.
+
 ## UI Artwork
 
 Open or create a project and choose **Presentation → UI Artwork**. The editor changes images in the game. For the launcher, use **HOME Menu banner & icon** separately.
@@ -508,10 +593,12 @@ Designs can span up to 8 × 8 regions. An object must fit inside one region. Who
 
 ## Build from source
 
-From misc/ctr, install Arm GNU Embedded with newlib and C++ headers, a host C++14 compiler, Make, Git, curl, sha256sum and tar for the standalone game. Use Python 3.10+ and a full JDK 17 or 21 with java on PATH. Supply the original Porymap3D-0.5-Windows-x64.zip, Godot-CTR-0.3-Windows-x64.zip and [bannertool.zip](https://github.com/Epicpkmn11/bannertool/releases/download/v1.2.2/bannertool.zip) packages. The script checks the SHA-256 values pinned in build.py. It patches the bundled Java sources, compiles the companion for Java 17 and retains the original sources, licenses and notices. No game files are required for packaging.
+For Windows packaging install MinGW-w64 for x86-64 on the build host. The build uses `x86_64-w64-mingw32-gcc` and `x86_64-w64-mingw32-g++` by default. Override `WIN_CC` and `WIN_CXX` for other MinGW toolchain locations. The editor ships the Lua checker beside its game runtime.
+
+From misc/ctr, install Arm GNU Embedded with newlib and C++ headers, a host C compiler and C++17 compiler, Make, Git, curl, sha256sum and tar for the standalone game. Use Python 3.10+ and a full JDK 17 or 21 with java on PATH. Supply the original Porymap3D-0.5-Windows-x64.zip, Godot-CTR-0.3-Windows-x64.zip and [bannertool.zip](https://github.com/Epicpkmn11/bannertool/releases/download/v1.2.2/bannertool.zip) packages. The script checks the SHA-256 values pinned in build.py. It patches the bundled Java sources, compiles the companion for Java 17 and retains the original sources, licenses and notices. No game files are required for packaging.
 
 ```sh
-make -j2 -C standalone
+make -j2 -C standalone all build/mte-lua.exe
 python3 mapwork/build.py Porymap3D-0.5-Windows-x64.zip --godot Godot-CTR-0.3-Windows-x64.zip --bannertool bannertool.zip --windows-editor MTE-OR-3DS-Editor-Windows-x64.zip
 ```
 

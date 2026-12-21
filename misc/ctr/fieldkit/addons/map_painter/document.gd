@@ -227,6 +227,10 @@ static func _structure(table: Dictionary) -> String:
 				return "%s has an event without a kind or ID." % id
 			if event.kind == "warp" and (not _rect_valid(event.get("zone")) or not Records._point(event.get("target"))):
 				return "%s has invalid warp geometry for %s." % [id, event.id]
+		for record in [row]+row.events+row.get("encounters",[]):
+			if record.has("lua"):
+				var issue := preload("res://mte/lua_program.gd").source_error(record.lua)
+				if issue: return str(id)+" • "+issue
 		if not row.has("paint"):
 			continue
 		if not row.paint is Dictionary:

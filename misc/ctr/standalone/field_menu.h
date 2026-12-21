@@ -199,6 +199,7 @@ static void confirm_choice(void) {
 	if (mode == REPEL_CONFIRM) {
 		if (repel_item >= 0 && game.stock[repel_item] && items[repel_item].effect == REPEL && !field_log.repel) {
 			game.stock[repel_item]--;
+			lua_item(repel_item);
 			field_log.repel = items[repel_item].param;
 		}
 		mode = FIELD;
@@ -218,8 +219,9 @@ static void confirm_choice(void) {
 		int item = access_rules[USE_ROPE] - 1;
 		travel = 0;
 		enter_map(to, maps[to].x, maps[to].y, false);
-		if (game.map == to && !stream_error && item >= 0) {
+		if (game.map == to && !stream_error && item >= 0 && game.stock[item] > 0) {
 			game.stock[item]--;
+			lua_item(item);
 		}
 		return;
 	}
@@ -229,6 +231,7 @@ static void confirm_choice(void) {
 	}
 	bool restored = persist(0);
 	if (restored) {
+		lua_hook({ "continue_game", {} }, true);
 		reset_search(true);
 		grace_steps = 0;
 		evolution_pending = 0;

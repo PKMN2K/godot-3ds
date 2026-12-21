@@ -338,6 +338,12 @@ static void execute_move(int side) {
 			record_move(0, (int)(m - moves));
 		}
 	}
+	Move adjusted;
+	if (scripts.L && m != &fallback) {
+		adjusted = *m;
+		lua_power(adjusted, (int)(m - moves), p, side);
+		m = &adjusted;
+	}
 	ability_event(side, AE_BEFORE, m, 0, false, 0);
 	snprintf(feedback, sizeof feedback, "%.16s used %.20s!", species[p->id].name, m->name);
 	if (m->skill == GUARD) {
@@ -505,6 +511,7 @@ static bool use_medicine(int id, int pos) {
 		return false;
 	}
 	game.stock[id]--;
+	lua_item(id);
 	return true;
 }
 

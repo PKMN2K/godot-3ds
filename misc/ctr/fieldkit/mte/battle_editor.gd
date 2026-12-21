@@ -204,6 +204,8 @@ func _form() -> void:
 	name_edit.text = row.name
 	name_edit.text_changed.connect(func(value): row.name=value; _changed())
 	_field("Name",name_edit)
+	if not card:
+		form.add_child(preload("lua_editor.gd").button(row,page,_changed))
 	match page:
 		"abilities": _ability()
 		"natures":

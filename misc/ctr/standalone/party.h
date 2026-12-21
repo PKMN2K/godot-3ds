@@ -593,6 +593,17 @@ static void restore_puzzle(const PuzzleSave *p);
 static bool save_layout(u64 n) {
 	return has_extended_tail(n) || n == sizeof(AtlasSave) || n == sizeof(SearchSave) || readable_size(n);
 }
+// A distinct, checksummed tail follows the existing optional puzzle.
+// Its size cannot be mistaken for a multiple of ExtraFlags, with or
+// without the puzzle. Older saves initialize all script variables to zero.
+struct LuaSave {
+	uint32_t magic;
+	int32_t vars[MteLua::VARIABLES];
+	uint32_t sum;
+};
+static bool known_layout(u64 n) {
+	return save_layout(n) || (n >= sizeof(SearchSave) + sizeof(PuzzleSave) && save_layout(n - sizeof(PuzzleSave)));
+}
 static int persist(int write) {
 	char path[48];
 	snprintf(path, sizeof path, "/mte-%05lx-%08lx.save", (unsigned long)game.uid, (unsigned long)game.project);
@@ -605,7 +616,12 @@ static int persist(int write) {
 		bytes = num_maps > LEGACY_MAPS ? sizeof(AtlasSave) : sizeof(SearchSave);
 	}
 	bool puzzle = write && puzzle_active();
+	bool lua_tail = write && scripts.count;
 	if (!write && FSFILE_GetSize(h, &bytes) >= 0) {
+		if (!known_layout(bytes) && bytes >= sizeof(SearchSave) + sizeof(LuaSave) && known_layout(bytes - sizeof(LuaSave))) {
+			lua_tail = true;
+			bytes -= sizeof(LuaSave);
+		}
 		if (!save_layout(bytes) && bytes > sizeof(PuzzleSave)) {
 			bytes -= sizeof(PuzzleSave);
 			puzzle = true;
@@ -618,13 +634,15 @@ static int persist(int write) {
 		return 0;
 	}
 	uint32_t size = (uint32_t)bytes, done = 0;
-	uint32_t total = size + (puzzle ? sizeof(PuzzleSave) : 0);
+	uint32_t prefix = size + (puzzle ? sizeof(PuzzleSave) : 0);
+	uint32_t total = prefix + (lua_tail ? sizeof(LuaSave) : 0);
 	uint8_t *disk = static_cast<uint8_t *>(malloc(total));
 	if (!disk) {
 		FSFILE_Close(h);
 		return 0;
 	}
 	PuzzleSave *extra = (PuzzleSave *)(disk + size);
+	LuaSave *tail = (LuaSave *)(disk + prefix);
 	bool ok, wide = has_extended_tail(bytes);
 	uint32_t *sum = (uint32_t *)(disk + size - sizeof(uint32_t));
 	if (write) {
@@ -639,14 +657,22 @@ static int persist(int write) {
 		}
 		if (puzzle) {
 			save_puzzle(extra);
-			extra->sum = checksum(disk, total - sizeof(extra->sum));
+			extra->sum = checksum(disk, prefix - sizeof(extra->sum));
+		}
+		if (lua_tail) {
+			tail->magic = MteLua::PACKET_MAGIC;
+			memcpy(tail->vars, script_vars, sizeof script_vars);
+			tail->sum = checksum(disk, total - sizeof(tail->sum));
 		}
 		ok = FSFILE_Write(h, &done, 0, disk, total, FS_WRITE_FLUSH) >= 0 && done == total && FSFILE_SetSize(h, total) >= 0;
 	} else {
 		ok = read_all(h, 0, disk, total);
+		if (ok && lua_tail) {
+			ok = tail->magic == MteLua::PACKET_MAGIC && tail->sum == checksum(disk, total - sizeof(tail->sum));
+		}
 		if (ok && puzzle) {
 			const SearchSave *base = bytes == sizeof(SearchSave) ? (SearchSave *)disk : &((AtlasSave *)disk)->old;
-			ok = extra->sum == checksum(disk, total - sizeof(extra->sum)) && check_puzzle(extra, base->base.world.old.party.meta.map);
+			ok = extra->sum == checksum(disk, prefix - sizeof(extra->sum)) && check_puzzle(extra, base->base.world.old.party.meta.map);
 		}
 		if (ok && wide) {
 			ok = *sum == checksum(disk, size - sizeof(*sum)) && restore_atlas((const AtlasSave *)disk);
@@ -662,6 +688,12 @@ static int persist(int write) {
 			if (ok) {
 				memset(search_level, 0, sizeof search_level);
 			}
+		}
+	}
+	if (ok && !write) {
+		memset(script_vars, 0, sizeof script_vars);
+		if (lua_tail) {
+			memcpy(script_vars, tail->vars, sizeof script_vars);
 		}
 	}
 	if (ok && !write && puzzle) {

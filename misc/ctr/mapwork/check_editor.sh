@@ -67,6 +67,11 @@ for name in ctr_source ctr_maps mte_project paint_tools paint_document terrain s
     cp "fieldkit/$file" "$work/fieldkit/$file"
     editor_check --script "res://$file"
 done
+# The shipped checker and the game use the same pinned Lua source.
+make -C standalone lua-checks
+export MTE_CTR_HOME="$PWD/standalone/build"
+cp fieldkit/tests/lua_test.gd "$work/fieldkit/tests/"
+editor_check --script res://tests/lua_test.gd
 # Private integration checks need developer-supplied assets and emulator captures.
 # Check that both scripts load against the packaged editor here.
 for name in ui_gameplay ui_capture; do

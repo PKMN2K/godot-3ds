@@ -244,7 +244,7 @@ static int resolve_abilities(int side, AbilityEvent event, RuleChain *chain) {
 			ability_action(side, &event, rule->lines + rule->tests + j, chain);
 		}
 	}
-	return event.value;
+	return lua_trait(event.event, holder, side, event.value, event.critical);
 }
 static int ability_event(int side, int event, const Move *move, int match, bool critical, int value) {
 	RuleChain fresh = {};

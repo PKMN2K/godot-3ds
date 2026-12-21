@@ -273,6 +273,8 @@ EDITOR_FILES = {
     "mte/ui_editor.gd",
     "mte/ui_preview.gd",
     "mte/independent.gd",
+    "mte/lua_editor.gd",
+    "mte/lua_program.gd",
     "mte/independent_art.gd",
     "mte/gameplay_check.gd",
     "mte/ruby_terrain.gd",
@@ -365,9 +367,14 @@ def package(pory, godot, tools, output, jar, runtime):
     header = runtime.read_bytes()[:20]
     if header[:6] != b"\x7fELF\x01\x01" or header[18:] != b"\x28\x00":
         raise ValueError("Expected the 32-bit ARM standalone runtime")
+    lua = runtime.with_name("mte-lua.exe")
+    if not lua.is_file() or lua.read_bytes()[:2] != b"MZ":
+        raise ValueError("Build mte-lua.exe alongside mte.elf with make -C misc/ctr/standalone build/mte-lua.exe")
     check_editor(ROOT.parent / "fieldkit")
     with ZipFile(output, "x", ZIP_DEFLATED) as out:
         out.write(runtime, "MTE-OR/ctr/mte.elf")
+        out.write(lua, "MTE-OR/ctr/mte-lua.exe")
+        out.write(ROOT.parent / "standalone" / "lua.txt", "MTE-OR/notices/lua.txt")
         include_bannertool(out, tools)
         for name in godot.namelist():
             path = name.removeprefix("Godot-CTR/")

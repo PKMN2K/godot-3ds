@@ -1,15 +1,19 @@
 # Standalone Nintendo 3DS runtime
 
-Build the ARM11 program from the repository root with Arm GNU Embedded 13.2, newlib, the matching C++ headers, GNU Make, Git, Python 3, a host C++14 compiler, curl, sha256sum and tar installed.
+Build the ARM11 program from the repository root with Arm GNU Embedded 13.2, newlib, the matching C++ headers, GNU Make, Git, Python 3, host C and C++17 compilers, curl, sha256sum and tar installed.
 
 ```sh
 make -j2 -C misc/ctr/standalone
 export MTE_CTR_HOME="$PWD/misc/ctr/standalone/build"
 ```
 
+The default build fetches the Lua 5.4.8 revision pinned in `lua.mk` and builds both the ARM interpreter and `build/mte-lua` for the editor host. Run `make -C misc/ctr/standalone lua-checks` to check the interpreter without an ARM toolchain. For Windows packaging add the `build/mte-lua.exe` target using MinGW-w64. See the [Lua license](lua.txt) and [script guide](../mapwork/README.md#global-scripts-and-lua).
+
+Scripted worlds have an optional little-endian MTL1 source packet after any frame-rate tag, before UI data. Games with no enabled source omit the packet. The compiler and runtime use the same record order. For private testing, add the two scripts from the guide to an existing project, build both CIA modes with gameplay-check, confirm the reward only fires once and verify slot 10 after saving and continuing in each mode.
+
 The ARM toolchain needs its C++ front end. The standalone game compiles `game.cpp` and its included headers as GNU C++20 without exceptions, RTTI or thread-safe local static initialization. The `play` entry keeps the C interface to the launcher. Startup, libctru and citro3d retain their SDK languages. Both packages run the same game executable. The editor and project compiler run on the host.
 
-The first build stages the libctru revision pinned in `dual_runtime/setup.py`. The build downloads and verifies the pinned citro3d and picasso sources, assembles `field.v.pica` on the host and links the shader and renderer into the 3DS program. See [the citro3d license](citro3d.txt). Set `CROSS` to an absolute tool prefix if arm-none-eabi-gcc is outside PATH. The Makefile reuses dual_runtime's startup code and build directory. Avoid concurrent builds of those two targets. Put a trusted Project_CTR makerom 0.19 executable named `makerom` (Windows uses `makerom.exe`) beside `mte.elf`. Put the matching host executable from [Epicpkmn11/bannertool v1.2.2](https://github.com/Epicpkmn11/bannertool/releases/tag/v1.2.2) there too. Name it `bannertool` on Linux or `bannertool.exe` on Windows. The Windows editor includes all three files in its ctr directory. The same directory is used for builds with a diagnostic mte.elf. See [HOME Menu artwork](../mapwork/README.md#home-menu-banner-and-icons).
+The first build stages the libctru revision pinned in `dual_runtime/setup.py`. The build downloads and verifies the pinned citro3d and picasso sources, assembles `field.v.pica` on the host and links the shader and renderer into the 3DS program. See [the citro3d license](citro3d.txt). Set `CROSS` to an absolute tool prefix if arm-none-eabi-gcc is outside PATH. The Makefile reuses dual_runtime's startup code and build directory. Avoid concurrent builds of those two targets. Put a trusted Project_CTR makerom 0.19 executable named `makerom` (Windows uses `makerom.exe`) beside `mte.elf`. Put the matching host executable from [Epicpkmn11/bannertool v1.2.2](https://github.com/Epicpkmn11/bannertool/releases/tag/v1.2.2) there too. Name it `bannertool` on Linux or `bannertool.exe` on Windows. The Windows editor also ships the matching Lua helper in its ctr directory. The same directory is used for builds with a diagnostic mte.elf. See [HOME Menu artwork](../mapwork/README.md#home-menu-banner-and-icons).
 
 ```sh
 godot --headless --path misc/ctr/fieldkit --import

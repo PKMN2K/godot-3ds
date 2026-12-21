@@ -568,6 +568,8 @@ func _profile() -> void:
 		controls[Rules.LABELS[i]].value_changed.connect(func(n): gauge.value=n)
 	var data := _panel(h)
 	_label(data,"Identity",TEAL,18)
+	if not card:
+		data.add_child(preload("lua_editor.gd").button(row,"species",_changed))
 	if row.has("name"):
 		_text_input(data,"Name","name",12 if card else 48)
 	var primary := Battle.names(battle.types)

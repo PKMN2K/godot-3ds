@@ -769,7 +769,21 @@ func _compile_world(stream: Large) -> bool:
 	multi=Profiles.advanced(maps,species,trainers,moves,items)
 	field_rules = multi or FieldRules.needs_rules(maps,species,items,moves,data)
 	extended = field_rules or has_motion or AbilityRules.extended(battle.abilities,moves)
+	# Keep built-in type numbers fixed for status immunities and evolution.
+	types = Battle.TYPES.duplicate()
+	for type in battle.types:
+		if type not in types: types.append(type)
+	var lua := preload("lua_program.gd").new()
+	lua.collect(data,maps,moves,items,trainers,species,battle,types)
+	if lua.check(): return _fail(lua.error)
 	if data.get("render_fps",60)==40: _word(FPS40_MAGIC)
+	if not lua.bytes.is_empty():
+		_account("Stream header")
+		_word(lua.MAGIC)
+		_word(lua.bytes.size())
+		lua.bytes.resize((lua.bytes.size()+3)&~3)
+		buffer.put_data(lua.bytes)
+		_account("Lua scripts and IDs")
 	var ui := preload("ui_art.gd").new()
 	if not ui.open_project(Context.root,false) or not ui.compile(buffer): return _fail(ui.error)
 	if not ui.edits.is_empty(): _account("UI artwork")
@@ -795,10 +809,6 @@ func _compile_world(stream: Large) -> bool:
 	var starter := species.keys().find(cfg.starters[0])
 	for value in [asset_ids.get("hero",0),asset_ids.get("cover",0),cfg.funds,starter,map_indices[cfg.home]]:
 		_word(value)
-	# Keep built-in type numbers fixed for status immunities and evolution.
-	types = Battle.TYPES.duplicate()
-	for type in battle.types:
-		if type not in types: types.append(type)
 	_word(types.size())
 	_moves(moves)
 	_traits()
