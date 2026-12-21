@@ -3,11 +3,11 @@ extends RefCounted
 ## files outside this reserved folder so checkpoints contain only assignments.
 const FOLDER := "animations/mte"
 const PLAYER := ["Idle","Walk","Run","Battle entrance","Mach Bike","Acro Bike","Surf","Acro hop","Fishing cast","Fishing wait","Fishing bite","Surf cast","Surf wait","Surf bite","Sneak","Acro Bike wheelie","Acro Bike moving wheelie","Acro Bike bunny hop","Kyogre surface","Sharpedo surface","Wailmer surface","Custom Surf","Kyogre underwater","Sharpedo underwater","Dive"]
-# Same fixed-width action table, with independent names for the Ultra Sun player.
+# The first 25 slots retain their IDs. Slot 26 is an embedded Gen 7 flight action.
 const SUN_PLAYER := ["Idle","Walk","Run","Battle entrance","Tauros Idle","Stoutland Idle","Lapras Idle","Mudsdale Idle",
 	"Fishing cast","Fishing wait","Fishing bite","Lapras cast","Lapras wait","Lapras bite","Sharpedo Idle","Machamp Idle",
 	"Tauros Move","Stoutland Move","Lapras Move","Mudsdale Move","Sharpedo Move","Machamp Move",
-	"Tauros Charge","Stoutland Search","Sharpedo Jet"]
+	"Tauros Charge","Stoutland Search","Sharpedo Jet","Charizard Glide"]
 const NPC := ["Idle","Conversation","Battle entrance","Walk"]
 const MAX_FRAMES := 301
 const MAX_BONES := 96
@@ -50,6 +50,18 @@ static func parse_path(path: String) -> Dictionary:
 		var title := "Player" if who=="hero" else "NPC "+who.trim_prefix("actor-").capitalize()
 		return {"card":false,"key":who,"art":who.replace("-",":"),"id":id,"label":title+"  /  "+(PLAYER if who=="hero" else NPC)[id-1]}
 	return {}
+
+# Share the action index with other mounts. A dedicated Glide clip takes
+# precedence over Action on Charizard regardless of GLB animation order.
+static func mount_clips(titles: PackedStringArray, flying := false) -> Dictionary:
+	var clips := {}
+	for title in titles:
+		var slot := ["idle","walk","run","action"].find(title.to_lower())
+		if slot>=0: clips[slot+1] = title
+	if flying:
+		for title in titles:
+			if title.to_lower()=="glide": clips[4] = title
+	return clips
 
 # Match field names, never raw battle numbers or arbitrary substrings. An
 # unqualified pedal cycle can serve both bikes unless a specific one exists.
@@ -94,6 +106,7 @@ static func player_clips(titles: PackedStringArray, npc := false, conflicts := {
 static func player_defaults(root: String, ref: Dictionary, entry: Dictionary, role := "hero", sun := false) -> Dictionary:
 	if not ref.get("field_clips",true): return {}
 	var result: Dictionary = entry.get("npc_clips" if role!="hero" and not role.begins_with("gear:") else "sun_clips" if sun else "player_clips",{}).duplicate()
+	if role=="gear:water": result.erase(26)
 	for id in result.keys():
 		if FileAccess.file_exists(root.path_join(FOLDER).path_join("%s-%d.p3a"%[role.replace(":","-"),id])):
 			result.erase(id)

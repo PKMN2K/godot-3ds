@@ -92,6 +92,12 @@ func check_rides() -> void:
 	check(not Project.slots(species).has("ride:lapras"),"Other profiles retain their own artwork")
 	var titles := PackedStringArray(["Idle","Walk","Tauros Idle","Sharpedo Jet","Acro Bike","Dive"])
 	check(Motion.player_clips(titles,false,{},true)=={1:"Idle",2:"Walk",5:"Tauros Idle",25:"Sharpedo Jet"},"Gen 7 animation names")
+	var shared_gear := {"sun_clips":{26:"Charizard Glide"}}
+	check(Motion.player_defaults("",{},shared_gear,"gear:water",true).is_empty() and Motion.player_defaults("",{},shared_gear,"gear:land",true).has(26),"Only land Ride Wear carries flight")
+	var flight := PackedStringArray(["Glide","Action","Walk","Charizard Glide"])
+	check(Motion.mount_clips(flight,true)=={4:"Glide",2:"Walk"} and Motion.mount_clips(flight)=={4:"Action",2:"Walk"},"Glide is specific to the flying mount")
+	check(Motion.player_clips(flight,false,{},true)=={2:"Walk",26:"Charizard Glide"} and not Motion.player_clips(flight).has(26),"Gen 7 flight rider slot")
+	check(not Motion.player_clips(PackedStringArray(["Charizard Glide","charizard_glide"]),false,{},true).has(26),"Reject ambiguous rider clips")
 	for invalid in [{"unknown":{}},{"lapras":{"unlock":"unknown"}},{"tauros":{"size":-1}},{"machamp":{"paired":1}},{"tauros":{"seat":"low"}},{"mudsdale":{"other":1}}]:
 		row.field.rides = invalid
 		check(not field.setup(row,species,items,maps).is_empty(),"Reject invalid ride")

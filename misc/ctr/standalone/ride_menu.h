@@ -31,7 +31,47 @@
 #ifndef RIDE_MENU_H
 #define RIDE_MENU_H
 
-static uint32_t glide_start;
+// A flying mount and its rider share one non-looping clock. Neither uses
+// the current field pose, which can still be a water ride at takeoff.
+struct Glide {
+	uint32_t start, duration;
+	int slot, rider;
+
+	float fraction(uint32_t now) const {
+		return duration ? fminf(1.f, float(now - start) / duration) : 1.f;
+	}
+};
+static Glide glide;
+static void begin_glide() {
+	const RideProfile &profile = rides[CHARIZARD];
+	const TrainerMotion &mount = motions[profile.art];
+	glide = { clock_ms, 1200, 0, 0 };
+	// The compiler puts Glide in the mount's Action slot. Older mounts may
+	// only have a walk cycle, an idle or a static paired mesh.
+	for (int slot = 4; slot >= 1; --slot) {
+		if (mount.slot[slot].samples > 1) {
+			glide.slot = slot;
+			break;
+		}
+	}
+	if (!profile.paired) {
+		int land = ride_wear[0];
+		if (land && motions[land].slot[GLIDE_RIDER].samples > 1) {
+			glide.rider = land;
+		} else if (player && motions[player].slot[GLIDE_RIDER].samples > 1) {
+			glide.rider = player;
+		}
+	}
+	int count = glide.slot == 4 ? mount.slot[4].samples : 0;
+	if (!count && glide.rider) {
+		count = motions[glide.rider].slot[GLIDE_RIDER].samples;
+	}
+	if (count > 1) {
+		glide.duration = ((count - 1) * 1000 + 29) / 30;
+	}
+	pager.action = false;
+	mode = GLIDE;
+}
 static void finish_glide() {
 	set_travel(0, false);
 	enter_map(destination, maps[destination].x, maps[destination].y, false);
@@ -41,9 +81,8 @@ static void flight_page() {
 	center(bottom, 160, 53, "CHARIZARD GLIDE", 2, MINT, 22);
 	center(bottom, 160, 97, maps[game.map].name, 1, CYAN, 44);
 	center(bottom, 160, 120, maps[destination].name, 2, WHITE, 23);
-	int elapsed = min2(1200, int(clock_ms - glide_start));
 	rect(bottom, 48, 157, 224, 4, INK);
-	rect(bottom, 48, 157, elapsed * 224 / 1200, 4, GOLD);
+	rect(bottom, 48, 157, int(glide.fraction(clock_ms) * 224), 4, GOLD);
 	center(bottom, 160, 194, "A   Land", 1, WHITE, 24);
 }
 static void open_pager(int select) {

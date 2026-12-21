@@ -1700,6 +1700,11 @@ static void draw_ride(const RideProfile &profile, float x, float y, float z, flo
 	}
 	place_mesh(id, x, y, z, angle, size);
 }
+// One normalized time also supports a rider and mount baked at different
+// sample densities. Clamp at the last pose instead of looping in midair.
+static float glide_sample(int id, int slot, float t) {
+	return t * max2(0, motions[id].slot[slot].samples - 1);
+}
 static void world_view(void) {
 	const Map *m = maps + game.map;
 	float x = mode == TITLE ? game.x : walk.x, z = mode == TITLE ? game.y : walk.z;
@@ -1710,7 +1715,18 @@ static void world_view(void) {
 		float to = height_at(m, game.x + walk.dx, game.y + walk.dz);
 		height = from + t * (to - from);
 	}
-	if (mode == TITLE) {
+	bool flight = mode == GLIDE && (glide.slot == 4 || glide.rider);
+	float t = mode == GLIDE ? glide.fraction(clock_ms) : 0;
+	if (flight) {
+		// Follow the flight arc in camera space without rotating the field
+		// controls. Both skins use this origin even during a bank.
+		float along = (t - .5f) * 6.f;
+		float arc = sinf(t * TAU * .5f);
+		x += along * cosf(orbit);
+		z -= along * sinf(orbit);
+		height += 1.58f + 2.45f * arc;
+		pose(x, height + .12f, z, orbit, .44f + .14f * arc, 10.4f, 3.28f);
+	} else if (mode == TITLE) {
 		pose(x, height + .77f, z, .24f + sinf(frame * .009f) * .48f, .563f, 7.27f, 2.14f);
 	} else {
 		float pitch = walk.view.pitch * (TAU / 360.f);
@@ -1721,7 +1737,7 @@ static void world_view(void) {
 				orbit, pitch, walk.view.distance / 18.f, 3.73205081f);
 	}
 	// Reserve geometry for the lead and interface even on saturated maps.
-	int rider = field_player();
+	int rider = flight ? glide.rider : field_player();
 	int reserve = motions[rider].bones ? max2(12500, meshes[rider].n + 6) : 12500;
 	int mount_art = rides[mode == GLIDE ? CHARIZARD : pager.active].art;
 	if (mount_art && motions[mount_art].bones) {
@@ -1748,8 +1764,21 @@ static void world_view(void) {
 		sendBatch(start, &paper);
 	}
 	vertexLimit = CAPACITY - 6;
+	if (flight) {
+		const RideProfile &profile = rides[CHARIZARD];
+		float angle = orbit + 1.26f + .92f * t * t * (3.f - 2.f * t);
+		float offset = profile.forward * .001f;
+		float mx = x + sinf(angle) * offset, mz = z + cosf(angle) * offset;
+		float my = height + profile.lift * .001f, size = profile.size * .001f;
+		if (!glide.slot || !draw_skinned(mount_art, glide.slot, glide_sample(mount_art, glide.slot, t), mx, my, mz, angle, size)) {
+			place_mesh(mount_art, mx, my, mz, angle, size);
+		}
+		if (rider) {
+			draw_skinned(rider, GLIDE_RIDER, glide_sample(rider, GLIDE_RIDER, t), x, height + profile.seat * .001f, z, angle, TRAINER_SCALE);
+		}
+		return;
+	}
 	if (mode == GLIDE) {
-		float t = fminf(1.f, (clock_ms - glide_start) / 1200.f);
 		float rise = t * t * (3.f - 2.f * t);
 		float along = (t - .28f) * 4.f;
 		draw_ride(rides[CHARIZARD], x + along * cosf(orbit), height + .1f + rise * 4.f, z - along * sinf(orbit), orbit + 1.97f, true, false, false);

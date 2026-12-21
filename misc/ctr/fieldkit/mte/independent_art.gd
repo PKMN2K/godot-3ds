@@ -230,13 +230,9 @@ func _glb(relative: String, rig = null, preview := "", painted := false) -> Dict
 	var npc_duplicates := {}
 	var hero := Motion.player_clips(titles,false,player_duplicates)
 	var npc := Motion.player_clips(titles,true,npc_duplicates)
-	var ride_clips := {}
-	for title in titles:
-		var ride_slot := ["idle","walk","run","action"].find(title.to_lower())
-		if ride_slot>=0: ride_clips[ride_slot+1]=title
 	var sun_duplicates := {}
 	var sun := Motion.player_clips(titles,false,sun_duplicates,true)
-	return {"name":"GLB","ink":ink,"actions":actions,"player_clips":hero,"sun_clips":sun,"ride_clips":ride_clips,"sun_duplicates":sun_duplicates,"npc_clips":npc,"player_duplicates":player_duplicates,"npc_duplicates":npc_duplicates,"low":low,"size":high-low,"faces":points,"tex":tex}
+	return {"name":"GLB","ink":ink,"actions":actions,"player_clips":hero,"sun_clips":sun,"ride_clips":Motion.mount_clips(titles),"flight_clips":Motion.mount_clips(titles,true),"sun_duplicates":sun_duplicates,"npc_clips":npc,"player_duplicates":player_duplicates,"npc_duplicates":npc_duplicates,"low":low,"size":high-low,"faces":points,"tex":tex}
 
 func _collect(node: Node, parent: Transform3D, list: Array) -> void:
 	if node is Node3D:

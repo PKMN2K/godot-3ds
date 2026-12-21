@@ -39,7 +39,9 @@ Open **Game Settings → Ride Pager** to unlock each action with a trainer victo
 
 To load a private kit, extract it first. In **Game Settings → Import ride gear**, choose `ride-kit.json`. The importer checks all nine GLBs before changing assignments. It replaces seven mounts and two outfits and keeps the on-foot player, map rules and existing unlocks. Check **Ride Pager** and choose **Save settings**. To change the on-foot model separately, assign its GLB under **Game artwork → Player**.
 
-The two **Ride Wear** slots take complete clothed rider GLBs, including any helmet and accessories. Land covers Tauros, Stoutland, Mudsdale and Machamp. Water covers Lapras and Sharpedo. An empty slot uses the player. Dismounting restores the on-foot model. Charizard Glide draws the flight model during the transition. Choose a model containing both rider and mount if the rider should be visible on that flight.
+The two **Ride Wear** slots take complete clothed rider GLBs, including any helmet and accessories. Land covers Tauros, Stoutland, Mudsdale, Machamp and Charizard. Water covers Lapras and Sharpedo. An empty slot uses the player. Dismounting restores the on-foot model.
+
+For **Charizard Glide**, embed `Glide` in the mount GLB and `Charizard Glide` in the land Ride Wear GLB or player. Enable animations for both and leave **Paired** off. Export both actions in place with the same orientation, timeline and scale relative to the saddle. The camera follows the flight across the departure map. The wing and rider clips play once together, even when taking off from water. A mount with its own rider should use **Paired**. A static mount still works without either clip.
 
 Use **Map Properties → Travel** to allow land rides, water rides, takeoff and landing. In **Field objects and crossings**, add rows to the map's list under `maps`. Coordinates count from zero at the upper left of the map. Place each object on a separate tile.
 
@@ -48,7 +50,7 @@ Use **Map Properties → Travel** to allow land rides, water rides, takeoff and 
 | Tauros Charge | `["charge_rock",15,9]` on clear ground | Hold B and move into a breakable rock. |
 | Stoutland Search | `["hidden_item",12,8]` on a pickup event | Hold B to search within ten steps. Press A facing the item or standing on it. |
 | Lapras Paddle | Open water and optional `["fishing_spot",11,1]` | Face water and board. Face ripples and press A to fish from shore or Lapras. |
-| Charizard Glide | Mark a landing site and visit it first. | Choose an eligible destination on the lower screen. Press A to land early. |
+| Charizard Glide | Mark a landing site and visit it first. | Choose an eligible destination on the lower screen. Press A or tap to land early. |
 | Mudsdale Gallop | `["rough",16,9]` on clear ground | Cross rough tiles and dismount on ordinary ground. |
 | Sharpedo Jet | `["jet_rock",13,1]` on open water | Hold B to dash through a water rock. Switch to Lapras for fishing. |
 | Machamp Shove | `["shove_boulder",12,12]` on clear ground | Hold B and walk straight into a boulder. The next tile must be clear. |

@@ -430,8 +430,10 @@ func _preview() -> void:
 			if _key().begins_with("ride:") and current.file.ends_with(".glb"):
 				animate.show()
 				animate.disabled = false
-				animate.text = "Use ride animations (%d)" % entry.ride_clips.size()
-				animate.tooltip_text = "GLB clips   /   Idle, Walk, Run, Action"
+				var flying := _key()=="ride:charizard"
+				var actions: Dictionary = entry.flight_clips if flying else entry.ride_clips
+				animate.text = "Use ride animations (%d)" % actions.size()
+				animate.tooltip_text = "Glide plays once with Charizard Glide on the land rider. Enable Paired only when the mount includes the rider." if flying else "GLB clips   /   Idle, Walk, Run, Action"
 				animate.set_pressed_no_signal(current.get("field_clips",true))
 			if (_key()=="hero" or _key().begins_with("gear:") or _key().begins_with("actor:")) and current.file.ends_with(".glb"):
 				var hero := _key()=="hero" or _key().begins_with("gear:")
@@ -441,6 +443,7 @@ func _preview() -> void:
 				var conflicts: Dictionary = entry.npc_duplicates if not hero else entry.sun_duplicates if sun else entry.player_duplicates
 				var list := PackedStringArray(["Trainer animations override embedded actions."])
 				for i in titles.size():
+					if i==25 and _key()=="gear:water": continue
 					var path := Art.Motion.FOLDER+"/%s-%d.p3a"%[_key().replace(":","-"),i+1]
 					var source: String = defaults.get(i+1,"No automatic match")
 					if conflicts.has(i+1): source = "Multiple matches, assign one"
@@ -497,7 +500,8 @@ func _ride_settings() -> ConfirmationDialog:
 	popup.dialog_hide_on_ok = false
 	var body := VBoxContainer.new()
 	popup.add_child(body)
-	_label(body,"Assign a GLB under Game artwork. Select Paired if it includes the rider.")
+	_label(body,"Assign mounts in Game artwork. Select Paired only for a model that includes its rider.")
+	_label(body,"For synchronized flight, use Glide on Charizard and Charizard Glide on the land rider or player.")
 	var grid := GridContainer.new()
 	grid.columns = 7
 	body.add_child(grid)

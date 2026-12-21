@@ -70,6 +70,7 @@ enum { MACH_RIDE = 5,
 	KYOGRE_DIVE,
 	SHARPEDO_DIVE,
 	DIVE_RIDE,
+	GLIDE_RIDER,
 	MOTION_SLOTS };
 _Static_assert((int)PET_FAINT < MOTION_SLOTS, "The shared motion index must also fit partner actions.");
 // The slot flag adds a normalized hand position per frame to fishing clips.
@@ -238,6 +239,9 @@ static int read_motions(void) {
 		bool is_rider = id == player || id == ride_wear[0] || id == ride_wear[1];
 		int max_slot = partner ? PET_FAINT : is_rider ? DIVE_RIDE
 													  : 4;
+		if (ultra_rules && !partner && (id == player || id == ride_wear[0])) {
+			max_slot = GLIDE_RIDER;
+		}
 		int clips = bounded(1, max_slot);
 		int vertices = art[id].count * 3;
 		if (paged_world) {

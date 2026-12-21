@@ -757,7 +757,11 @@ func _compile_world(stream: Large) -> bool:
 		if not ref.file.ends_with(".glb") or not ref.get("field_clips",true): continue
 		var entry := art.resolve(ref,role)
 		if entry.is_empty(): return _fail(role+" • "+art.error)
-		var actions: Dictionary = entry.ride_clips if role.begins_with("ride:") else Motion.player_defaults(Context.root,ref,entry,role,field_actions.sun)
+		var actions: Dictionary
+		if role.begins_with("ride:"):
+			actions = entry.flight_clips if role=="ride:charizard" else entry.ride_clips
+		else:
+			actions = Motion.player_defaults(Context.root,ref,entry,role,field_actions.sun)
 		if not actions.is_empty(): defaults[role] = actions
 	var has_motion: bool = not defaults.is_empty() or not clips.is_empty() or (not large and data.assets.values().any(func(ref): return ref.get("animated",false)))
 	audio = preload("audio_bank.gd").new()

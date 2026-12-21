@@ -1640,9 +1640,7 @@ static void atlas_input(uint32_t down, int tx, int ty) {
 		} else if (down & KEY_X) {
 			mode = ESCAPE_CONFIRM;
 		} else if (ultra_rules && rides[CHARIZARD].art) {
-			glide_start = clock_ms;
-			pager.action = false;
-			mode = GLIDE;
+			begin_glide();
 		} else {
 			set_travel(0, false);
 			enter_map(to, maps[to].x, maps[to].y, false);
@@ -1976,7 +1974,7 @@ static void input(uint32_t held, int tx, int ty) {
 		dragX = -1;
 	}
 	if (mode == GLIDE) {
-		if ((down & (KEY_A | KEY_TOUCH)) || clock_ms - glide_start >= 1200) {
+		if ((down & (KEY_A | KEY_TOUCH)) || clock_ms - glide.start >= glide.duration) {
 			finish_glide();
 		}
 		return;
