@@ -121,6 +121,31 @@ func check_ultra_moves() -> void:
 	check(ruby.contact and not ruby.has("z_power"),"Gen 6 flags keep their original offset")
 	data[2] = 0
 	check(not profiles.decode(data,1,"Test").has("z_power"),"No damaging Z-Power for status moves")
+	data[33] = 3
+	data[34] = 255
+	var splash := profiles.decode(data,150,"Status")
+	check(splash.z_bonus==3 and profiles.valid(splash),"Read only the Gen 7 status bonus byte")
+	check(not profiles.decode(data,702,"Signature").has("z_bonus"),"Exclude the powered status result")
+	check(not profiles.decode(data.slice(0,36),150,"Status").has("z_bonus"),"Keep Gen 6 status moves unchanged")
+	for value in [-1,31,1.5,true,"1"]:
+		check(not profiles.valid({"z_bonus":value,"category":"status"}),"Invalid Z bonus "+str(value))
+	check(not profiles.valid({"z_bonus":1,"category":"physical"}),"Status bonuses cannot modify attacks")
+	var z := preload("res://mte/z_moves.gd")
+	var items := z.templates()
+	check(items.size()==35 and z.SIGNATURE.size()==17 and z.BONUS.size()==31,"Z-Crystal and status catalogs")
+	check(items.crystal_electric.name=="Electrium Z" and items.signature_794.name=="Pikanium Z","Crystal name mapping")
+	for item in items.values(): check(z.item_issue(item)=="","Valid crystal "+item.name)
+	var invalid_item: Dictionary = items.signature_794.duplicate()
+	invalid_item.element="electric"
+	check(z.item_issue(invalid_item)!="","Signature crystals cannot fall back to typed attacks")
+	for code in z.SIGNATURE:
+		var party := {"custom":{"name":"Custom","z_signature":code}}
+		var entries := {"first":{"serial":z.SIGNATURE[code][0]},"second":{"serial":z.SIGNATURE[code][1]}}
+		check(z.resolve(party,entries).get(code)==2,"Find result by serial for "+code)
+		entries.extra=entries.second
+		check(z.resolve(party,entries).has("error"),"Reject ambiguous output for "+code)
+		entries.clear()
+		check(z.resolve(party,entries).has("error"),"Reject missing output for "+code)
 	for invalid in [{"z_power":256},{"z_power":-1},{"z_power":2.5},{"serial":729},{"routine":420}]:
 		check(not profiles.valid(invalid),"Reject move "+str(invalid))
 

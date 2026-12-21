@@ -70,6 +70,10 @@ static func advanced(maps: Dictionary,species: Dictionary,trainers: Dictionary,m
 	return false
 
 static func valid(row: Dictionary) -> bool:
+	if row.has("z_bonus"):
+		var bonus = row.z_bonus
+		if row.get("category")!="status" or not (bonus is float or bonus is int) or bonus!=floor(bonus) or bonus<0 or bonus>30:
+			return false
 	var power = row.get("z_power",0)
 	if not (power is float or power is int) or power!=floor(power) or power<0 or power>255: return false
 	if not Targets.has(row.get("aim","select")) or not row.get("sure",false) is bool: return false
@@ -105,6 +109,9 @@ static func decode(b: PackedByteArray, id: int, title: String) -> Dictionary:
 		"power":b[3],"pp":b[5],"accuracy":clampi(b[4],1,100),"sure":b[4]==101,"priority":b.decode_s8(6),
 		"serial":id,"routine":b.decode_u16(16),"hits":b[7],"critical":b[14],"flinch":b[15],"flags":flags,
 		"ailment":status,"contact":bool(flags&1),"aim":Targets.keys()[b[20]],"chance":maxi(1,b[10]) if b[10] else 100}
+	# 33 is the status bonus. The following bytes are unrelated field metadata.
+	if b.size()==40 and b[2]==0 and id!=702:
+		row.z_bonus = b[33]
 	if b.size()==40 and b[2]!=0 and b.decode_u16(30) in range(622,658):
 		row.z_power = b[32]
 	if status>0 and status<6: row.status=Conditions[status]

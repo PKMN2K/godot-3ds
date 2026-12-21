@@ -267,7 +267,7 @@ static int damage(int side, const Move *m, int match, bool critical, int varianc
 	if (offense->argument == m->type && (offense->effect == TYPE_BOOST || (offense->effect == LOW_HP_BOOST && p->hp * 3 <= ceiling_hp(p)))) {
 		result = result * (100 + offense->percent) / 100;
 	}
-	if (defender->argument == m->type && defender->effect == TYPE_RESIST) {
+	if (!UltraRules::ignores_ability(ultra_rules, m->serial) && defender->argument == m->type && defender->effect == TYPE_RESIST) {
 		result = result * (100 - defender->percent) / 100;
 	}
 	if (p->condition == BURNED && m->category == 0) {

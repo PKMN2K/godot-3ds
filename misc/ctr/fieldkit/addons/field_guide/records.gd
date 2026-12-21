@@ -211,8 +211,8 @@ static func validate(table: String, row: Dictionary, available_types := []) -> S
 				if member.get("id") != "counter" and not _has("species", member.get("id")):
 					return "Unknown species ID."
 		"items":
-			if row.get("held","")=="z_crystal" and not row.get("element",""):
-				return "Choose the Z-Crystal type."
+			var crystal_issue := preload("res://mte/z_moves.gd").item_issue(row)
+			if crystal_issue: return crystal_issue
 			if row.get("element","")!="" and row.element not in Battle.current_types(): return "Unknown held type."
 			if not _integer(row.get("price"), 0, 999999) or not _label(row.get("description")) or not FieldRules.ITEMS.has(row.get("effect")):
 				return "Check the price, description and item effect."

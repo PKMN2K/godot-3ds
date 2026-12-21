@@ -26,11 +26,12 @@ The editor shows the base game and output type throughout the project. A new sta
 
 1. Verify Ultra Sun and choose **Standalone**. **Game Settings → General** shows the base game and generation. Both CIA sizes use these rules.
 2. New projects already have all 11 shared brushes. To restore them in a Gen 7 project, choose **Import Ultra Sun terrain…** and select the image. Review the draft before saving. This preserves maps, collision rules, events, characters and interface.
-3. Under **Database → Moves**, use **Import moves…** to add missing entries. Existing move IDs keep their current values. Under **Pokémon**, select **Copy 3DS stats…**. Tick the optional box to replace level-up, egg and TM lists. The import preserves your species names, abilities, artwork and evolutions. Moves learned at level zero become starting moves.
-4. For a damaging Z-Move, create a held item with the Z-Crystal effect and choose its type. Give it to a party member with a matching damaging move and positive Z-Power. In battle, open **Fight** and press **Y** or touch **Z-Power**. Select the matching attack. Each side gets one use per battle.
-5. Save and build either CIA size. The compiled game runs independently on the 3DS.
+3. New projects include 18 type crystals and 17 signature crystals. For an older project, choose **Database → Moves → Import moves…** and select Ultra Sun to fill missing status bonuses. Then choose **Items → Add Z-Crystals**. The editor keeps existing item IDs, starting inventory and edited move values. At the 128-item limit, edit a single held item instead.
+4. Under **Pokémon**, use **Copy 3DS stats…** to import a species and its signature crystal. Tick the optional box to replace level-up, egg and TM lists. To keep your stats and learnset, set **Signature Z** manually. The selector shows the required move. For example, Pikanium Z needs Volt Tackle.
+5. Give the crystal to a party member. A type crystal uses the move's type and either its **Z-Power** or its **Z bonus** for a status move. A signature crystal also checks the species and required move. Put the ordinary move in the learnset. Its powered result belongs in the move database.
+6. Save and build either CIA size. In **Fight**, press **Y** or touch **Z-Power** to see compatible moves. The preview shows a status bonus or the powered attack. Confirming a move uses one PP from its original slot when the user acts. Each side gets one Z-Move per battle.
 
-Both builds run MTE's C++ game. The importer reads 728 move profiles and can copy data from National numbers 1–807 into the project's own roster of up to 512 species. The Gen 7 rules cover core battle calculations and selected move effects. Species-specific and status Z-Moves, the complete set of abilities, SOS calls and Alola's map layouts, story and scripts are outside this version.
+Both builds run MTE's C++ game without the source ROM. The importer reads 728 move profiles and can copy data from National numbers 1–807 into a roster of up to 512 species. Form-specific signatures can be assigned to custom species. Ultra Burst, the full ability set, SOS calls, the original Z-Move cinematics, Alola's layouts, story and scripts remain outside this version.
 
 ## Ultra Sun game card editing
 

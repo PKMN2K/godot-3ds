@@ -71,6 +71,9 @@ static bool can_pick(int pos, int slot) {
 	}
 	const Move *m = technique(&a->p, slot);
 	int id = m - moves;
+	if (ultra_rules && UltraRules::powered_only(m->serial)) {
+		return false;
+	}
 	if (a->throat_chop && (m->flags & 0x100)) {
 		return false;
 	}
@@ -162,7 +165,7 @@ static void queue_action(Choice c) {
 															: 9;
 	if (c.kind == STRIKE && c.slot >= 0) {
 		const Move *m = technique(&u->p, c.slot);
-		c.priority = c.z ? 0 : m->priority;
+		c.priority = c.z ? z_action(i, m).priority : m->priority;
 		u->chosen = m - moves;
 	}
 	fight.order[fight.total++] = c;
@@ -717,7 +720,7 @@ static void arena_commands(uint32_t keys, int tx, int ty) {
 			return;
 		}
 		if (fight.request_z && !can_z(i, option)) {
-			feedback_line("Choose a matching attack with PP.");
+			feedback_line("Choose a compatible move with PP.");
 			return;
 		}
 		if (!fight.request_z && !can_pick(i, option)) {
@@ -727,7 +730,7 @@ static void arena_commands(uint32_t keys, int tx, int ty) {
 		const Move *m = technique(&a->p, option);
 		Move powered;
 		if (fight.request_z) {
-			powered = z_action(m);
+			powered = z_action(i, m);
 			m = &powered;
 		}
 		int n = allowed_targets(i, m, fight.targets);

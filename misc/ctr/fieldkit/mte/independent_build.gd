@@ -14,6 +14,9 @@ const Art = preload("independent_art.gd")
 const Scenery = preload("res://addons/map_painter/scenery.gd")
 const ULTRA_MAGIC := 0x3753544d # MTS7, after the optional frame rate and before the UI.
 var ultra_rules := false
+const ZMoves = preload("z_moves.gd")
+const Z_MAGIC := 0x315a544d # MTZ1, optional after MTS7
+var z_profiles := false
 const FPS40_MAGIC := 0x3034544d # MT40, optional render cap before UI and world data.
 const OBJECT_MAGIC := 0x4f45544d # MTEO, optional paged scenery and 10-bit event references.
 var object_ids := {}
@@ -565,6 +568,7 @@ func _moves(moves: Dictionary) -> void:
 		if extended: _word(int(move.get("contact",false)))
 		if multi: Profiles.write(move,_word)
 		if ultra_rules: _word(move.get("z_power",0))
+		if z_profiles: _word(int(move.get("z_bonus",-1))+1)
 
 func _traits() -> void:
 	_word(battle.natures.size())
@@ -772,13 +776,20 @@ func _compile_world(stream: Large) -> bool:
 	Profiles.field_bindings(moves)
 	ultra_rules = data.get("battle_generation",6)==7
 	multi=ultra_rules or Profiles.advanced(maps,species,trainers,moves,items)
+	var signatures := ZMoves.resolve(species,moves) if ultra_rules else {}
+	if signatures.has("error"): return _fail(signatures.error)
+	z_profiles = ultra_rules and (not signatures.is_empty() or moves.values().any(func(row): return row.has("z_bonus")))
 	for item in items.values():
-		if item.get("held","")=="z_crystal" and (not ultra_rules or not item.get("element","")):
-			return _fail("Z-Crystals require a type and Ultra Sun battle rules in Game Settings.")
+		var crystal_issue := ZMoves.item_issue(item)
+		if crystal_issue: return _fail(crystal_issue)
+		if item.get("held","")=="z_crystal":
+			if not ultra_rules: return _fail("Z-Crystals require an Ultra Sun project.")
+			if item.get("z_signature","")!="": z_profiles = true
 	field_rules = multi or FieldRules.needs_rules(maps,species,items,moves,data)
 	extended = field_rules or has_motion or AbilityRules.extended(battle.abilities,moves)
 	if data.get("render_fps",60)==40: _word(FPS40_MAGIC)
 	if ultra_rules: _word(ULTRA_MAGIC)
+	if z_profiles: _word(Z_MAGIC)
 	var ui := preload("ui_art.gd").new()
 	if not ui.open_project(Context.root,false) or not ui.compile(buffer): return _fail(ui.error)
 	if not ui.edits.is_empty(): _account("UI artwork")
@@ -825,6 +836,12 @@ func _compile_world(stream: Large) -> bool:
 			_word(species.keys().find(s.get("song_form",""))+1)
 			for key in ["stone","key_stone"]: _word(items.keys().find(s.get(key,""))+1)
 			_word(moves.keys().find(s.get("mega_move",""))+1)
+			if z_profiles:
+				var code: String = s.get("z_signature","")
+				_word(int(code))
+				if code!="":
+					_word(ZMoves.SIGNATURE[code][0])
+					_word(signatures[code])
 			_word(data.get("pokedex",{}).get(id,{}).get("weight",100))
 			_word(s.get("egg",[]).size())
 			for egg in s.get("egg",[]): _word(moves.keys().find(egg))
@@ -859,6 +876,7 @@ func _compile_world(stream: Large) -> bool:
 		_word(FieldRules.ITEMS.keys().find(item.effect))
 		if field_rules: _word(FieldRules.parameter(item))
 		if multi: _word(types.find(item.get("element",""))+1)
+		if z_profiles: _word(int(item.get("z_signature","")))
 		_word(item.price)
 		_word(cfg.inventory.get(id,0))
 	_word(trainers.size())

@@ -123,7 +123,9 @@ func _refresh() -> void:
 		return
 	var changed := dirty()
 	if import_moves:
-		import_moves.visible=tables[table.selected]=="moves"
+		var crystals: bool = tables[table.selected]=="items" and Context.read_table("adventure").get("standalone",{}).get("battle_generation",6)==7
+		import_moves.visible = crystals or tables[table.selected]=="moves"
+		import_moves.text = "Add Z-Crystals" if crystals else "Import moves…"
 		import_moves.disabled=changed
 	table.disabled = changed
 	entry.disabled = changed or entry.item_count == 0
@@ -151,6 +153,13 @@ func _save() -> void:
 	message.text = "Saved " + key + "."
 
 func _import_moves() -> void:
+	if tables[table.selected]=="items":
+		var error := add_crystals()
+		if error: message.text = error
+		else:
+			_load_table("crystal_normal")
+			message.text = "Added missing Z-Crystals. Existing items and starting inventory are unchanged."
+		return
 	var picker:=FileDialog.new()
 	picker.title="Select your Omega Ruby Rev 2 or Ultra Sun image"
 	picker.file_mode=FileDialog.FILE_MODE_OPEN_FILE
@@ -165,7 +174,7 @@ func _import_moves() -> void:
 			return
 		var prompt:=ConfirmationDialog.new()
 		prompt.title="Import standalone moves"
-		prompt.dialog_text="Append missing records from move_001 through move_%03d? Existing IDs stay unchanged.\nThe new moves will be available in the level-up and egg move lists." % rows.size()
+		prompt.dialog_text="Append missing records from move_001 through move_%03d? Existing edits stay unchanged. Missing Z bonuses on matching status moves will be filled in.\nThe new moves will be available in the level-up and egg move lists." % rows.size()
 		prompt.confirmed.connect(func():
 			prompt.queue_free()
 			var issue:=append_moves(rows)
@@ -188,12 +197,28 @@ func append_moves(rows: Dictionary) -> String:
 	var all:=Context.read_table("moves")
 	var types:=Records.Battle.current_types()
 	for key in rows:
-		if all.has(key): continue
+		if all.has(key):
+			var old: Dictionary = all[key]
+			if rows[key].has("z_bonus") and old.get("category")=="status" and old.get("serial")==rows[key].get("serial") and not old.has("z_bonus"):
+				old.z_bonus = rows[key].z_bonus
+			continue
 		var issue:=Records.validate("moves",rows[key],types)
 		if issue: return key+" • "+issue
 		all[key]=rows[key]
 	if all.size()>1024: return "This import would exceed 1,024 moves."
-	var temp:=Context.data_dir().path_join(".moves.tmp")
-	if not Records._write_verified("user://field-guide-%s-moves.bak"%Context.scope(),source) or not Records._write_verified(temp,JSON.stringify(all,"  ",false)) or DirAccess.rename_absolute(temp,path)!=OK:
-		return "Unable to save the move table."
+	return _save_import("moves",path,all)
+
+func add_crystals() -> String:
+	var path := Context.table_path("items")
+	if dirty() or tables[table.selected]!="items" or FileAccess.get_file_as_string(path)!=source or Context.read_table("adventure").get("standalone",{}).get("battle_generation",6)!=7:
+		return "Reload an Ultra Sun standalone item table first."
+	var all := Context.read_table("items")
+	all.merge(preload("z_moves.gd").templates())
+	if all.size()>128: return "Adding all the crystals would exceed 128 items. Set the held effect on an individual item instead."
+	return _save_import("items",path,all)
+
+func _save_import(kind: String, path: String, all: Dictionary) -> String:
+	var temp := Context.data_dir().path_join("."+kind+".tmp")
+	if not Records._write_verified("user://field-guide-%s-%s.bak"%[Context.scope(),kind],source) or not Records._write_verified(temp,JSON.stringify(all,"  ",false)) or DirAccess.rename_absolute(temp,path)!=OK:
+		return "Unable to save the "+kind+" table."
 	return ""

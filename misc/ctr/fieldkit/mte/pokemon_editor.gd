@@ -511,6 +511,13 @@ static func reference_row(image, number: int, with_moves: bool) -> Dictionary:
 		if not stats.types.has(Rules.TYPES[type]): stats.types.append(Rules.TYPES[type])
 	if image.sun:
 		stats.erase("surf_pace")
+		var crystal := raw.decode_u16(pos+76)
+		var pairs := preload("z_moves.gd").SIGNATURE
+		stats.z_signature = ""
+		if crystal:
+			var pair := [raw.decode_u16(pos+78),raw.decode_u16(pos+80)]
+			if pairs.get(str(crystal),[])!=pair: return {"error":"Unrecognized signature Z-Move combination."}
+			stats.z_signature = str(crystal)
 	var problem := Rules.check_species(str(number),stats,false)
 	if problem: return {"error":problem}
 	if with_moves:
@@ -634,6 +641,9 @@ func _profile() -> void:
 		_note(data,"The largest active partner on each side determines camera framing. Set each form separately.")
 		_field(data,"Surf pace",_enum(_indices(["Standard","Slow","Swift","Fast"]),int(row.get("surf_pace",0)),func(v): row.surf_pace=v))
 		_note(data,"The lead partner sets your cruising speed on water. Push the Circle Pad gently to sneak.")
+		if Context.read_table("adventure").get("standalone",{}).get("battle_generation",6)==7:
+			var signatures := preload("z_moves.gd").choices("No signature")
+			_field(data,"Signature Z",_pick("Crystal / required move",signatures,row.get("z_signature",""),func(v): row.z_signature=v))
 		_label(stats,"Mega Evolution",TEAL,18)
 		for pair in [["mega","Battle form",targets],["stone","Held stone",items],["key_stone","Key item in Bag",items],["mega_move","Required move",moves]]:
 			var prop: String=pair[0]

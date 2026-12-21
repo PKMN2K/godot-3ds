@@ -225,7 +225,10 @@ static func check_species(id: String, row, native: bool, species := {}, moves :=
 		return "Missing Pokémon record."
 	for field in row:
 		var v = row[field]
-		if not native and field=="battle_size":
+		if not native and field=="z_signature":
+			if not v is String or (v!="" and not preload("z_moves.gd").SIGNATURE.has(v)):
+				return "Select a signature Z-Crystal or None."
+		elif not native and field=="battle_size":
 			if not whole(v,0,2): return "Select a battle size from Small to Large."
 		elif not native and field=="surf_pace":
 			if not whole(v,0,3): return "Select a Surf pace from Standard to Fast."

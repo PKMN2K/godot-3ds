@@ -18,7 +18,7 @@ OBJECTS := $(addprefix build/c3d-,$(addsuffix .o,$(MODULES))) \
 PLAY_SOURCE := game.cpp
 APP_DIR := build
 
-.PHONY: all clean sdk parity-checks ability-checks field-checks multi-checks stream-checks capacity-checks scenery-checks defaults-checks
+.PHONY: all clean sdk ultra-checks parity-checks ability-checks field-checks multi-checks stream-checks capacity-checks scenery-checks defaults-checks
 all: sdk build/field.shbin
 	$(MAKE) build/renderer.a
 	$(MAKE) -C $(DUAL) build/app.elf PLAY=../standalone/$(PLAY_SOURCE) \
@@ -28,6 +28,10 @@ all: sdk build/field.shbin
 	cp $(DUAL)/build/app.elf $(APP_DIR)/mte.elf
 
 # Keep the diagnostic runtime separate from anything used by Studio.
+ultra-checks:
+	mkdir -p build/ultra-checks
+	$(MAKE) all PLAY_SOURCE=tests/ultra_battle.cpp APP_DIR=build/ultra-checks
+
 defaults-checks:
 	mkdir -p build/defaults-checks
 	$(MAKE) all PLAY_SOURCE=tests/defaults_checks.cpp APP_DIR=build/defaults-checks

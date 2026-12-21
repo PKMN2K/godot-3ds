@@ -70,6 +70,7 @@ func populate(tables: Dictionary) -> String:
 	if moves.has("error"): return moves.error
 	tables.moves.merge(moves)
 	if card.sun:
+		tables.items.merge(preload("z_moves.gd").templates())
 		var issue := Terrain.assign(data,path)
 		if issue: return issue
 	return "" if valid() else "The ROM changed while importing data. Choose it again."

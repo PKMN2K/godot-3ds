@@ -32,6 +32,14 @@ The copy receives new project and installation IDs. It keeps custom species keys
 
 The private terrain importer reads field packs 1 and 298 from `a/0/8/2` and the palm from object pack 46 in `a/0/8/6`. It verifies the compressed members before decoding the materials. The boulder and palm keep their indexed model geometry. Fence, flowers and grass use field textures on simple panels. Ocean lighting and foam share a single texture. The compiler and gameplay check validate the finished brushes before packaging. Tag 4 selects the shared field and battle renderer in both modes. No commercial game executable is imported.
 
+### Gen 7 battle checks
+
+Projects with signature crystals or status bonuses add an optional `MTZ1` tag immediately after `MTS7`. Each move stores a bonus code plus one. Zero disables status Z-Power and one enables a status move without an extra boost. Species store the crystal ID and, for a signature, its base serial and one-based result slot. Held items store their crystal ID after their type. Rebuild the compiler and runtime together. Older Gen 7 worlds use the existing damaging move path.
+
+Run `make -C misc/ctr/standalone ultra-checks` for a private diagnostic runtime. Put makerom and bannertool next to its `build/ultra-checks/mte.elf` and point `MTE_CTR_HOME` at that directory for a separate gameplay check. Use the complete Ultra Sun move table, one species with the Pikanium Z signature and a Pikanium Z item. Run each CIA in Azahar. The diagnostic checks the imported profile counts and temporarily assigns moves and crystals to that holder to exercise the battle code. A failure reports the first and last failing source lines.
+
+For a normal test, restore the production tools directory, rebuild both CIA modes and start a trainer battle. Check the touch menu and PP with a type attack, Normalium Z with Splash, and Pikanium Z with Volt Tackle. Check that the second ally cannot reserve a second Z-Move. Keep diagnostic binaries and private data out of the editor.
+
 ### Optional 40 FPS target
 
 The compiler writes the optional four-byte `MT40` tag immediately before the UI or world tags, after the 36-byte MTEZ header for either CIA mode. The default omits the tag. Use the matching ARM runtime when enabling this option. Save data and storage modes are unchanged.

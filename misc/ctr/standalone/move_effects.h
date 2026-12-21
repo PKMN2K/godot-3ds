@@ -56,15 +56,24 @@ static bool crystal(int held) {
 }
 static bool can_z(int pos, int slot) {
 	Unit *u = unit_at(pos);
-	if (!ultra_rules || !crystal(u->held) || slot < 0 || slot >= slots(&u->p) || u->locked || u->charge) {
+	int side = team_of(pos);
+	if (!ultra_rules || !alive(pos) || !crystal(u->held) || slot < 0 || slot >= slots(&u->p) || !u->p.pp[slot] ||
+			u->locked || u->charge || fight.side[side].spent_z || (u->index >= 0 && u->index == (side ? fight.mega_enemy : fight.mega_slot))) {
 		return false;
 	}
 	const Move *move = technique(&u->p, slot);
-	return UltraRules::compatible(ultra_rules, fight.side[team_of(pos)].spent_z, items[u->held - 1].element,
-			move->type, move->z_power, move->category, u->p.pp[slot]);
+	if (move->serial == 165 || UltraRules::powered_only(move->serial)) {
+		return false;
+	}
+	const Item &item = items[u->held - 1];
+	if (item.z_signature) {
+		const Species &s = species[u->p.id];
+		return s.z_result && UltraRules::signature(item.z_signature, s.z_signature, s.z_base, move->serial);
+	}
+	return UltraRules::compatible(ultra_rules, fight.side[side].spent_z, item.element, move->type, move->z_power, move->category, u->p.pp[slot], move->z_bonus);
 }
 static bool offer_z(int pos) {
-	if (!ultra_rules || (pos == 1 && alive(0) && fight.plan[0].z)) {
+	if (!ultra_rules || (pos == 1 && alive(0) && fight.plan[0].z) || exhausted_at(pos)) {
 		return false;
 	}
 	for (int k = 0; k < slots(&unit_at(pos)->p); k++) {
@@ -76,7 +85,7 @@ static bool offer_z(int pos) {
 }
 // Generic damaging Z-Moves inherit the source category, never its side effects.
 // Look up localized labels by the move's identity, not by the order of the project.
-static Move z_action(const Move *base) {
+static Move generic_z(const Move *base) {
 	Move out = {};
 	out.name = "Z-Power";
 	out.type = base->type;
@@ -95,6 +104,54 @@ static Move z_action(const Move *base) {
 		}
 	}
 	return out;
+}
+// Call only after eligibility has been checked. Keep the base slot for PP,
+// move history and targeting, and resolve the powered profile on a copy.
+static Move z_action(int pos, const Move *base) {
+	const Unit *u = unit_at(pos);
+	if (items[u->held - 1].z_signature) {
+		Move out = moves[species[u->p.id].z_result - 1];
+		out.z_attack = out.category != 2;
+		if (out.z_attack) {
+			out.sure = 1;
+		}
+		return out;
+	}
+	if (base->category == 2) {
+		Move out = *base;
+		out.z_status = true;
+		return out;
+	}
+	return generic_z(base);
+}
+static Text z_bonus_name(int bonus) {
+	static const Text names[] = {
+		"Call / no extra effect", "Attack +1", "Attack +2", "Attack +3", "Defense +1", "Defense +2", "Defense +3",
+		"Sp. Atk +1", "Sp. Atk +2", "Sp. Atk +3", "Sp. Def +1", "Sp. Def +2", "Sp. Def +3",
+		"Speed +1", "Speed +2", "Speed +3", "Accuracy +1", "Accuracy +2", "Accuracy +3", "Evasion +1", "Evasion +2", "Evasion +3",
+		"All five stats +1", "All five stats +2", "All five stats +3", "Critical rate +2", "Clear lowered stats", "Full HP", "Heal replacement",
+		"Draw attacks", "Heal Ghost / Attack +1"
+	};
+	return names[bound(bonus, 0, 30)];
+}
+static void apply_z_bonus(int pos, int bonus) {
+	Unit *u = unit_at(pos);
+	if (bonus > 0 && bonus <= 24) {
+		stage_change(u, (bonus - 1) / 3 + 1, (bonus - 1) % 3 + 1);
+	} else if (bonus == 25) {
+		u->focus = 2;
+	} else if (bonus == 26) {
+		for (int j = 1; j <= 7; j++) {
+			u->stage[j] = max2(0, u->stage[j]);
+		}
+	} else if (bonus == 27 || (bonus == 30 && has_type(&u->p, 13))) {
+		u->p.hp = ceiling_hp(&u->p);
+	} else if (bonus == 29) {
+		u->redirect = true;
+	} else if (bonus == 30) {
+		stage_change(u, 1, 1);
+	}
+	// Memento and Parting Shot arm the replacement heal on a successful switch.
 }
 static bool is_berry(int held) {
 	if (!held) {
@@ -272,14 +329,14 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			break;
 		case 32:
 		case 214:
-			heal_unit(a, hp / 2);
+			heal_unit(a, hp / 2, m->z_status);
 			a->roost = effect == 214;
 			break;
 		case 35:
 			own->screen = 5;
 			break;
 		case 37:
-			if (p->hp < hp && !a->heal_block && !uproar_active() && p->condition != SLEEPING) {
+			if (p->hp < hp && (m->z_status || !a->heal_block) && !uproar_active() && p->condition != SLEEPING) {
 				int prior = p->condition, remaining = p->turns;
 				clear_status(a);
 				if (set_status(p, SLEEPING)) {
@@ -347,7 +404,9 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 		case 85:
 		case 369:
 		case 370:
-			announce(effect == 85 ? "Nothing happened." : "The team celebrated!");
+			if (!m->z_status || !m->z_bonus) {
+				announce(effect == 85 ? "Nothing happened." : "The team celebrated!");
+			}
 			break;
 		case 86:
 			if (b->last >= 0) {
@@ -472,7 +531,8 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			break;
 		case 132:
 			heal_unit(a, battle_weather == 2 ? hp * 2 / 3 : battle_weather ? hp / 4
-																		   : hp / 2);
+																		   : hp / 2,
+					m->z_status);
 			break;
 		case 142:
 			if (p->hp > hp / 2) {
@@ -503,7 +563,7 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			break;
 		case 162:
 			if (a->stock) {
-				heal_unit(a, hp >> (3 - a->stock));
+				heal_unit(a, hp >> (3 - a->stock), m->z_status);
 				stage_change(a, 2, -a->stock);
 				stage_change(a, 4, -a->stock);
 				a->stock = 0;
@@ -513,6 +573,13 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			b->torment = true;
 			break;
 		case 168:
+			if (ultra_rules && !m->changes && !m->stage && !fight.side[team_of(target)].mist) {
+				stage_change(b, 1, -2);
+				stage_change(b, 3, -2);
+			}
+			if (m->z_status && m->z_bonus == 28) {
+				fight.heal_wish[pos] = 28;
+			}
 			p->hp = 0;
 			break;
 		case 172:
@@ -716,7 +783,7 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			}
 			break;
 		case 309:
-			heal_unit(b, other / 2);
+			heal_unit(b, other / 2, m->z_status);
 			break;
 		case 318:
 			for (int k = 0; k < 3; k++) {
@@ -740,6 +807,9 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			fight.ion = true;
 			break;
 		case 346:
+			if (m->z_status && m->z_bonus == 28 && can_leave(pos)) {
+				fight.heal_wish[pos] = 28;
+			}
 			switch_attack(pos, false);
 			break;
 		case 347:
@@ -751,14 +821,14 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			own->crafty = true;
 			break;
 		case 381: // Shore Up
-			heal_unit(a, battle_weather == 4 ? hp * 2 / 3 : hp / 2);
+			heal_unit(a, battle_weather == 4 ? hp * 2 / 3 : hp / 2, m->z_status);
 			break;
 		case 386: // Floral Healing
-			heal_unit(b, battle_terrain == 8 ? other * 2 / 3 : other / 2);
+			heal_unit(b, battle_terrain == 8 ? other * 2 / 3 : other / 2, m->z_status);
 			break;
 		case 387: // Strength Sap
 			if (b->stage[1] > -6) {
-				heal_unit(a, stat_value(d, 1, b->stage[1]));
+				heal_unit(a, stat_value(d, 1, b->stage[1]), m->z_status);
 				stage_change(b, 1, -1);
 			}
 			break;
@@ -774,7 +844,7 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 		case 399:
 			if (d->condition) {
 				clear_status(b);
-				heal_unit(a, hp / 2);
+				heal_unit(a, hp / 2, m->z_status);
 			}
 			break;
 		case 406:
@@ -840,6 +910,8 @@ static int modified_power(int pos, int target, int rule, Move *m, int hit) {
 			return level < d->level ? 0 : d->hp;
 		case 40:
 			return max2(1, d->hp / 2);
+		case 412:
+			return UltraRules::guardian_damage(d->hp);
 		case 41:
 			return 40;
 		case 87:
@@ -1134,7 +1206,7 @@ static int hit_factor(int pos, int target, const Move *m, int rule) {
 		return 4;
 	}
 	const Ability *ab = ability_of(&b->p);
-	if (ab->argument == type && (ab->effect == TYPE_IMMUNITY || (ab->effect == TYPE_RESIST && ab->percent == 100))) {
+	if (!UltraRules::ignores_ability(ultra_rules, m->serial) && ab->argument == type && (ab->effect == TYPE_IMMUNITY || (ab->effect == TYPE_RESIST && ab->percent == 100))) {
 		return 0;
 	}
 	if (type == 8 && !on_ground(b) && rule != 372) {
@@ -1214,7 +1286,9 @@ static void apply_secondary(int pos, int target, int rule, const Move *m, int sl
 	if (m->category == 2) {
 		field_effect(pos, target, rule, m, slot);
 	}
-	stat_effects(pos, target, m, rule);
+	if (rule != 418) {
+		stat_effects(pos, target, m, rule);
+	}
 	if (!d->hp) {
 		if (rule == 341) {
 			stage_change(a, 1, 2);
@@ -1423,8 +1497,18 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 		announce("It had no effect.");
 		return 0;
 	}
+	if (ultra_rules && m.serial == 712) {
+		// Spectral Thief takes the target's boosts before damage is calculated.
+		for (int k = 1; k <= 7; k++) {
+			if (b->stage[k] > 0) {
+				stage_change(a, k, b->stage[k]);
+				b->stage[k] = 0;
+			}
+		}
+	}
+	bool ignore = UltraRules::ignores_ability(ultra_rules, m.serial);
 	int crit_stage = m.crit + a->focus + (rule == 43 && !m.crit);
-	bool crit = fixed < 0 && !fight.side[team_of(target)].lucky && ability_of(d)->effect != CRIT_GUARD && (rule == 288 || a->laser_focus || crit_stage >= 3 || !roll(UltraRules::critical(ultra_rules, crit_stage)));
+	bool crit = fixed < 0 && !fight.side[team_of(target)].lucky && (ignore || ability_of(d)->effect != CRIT_GUARD) && (rule == 288 || a->laser_focus || crit_stage >= 3 || !roll(UltraRules::critical(ultra_rules, crit_stage)));
 	focus_pair(pos, target);
 	if (rule == 303) {
 		stages[1][2] = stages[1][4] = 0;
@@ -1448,11 +1532,13 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 			amount *= 2;
 		}
 		amount = ability_event(0, AE_OUTGOING, &m, match, crit, amount);
-		amount = ability_event(1, AE_INCOMING, &m, match, crit, amount);
-		if (m.z_attack && protected_from(b, def, &m)) {
-			amount = UltraRules::protected_damage(amount);
-			announce("Partly protected!");
+		if (!ignore) {
+			amount = ability_event(1, AE_INCOMING, &m, match, crit, amount);
 		}
+	}
+	if (m.z_attack && protected_from(b, fight.side + team_of(target), &m)) {
+		amount = UltraRules::protected_damage(amount);
+		announce("Partly protected!");
 	}
 	if (rule == 303) {
 		stages[1][2] = b->stage[2];
@@ -1470,7 +1556,7 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 		announce("A future strike was set.");
 		return 0;
 	}
-	if (b->sub && !(m.flags & 0x100)) {
+	if (b->sub && !(m.flags & 0x100) && !(ultra_rules && m.serial == 712)) {
 		int dealt = min2(amount, b->sub);
 		b->sub -= dealt;
 		release_pair(pos, target);
@@ -1571,7 +1657,7 @@ static int called_move(int pos, int target, int rule) {
 			return serial_index((int[]){ 161, 161, 89, 408, 56, 161, 412, 85, 412, 585, 94 }[battle_terrain]);
 		case 83:
 			for (int j = 0; j < num_moves; j++) {
-				if (!knows(&u->p, j) && moves[j].routine != 254 && !roll(++n)) {
+				if (!knows(&u->p, j) && moves[j].routine != 254 && !(ultra_rules && UltraRules::powered_only(moves[j].serial)) && !roll(++n)) {
 					selected = j;
 				}
 			}
@@ -1587,7 +1673,7 @@ static int called_move(int pos, int target, int rule) {
 				Partner *p = rule == 97 ? &u->p : roster.team + j;
 				for (int k = 0; k < slots(p); k++) {
 					const Move *candidate = technique(p, k);
-					if (candidate->routine != rule && !charging_move(candidate->routine) && !roll(++n)) {
+					if (candidate->routine != rule && !charging_move(candidate->routine) && !(ultra_rules && UltraRules::powered_only(candidate->serial)) && !roll(++n)) {
 						selected = candidate - moves;
 					}
 				}
@@ -1709,14 +1795,16 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth,
 	Unit *a = unit_at(pos);
 	Partner *p = &a->p;
 	Move m = id < 0 ? fallback : moves[id];
-	if (z) {
+	if (z && depth) {
+		m = generic_z(&moves[id]);
+	} else if (z) {
 		if (!can_z(pos, slot)) {
 			announce("Z-Power is unavailable.");
 			return;
 		}
-		m = z_action(&moves[id]);
+		m = z_action(pos, &moves[id]);
 	}
-	int rule = z ? 0 : (id < 0 ? 254 : move_rule(moves + id));
+	int rule = id < 0 ? 254 : move_rule(&m);
 	if (!alive(target)) {
 		target = choose_live(!team_of(pos), true);
 	}
@@ -1743,6 +1831,12 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth,
 				fight.side[team_of(pos)].spent_z = true;
 			}
 			p->pp[slot]--;
+			if (m.z_status) {
+				apply_z_bonus(pos, m.z_bonus);
+				if (m.z_bonus && m.z_bonus != 28) {
+					announce(z_bonus_name(m.z_bonus));
+				}
+			}
 			a->used |= 1 << slot;
 			if (!team_of(pos)) {
 				record_move(a->index, id);
@@ -1761,14 +1855,15 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth,
 		}
 	}
 	a->chosen = id;
-	snprintf(feedback, sizeof feedback, "%.19s used %.19s!", species[p->id].name, m.name);
+	snprintf(feedback, sizeof feedback, "%.17s used %s%.19s!", species[p->id].name, m.z_status ? "Z-" : "", m.name);
 	int call_id = called_move(pos, target, rule);
 	if (call_id != -2) {
-		if (call_id < 0 || call_id == id || depth >= 2) {
+		if (call_id < 0 || call_id == id || depth >= 2 || (ultra_rules && UltraRules::powered_only(moves[call_id].serial))) {
 			announce("The move failed.");
 			return;
 		}
-		perform_arena_move(pos, slot, target, call_id, depth + 1);
+		bool powered_call = m.z_status && moves[call_id].category != 2 && moves[call_id].z_power > 0;
+		perform_arena_move(pos, slot, target, call_id, depth + 1, powered_call);
 		return;
 	}
 	if (depth && id != a->last && a->last >= 0 && moves[a->last].routine == 241) {
@@ -1966,6 +2061,13 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth,
 	}
 	if (rule == 419 && alive(pos)) {
 		hurt_unit(a, (ceiling_hp(p) + 1) / 2);
+	}
+	if (success && rule == 413) {
+		announce("All five stats +2");
+	}
+	if (success && rule == 418) {
+		// Clangorous Soulblaze boosts its user once, including in double battles.
+		stat_effects(pos, pos, &m, rule);
 	}
 	if (success && rule == 414) {
 		change_climate(-1, 10);

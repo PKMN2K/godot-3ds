@@ -447,7 +447,16 @@ static void battle(void) {
 			Pixel pp_ink = themed ? WHITE : fg;
 			Text label = m->name;
 			if (arena_active && menu == MOVES && fight.request_z) {
-				label = can_z(fight.owner, i) ? z_action(m).name : "-";
+				label = "-";
+				if (can_z(fight.owner, i)) {
+					Move resolved = z_action(fight.owner, m);
+					if (resolved.z_status) {
+						snprintf(s, sizeof s, "Z-%.20s", resolved.name);
+						label = s;
+					} else {
+						label = resolved.name;
+					}
+				}
 			}
 			center(bottom, x + 75, y + 8, label, 1, fg, 22);
 			if (menu == LEARN && protected_move(m->serial)) {
@@ -486,12 +495,22 @@ static void battle(void) {
 		const Move *m = exhausted ? &fallback : technique(acting, option);
 		Move powered;
 		if (arena_active && fight.request_z && can_z(fight.owner, option)) {
-			powered = z_action(m);
+			powered = z_action(fight.owner, m);
 			m = &powered;
 		}
-		snprintf(s, sizeof s, "%s   Power %d   Accuracy %d%%", m->category == 2 ? "Status" : m->category ? "Special"
-																										 : "Physical",
-				m->power, m->accuracy);
+		if (arena_active && fight.request_z && m != &powered) {
+			snprintf(s, sizeof s, "Select a compatible move with PP");
+		} else if (m->z_status) {
+			snprintf(s, sizeof s, "Z: %s   Accuracy %d%%", z_bonus_name(m->z_bonus), m->accuracy);
+		} else if (m->serial == 698 && m->z_attack) {
+			snprintf(s, sizeof s, "75%% of current HP");
+		} else if (arena_active && fight.request_z && m->serial == 702) {
+			snprintf(s, sizeof s, "All five stats +2");
+		} else {
+			snprintf(s, sizeof s, "%s   Power %d   Accuracy %d%%", m->category == 2 ? "Status" : m->category ? "Special"
+																											 : "Physical",
+					m->power, m->accuracy);
+		}
 		center(bottom, 160, 173, s, 1, GOLD, 45);
 	} else if (menu == COMMAND) {
 		for (int i = 0; i < 2; i++) {

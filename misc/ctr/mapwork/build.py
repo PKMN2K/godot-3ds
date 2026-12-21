@@ -218,6 +218,7 @@ EDITOR_FILES = {
     "mte/studio.tscn",
     "mte/studio.gd",
     "mte/rom_session.gd",
+    "mte/z_moves.gd",
     "mte/navigation.gd",
     "mte/shell/Nunito_400Regular.ttf",
     "mte/shell/Nunito_700Bold.ttf",

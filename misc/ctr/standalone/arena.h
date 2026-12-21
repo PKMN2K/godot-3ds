@@ -323,6 +323,8 @@ static void deploy_index(int i, int index) {
 	if (fight.heal_wish[i]) {
 		if (fight.heal_wish[i] == 270) {
 			restore_partner(&u->p);
+		} else if (fight.heal_wish[i] == 28) {
+			u->p.hp = ceiling_hp(&u->p);
 		} else {
 			u->p.condition = u->p.turns = 0;
 			u->p.hp = ceiling_hp(&u->p);
@@ -337,13 +339,14 @@ static void deploy_foe(int i) {
 		deploy_index(i, index);
 	}
 }
+static bool crystal(int held);
 static bool can_mega(int i) {
 	if (!alive(i) || fight.side[team_of(i)].mega) {
 		return false;
 	}
 	Unit *u = unit_at(i);
 	Species *s = species + u->base;
-	if (u->transformed || !s->mega || (s->stone && s->stone != u->held) || (s->mega_move && !knows(&u->p, s->mega_move - 1))) {
+	if (crystal(u->held) || u->transformed || !s->mega || (s->stone && s->stone != u->held) || (s->mega_move && !knows(&u->p, s->mega_move - 1))) {
 		return false;
 	}
 	if (team_of(i)) {
@@ -491,8 +494,8 @@ static void set_condition(int i, int cond) {
 static void hurt_unit(Unit *u, int hp) {
 	u->p.hp = max2(0, u->p.hp - max2(1, hp));
 }
-static void heal_unit(Unit *u, int hp) {
-	if (u->p.hp && !u->heal_block) {
+static void heal_unit(Unit *u, int hp, bool powered = false) {
+	if (u->p.hp && (powered || !u->heal_block)) {
 		u->p.hp = min2(ceiling_hp(&u->p), u->p.hp + max2(1, hp));
 	}
 }
@@ -553,6 +556,8 @@ static void switch_to(int pos, int index, bool baton) {
 	if (fight.heal_wish[pos]) {
 		if (fight.heal_wish[pos] == 270) {
 			restore_partner(&u->p);
+		} else if (fight.heal_wish[pos] == 28) {
+			u->p.hp = ceiling_hp(&u->p);
 		} else {
 			u->p.condition = u->p.turns = 0;
 			u->p.hp = ceiling_hp(&u->p);
@@ -574,6 +579,7 @@ static void announce(const char *text) {
 }
 static void use_attack(int pos, int slot, int target, int depth, bool z = false);
 static bool can_pick(int pos, int slot);
+static bool exhausted_at(int i);
 #include "move_effects.h"
 #include "turns.h"
 

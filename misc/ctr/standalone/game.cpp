@@ -54,6 +54,7 @@ extern "C" {
 #define FPS40_MAGIC 0x3034544d
 static bool limit_fps;
 #define ULTRA_MAGIC 0x3753544d // MTS7
+#define Z_MAGIC 0x315a544d // MTZ1
 static bool ultra_rules;
 #define OBJECT_MAGIC 0x4f45544d
 static bool object_format;
@@ -93,8 +94,8 @@ typedef struct {
 	int routine, serial, flinch, crit, hits, ailment, flags, aim, sure, changes;
 	int extra[3][3];
 	int condition, chance, stage, change, self, recoil, drain, contact;
-	int z_power;
-	bool z_attack;
+	int z_power, z_bonus;
+	bool z_attack, z_status;
 } Move;
 typedef struct {
 	uint32_t level, move;
@@ -120,6 +121,7 @@ typedef struct {
 	Text name, types, category, entry;
 	int number, growth, yield[6], wild[3], battle_size, surf_pace;
 	int mega, song_form, stone, key_stone, mega_move, weight, egg_count;
+	int z_signature, z_base, z_result;
 	const int *egg;
 	int nature, slot, abilities[3];
 	int art, hp, atk, def, spa, spd, speed, catch_rate, types_id[2], reward, n;
@@ -127,7 +129,7 @@ typedef struct {
 } Species;
 typedef struct {
 	Text name, description;
-	int effect, price, count, param, element;
+	int effect, price, count, param, element, z_signature;
 } Item;
 typedef struct {
 	int id, level, held;
@@ -468,6 +470,10 @@ static int load_world(void) {
 	if (ultra_rules) {
 		format = word();
 	}
+	bool z_profiles = ultra_rules && format == Z_MAGIC;
+	if (z_profiles) {
+		format = word();
+	}
 	memset(ui_pixels, 0, sizeof ui_pixels);
 	memset(ui_ink, 0, sizeof ui_ink);
 	if (format == 0x3149554d) {
@@ -637,7 +643,11 @@ static int load_world(void) {
 			}
 		}
 		m->z_power = ultra_rules ? bounded(0, 255) : 0;
-		m->z_attack = false;
+		m->z_bonus = z_profiles ? bounded(0, 31) - 1 : -1;
+		if (m->z_bonus >= 0 && m->category != 2) {
+			return 0;
+		}
+		m->z_attack = m->z_status = false;
 	}
 	num_natures = bounded(25, MAX_NATURES);
 	for (int i = 0; i < num_natures; i++) {
@@ -685,6 +695,14 @@ static int load_world(void) {
 			s->stone = bounded(0, MAX_ITEMS);
 			s->key_stone = bounded(0, MAX_ITEMS);
 			s->mega_move = bounded(0, num_moves);
+			s->z_signature = z_profiles ? bounded(0, 959) : 0;
+			if (s->z_signature) {
+				s->z_base = bounded(1, 728);
+				s->z_result = bounded(1, num_moves);
+				if (!s->z_result || !UltraRules::exclusive(moves[s->z_result - 1].serial)) {
+					return 0;
+				}
+			}
 			if (s->mega && (s->mega == i + 1 || (!s->mega_move && !s->stone))) {
 				return 0;
 			}
@@ -756,7 +774,11 @@ static int load_world(void) {
 			return 0;
 		}
 		item->element = advanced ? bounded(0, num_types) : 0;
-		if (item->effect == HOLD && item->param == Z_CRYSTAL && (!ultra_rules || !item->element)) {
+		item->z_signature = z_profiles ? bounded(0, 959) : 0;
+		if (item->z_signature && (item->effect != HOLD || item->param != Z_CRYSTAL || item->element)) {
+			return 0;
+		}
+		if (item->effect == HOLD && item->param == Z_CRYSTAL && (!ultra_rules || (!item->element && !item->z_signature))) {
 			return 0;
 		}
 		item->price = bounded(0, 999999);

@@ -37,6 +37,8 @@ func _sun_copy(args: PackedStringArray) -> String:
 		if moves.has(key):
 			# JSON numbers may be floats. Do not silently link existing custom
 			# IDs or Omega Ruby profiles to a different source record.
+			if imported[key].has("z_bonus") and not moves[key].has("z_bonus"):
+				moves[key].z_bonus = float(imported[key].z_bonus)
 			if JSON.parse_string(JSON.stringify(imported[key])) != moves[key]:
 				return "Conflicting move ID "+key+". Choose a template without conflicting moves."
 	moves.merge(imported)

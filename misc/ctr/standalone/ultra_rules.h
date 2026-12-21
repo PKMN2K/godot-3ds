@@ -51,8 +51,23 @@ constexpr int critical(bool sun, int stage) {
 	}
 	return sun ? 24 : 16;
 }
-constexpr bool compatible(bool sun, bool spent, int element, int type, int power, int category, int pp) {
-	return sun && !spent && pp > 0 && element && element == type + 1 && power && category != 2;
+constexpr bool exclusive(int serial) {
+	return serial == 658 || (serial >= 695 && serial <= 703) || serial == 719 || (serial >= 723 && serial <= 728);
+}
+constexpr bool powered_only(int serial) {
+	return (serial >= 622 && serial <= 657) || exclusive(serial);
+}
+constexpr bool compatible(bool sun, bool spent, int element, int type, int power, int category, int pp, int bonus = -1) {
+	return sun && !spent && pp > 0 && element && element == type + 1 && (category == 2 ? bonus >= 0 && bonus <= 30 : power > 0);
+}
+constexpr bool signature(int crystal, int allowed, int required, int serial) {
+	return crystal && crystal == allowed && required && required == serial;
+}
+constexpr bool ignores_ability(bool sun, int serial) {
+	return sun && (serial == 713 || serial == 714 || (serial >= 722 && serial <= 725));
+}
+constexpr int guardian_damage(int hp) {
+	return hp < 2 ? hp : hp * 3 / 4;
 }
 constexpr int protected_damage(int damage) {
 	return damage <= 0 ? 0 : (damage < 4 ? 1 : damage / 4);

@@ -140,7 +140,7 @@ func edit(id: String, record: Dictionary) -> void:
 
 func _effect(value: String) -> void:
 	row.effect=value
-	for key in ["amount","ball","held","cure","element"]: row.erase(key)
+	for key in ["amount","ball","held","cure","element","z_signature"]: row.erase(key)
 	_draw_fields.call_deferred()
 
 func _move_effect(value: String) -> void:
@@ -154,6 +154,7 @@ func _move_effect(value: String) -> void:
 	elif value in ["crit","mercy","barrage"] and row.category=="status":
 		row.category="physical"
 		row.power=40
+	if row.category!="status": row.erase("z_bonus")
 	_draw_fields.call_deferred()
 
 func _trainer_tactics() -> void:
@@ -201,7 +202,11 @@ func _draw_fields() -> void:
 			var battle := preload("battle_data.gd")
 			var data := battle.local(Context.read_table("adventure"),Context.read_table("species"))
 			_add("Type",_pick(battle.names(data.types),row.type,func(v): row.type=v))
-			_enum("Category","category",["physical","special","status"])
+			_add("Category",_pick({"physical":"Physical","special":"Special","status":"Status"},row.category,func(v):
+				row.category=v
+				if v!="status": row.erase("z_bonus")
+				_draw_fields.call_deferred()
+			))
 			if Context.read_table("adventure").has("standalone"):
 				var contact := CheckBox.new()
 				contact.text = "Makes contact"
@@ -230,7 +235,16 @@ func _draw_fields() -> void:
 					if v=="auto": row.erase("aim")
 					else: row.aim=v
 				))
-				_add("Z-Power",_number(row,"z_power",0,255))
+				if row.category=="status":
+					var options := {"-1":"No Z-Move"}
+					var bonuses := preload("z_moves.gd").BONUS
+					for index in bonuses: options[str(index)]=bonuses[index]
+					_add("Z bonus",_pick(options,str(int(row.get("z_bonus",-1))),func(v):
+						if v=="-1": row.erase("z_bonus")
+						else: row.z_bonus=int(v)
+					))
+				else:
+					_add("Z-Power",_number(row,"z_power",0,255))
 				_add("Flinch (%)",_number(row,"flinch",0,100))
 				var hits:={"0":"Once","34":"Twice","51":"Three hits","82":"Two to five","102":"Healthy party members"}
 				_add("Strikes",_pick(hits,str(int(row.get("hits",0))),func(v): row.hits=int(v)))
@@ -302,10 +316,21 @@ func _draw_fields() -> void:
 					"repel": _add("Steps",_number(row,"amount",1,999,100))
 					"cure": _add("Condition cured",_pick(FieldRules.CURES,row.get("cure","any"),func(v): row.cure=v))
 					"hold":
-						_add("Held effect",_pick(FieldRules.HELD,row.get("held","none"),func(v): row.held=v))
+						_add("Held effect",_pick(FieldRules.HELD,row.get("held","none"),func(v):
+							row.held=v
+							row.erase("z_signature")
+							_draw_fields.call_deferred()
+						))
+						if row.get("held")=="z_crystal":
+							var signatures := preload("z_moves.gd").choices("Use held type")
+							_add("Signature Z",_pick(signatures,row.get("z_signature",""),func(v):
+								row.z_signature=v
+								if v!="": row.erase("element")
+								_draw_fields.call_deferred()
+							))
 						var elements:={"":"None"}
 						for element in preload("battle_data.gd").current_types(): elements[element]=element.capitalize()
-						_add("Held type",_pick(elements,row.get("element",""),func(v): row.element=v))
+						if row.get("z_signature","")=="": _add("Held type",_pick(elements,row.get("element",""),func(v): row.element=v))
 			else:
 				_enum("Effect","effect",["heal","catch","hold"])
 			_add("Price",_number(row,"price",0,999999))
