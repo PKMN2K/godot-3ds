@@ -28,8 +28,8 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#ifndef MTE_LUA_GAME_H
-#define MTE_LUA_GAME_H
+#ifndef LUA_GAME_H
+#define LUA_GAME_H
 
 // All mutations are staged until the complete hook (including its local
 // scripts) returns. A failure ends scripting for this session, not play.
@@ -137,4 +137,4 @@ static int lua_trait(int event, const Partner *p, int side, int value, bool crit
 	return value;
 }
 
-#endif // MTE_LUA_GAME_H
+#endif // LUA_GAME_H

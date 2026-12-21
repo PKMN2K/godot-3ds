@@ -28,8 +28,8 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#ifndef MTE_LUA_VM_H
-#define MTE_LUA_VM_H
+#ifndef LUA_VM_H
+#define LUA_VM_H
 
 #include <stdint.h>
 #if defined(__3DS__) && !defined(LLONG_MAX)
@@ -513,4 +513,4 @@ struct VM {
 };
 } // namespace MteLua
 
-#endif // MTE_LUA_VM_H
+#endif // LUA_VM_H
