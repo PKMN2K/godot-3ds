@@ -1,0 +1,7 @@
+# The public tree tracks the folder layout and this directory's guide.
+# Keep local artwork, metadata and exports out of ordinary Git staging.
+*
+!*/
+!.gitkeep
+!/.gitignore
+!/README.md
