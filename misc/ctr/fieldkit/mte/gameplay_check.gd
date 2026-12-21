@@ -60,7 +60,14 @@ func run(args: PackedStringArray) -> String:
 	if not store.pack(checkpoint) or not store.restore(checkpoint,dest.path_join("test")): return store.error
 	DirAccess.remove_absolute(checkpoint)
 	var image:=args[2] if args.size()==3 else OS.get_environment("MTE_OR_RUBY_IMAGE")
-	error=preload("ruby_terrain.gd").prepare(store,image,dest.path_join("terrain"))
+	var field: Dictionary = Context.read_table("adventure").standalone
+	if field.get("ultra_terrain",false):
+		error=preload("ultra_terrain.gd").verify(field)
+		if error.is_empty(): print("Verified all 11 Ultra Sun terrain brushes in the private copy.")
+	elif field.get("battle_generation",6)==7:
+		return "Import Ultra Sun terrain in Game Settings before the Gen 7 gameplay check."
+	else:
+		error=preload("ruby_terrain.gd").prepare(store,image,dest.path_join("terrain"))
 	if error: return error
 	var art:=Art.new()
 	if not art.open_project(Context.root,false): return art.error

@@ -67,7 +67,8 @@ enum { UNHELD,
 	BAND,
 	GLASSES,
 	SASH,
-	CLEANSE_TAG };
+	CLEANSE_TAG,
+	Z_CRYSTAL };
 enum { REGULAR,
 	SWIFT,
 	HIGH_CRIT,
@@ -128,7 +129,7 @@ static bool item_valid(const Item *item) {
 		case CAPSULE:
 			return param >= 0 && param <= HEAL_BALL;
 		case HOLD:
-			return param >= 0 && param <= CLEANSE_TAG;
+			return param >= 0 && param <= Z_CRYSTAL;
 		case CURE:
 			return param >= 0 && param <= 5;
 	}

@@ -282,6 +282,7 @@ EDITOR_FILES = {
     "mte/ctr_cli.gd",
     "mte/ctr_image.gd",
     "mte/ultra_sun.gd",
+    "mte/ultra_terrain.gd",
     "mte/ultra_tables.gd",
     "mte/ultra_labels.gd",
     "mte/ultra_editor.gd",

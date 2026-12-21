@@ -155,6 +155,20 @@ func _load_form() -> void:
 	)
 	_field(left,"Frame rate",rate)
 	fields.render_fps = rate
+	var generation := OptionButton.new()
+	generation.add_item("Omega Ruby  ·  Gen 6",6)
+	generation.add_item("Ultra Sun  ·  Gen 7",7)
+	generation.select(generation.get_item_index(int(cfg.standalone.get("battle_generation",6))))
+	generation.tooltip_text = "Both CIA modes use this battle ruleset. Import move data separately under Moves."
+	generation.item_selected.connect(func(index):
+		var value := generation.get_item_id(index)
+		if value == 6 and not original.standalone.has("battle_generation"):
+			cfg.standalone.erase("battle_generation")
+		else:
+			cfg.standalone.battle_generation = float(value)
+	)
+	_field(left,"Battle rules",generation)
+	fields.battle_generation = generation
 	_identity()
 	var regen := _button(left,"Change installation ID…",_change_id)
 	regen.tooltip_text = "Keep the same ID for updates. A new ID installs a separate copy with its own saves."
@@ -234,6 +248,7 @@ func _load_form() -> void:
 	objects_button = _button(object_row,"Add selected object",_add_selected_object)
 	objects_button.tooltip_text = "Add this brush to the independent scenery layer."
 	_button(right,"Manage object library…",_manage_objects)
+	_button(right,"Import Ultra Sun terrain…",_choose.bind("ultra")).tooltip_text = "Replace the 11 shared field and battle brushes in this draft. Save settings to keep the change."
 	var hint := _label(right,"Save settings, then open Maps & terrain → Objects to choose up to 256 models per map. Import terrain adds all ground brushes from a .blend, .obj or .mtetiles file. Save settings to use them in Maps & terrain. To change a single shared slot, use Assign selected object. Assigned images stay flat. Edit the launcher in Presentation → HOME Menu banner & icon. Use images for the title and battle impacts. A transparent square PNG works best for impacts.")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var models := Context.root.path_join("models")
@@ -453,12 +468,14 @@ func _bind(binding: Dictionary) -> void:
 		return
 	if _key().begins_with("species:") and entry.get("actions",{}).has(1):
 		binding.animated = true
+	if _key().begins_with("tile:") and prior!=binding: cfg.standalone.erase("ultra_terrain")
 	cfg.standalone.assets[_key()] = binding
 	cfg.standalone.get("home_menu",{}).erase(_key())
 	_preview()
 	status.text = "Assigned to "+slot.text+". Save settings to keep this change."
 
 func _reset_slot() -> void:
+	if _key().begins_with("tile:"): cfg.standalone.erase("ultra_terrain")
 	cfg.standalone.assets.erase(_key())
 	cfg.standalone.get("home_menu",{}).erase(_key())
 	_preview()
@@ -525,6 +542,9 @@ func _choose(kind: String) -> void:
 	dialog.current_file = ""
 	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	match kind:
+		"ultra":
+			dialog.title = "Choose Ultra Sun for all 11 field and battle brushes"
+			dialog.add_filter("*.3ds,*.cci","Ultra Sun")
 		"objects":
 			dialog.title = "Import scenery"
 			dialog.add_filter("*.glb,*.mtetiles,*.blend,*.obj","Object models and libraries")
@@ -543,6 +563,15 @@ func _choose(kind: String) -> void:
 	dialog.popup_centered_ratio(0.8)
 
 func _selected(path: String) -> void:
+	if action=="ultra":
+		var issue := preload("ultra_terrain.gd").assign(cfg.standalone,path)
+		if issue:
+			status.text=issue
+			return
+		for code in Project.TERRAIN: _register(cfg.standalone.assets["tile:"+code].file)
+		focus_tool("tiles")
+		status.text="Ultra Sun terrain assigned to all 11 field and battle slots. Save settings to keep these changes."
+		return
 	if action == "blender":
 		if path.get_file().to_lower() not in ["blender","blender.exe"] or pending_slot != _key():
 			status.text = "Select the Blender executable for the same slot."

@@ -57,6 +57,7 @@ function editor_check() {
     fi
 }
 # Check button boundaries without running a game or distributing test art.
+c++ -std=c++20 -fsyntax-only standalone/tests/ultra_rules.cpp
 cc -std=c11 standalone/tests/ui_controls.c -o "$work/ui_controls"
 "$work/ui_controls"
 editor_check --import

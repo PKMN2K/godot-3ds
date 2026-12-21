@@ -445,7 +445,11 @@ static void battle(void) {
 			const Move *m = menu == MOVES && exhausted ? &fallback : technique(p, i);
 			// Move templates use a dark PP band below a light name strip.
 			Pixel pp_ink = themed ? WHITE : fg;
-			center(bottom, x + 75, y + 8, m->name, 1, fg, 22);
+			Text label = m->name;
+			if (arena_active && menu == MOVES && fight.request_z) {
+				label = can_z(fight.owner, i) ? z_action(m).name : "-";
+			}
+			center(bottom, x + 75, y + 8, label, 1, fg, 22);
 			if (menu == LEARN && protected_move(m->serial)) {
 				snprintf(s, sizeof s, "HM - protected");
 			} else if (m == &fallback) {
@@ -480,6 +484,11 @@ static void battle(void) {
 	}
 	if (menu == MOVES) {
 		const Move *m = exhausted ? &fallback : technique(acting, option);
+		Move powered;
+		if (arena_active && fight.request_z && can_z(fight.owner, option)) {
+			powered = z_action(m);
+			m = &powered;
+		}
 		snprintf(s, sizeof s, "%s   Power %d   Accuracy %d%%", m->category == 2 ? "Status" : m->category ? "Special"
 																										 : "Physical",
 				m->power, m->accuracy);
@@ -516,7 +525,14 @@ static void battle(void) {
 		snprintf(s, sizeof s, "L   Prev         B  Back  %d/%d       Next   R", bag_page + 1, (bag_count() + 5) / 6);
 		help = s;
 	}
-	if (arena_active && menu == MOVES && can_mega(fight.owner)) {
+	if (arena_active && menu == MOVES && offer_z(fight.owner)) {
+		panel(bottom, 7, 205, 184, 29, fight.request_z ? MINT : INK);
+		center(bottom, 99, 216, fight.request_z ? "Y   Z-Power ON" : "Y   Z-Power", 1, fight.request_z ? NIGHT : GOLD, 28);
+		ui_draw(bottom, UI_BACK, 206, 203, 100, 34, false);
+		if (ui_ink[UI_BACK] != 3) {
+			center(bottom, 256, 216, "B   Back", 1, ui_text(UI_BACK, CYAN), 14);
+		}
+	} else if (arena_active && menu == MOVES && can_mega(fight.owner)) {
 		int id = ui_variant(UI_MEGA, fight.requested);
 		panel(bottom, 7, 205, 184, 29, fight.requested ? MINT : INK);
 		ui_draw(bottom, id, 7, 205, 184, 29, false);

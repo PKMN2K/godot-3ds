@@ -31,8 +31,8 @@
 #ifndef TURNS_H
 #define TURNS_H
 
-// Plan both commands before consuming PP or inventory. Keep the action order
-// fixed before Mega Evolution, then skip users that fainted or were replaced.
+// Both teams plan before consuming PP or inventory. In Gen 7 the pending
+// Mega form contributes its Speed, without activating its effects early.
 static int allowed_targets(int pos, const Move *m, int *out) {
 	int n = 0;
 	for (int j = 0; j < LANES; j++) {
@@ -71,6 +71,9 @@ static bool can_pick(int pos, int slot) {
 	}
 	const Move *m = technique(&a->p, slot);
 	int id = m - moves;
+	if (a->throat_chop && (m->flags & 0x100)) {
+		return false;
+	}
 	if (a->taunt && m->category == 2) {
 		return false;
 	}
@@ -146,13 +149,20 @@ static void queue_action(Choice c) {
 	int i = c.actor;
 	Unit *u = unit_at(i);
 	c.speed = agent_speed(i);
+	if (ultra_rules && c.mega && species[u->base].mega) {
+		Partner form = u->p;
+		form.id = species[u->base].mega - 1;
+		form.slot = form.changed_ability = 0;
+		const TeamSide *side = &fight.side[team_of(i)];
+		c.speed = stat_value(&form, 5, u->stage[5]) * (side->tailwind ? 2 : 1) / (side->swamp ? 4 : 1);
+	}
 	c.tie = roll(65536);
 	c.priority = c.kind == RUN_AWAY ? 10 : c.kind == CHANGE ? 8
 			: c.kind == STRIKE								? 0
 															: 9;
 	if (c.kind == STRIKE && c.slot >= 0) {
 		const Move *m = technique(&u->p, c.slot);
-		c.priority = m->priority;
+		c.priority = c.z ? 0 : m->priority;
 		u->chosen = m - moves;
 	}
 	fight.order[fight.total++] = c;
@@ -162,7 +172,7 @@ static void queue_action(Choice c) {
 static void order_actions(void) {
 	for (int k = 0; k < fight.total; k++) {
 		Choice c = fight.order[k];
-		if (c.kind == STRIKE && c.slot >= 0 && technique(&unit_at(c.actor)->p, c.slot)->routine == 128 && switching_out(c.target)) {
+		if (c.kind == STRIKE && !c.z && c.slot >= 0 && technique(&unit_at(c.actor)->p, c.slot)->routine == 128 && switching_out(c.target)) {
 			c.priority = 9;
 		}
 		int j = k;
@@ -200,12 +210,14 @@ static void start_turn(void) {
 			queue_action(fight.plan[i]);
 		}
 	}
-	bool cpu_mega = false;
+	bool cpu_mega = false, cpu_z = false;
 	for (int i = FOES; i < FOES + fight.foes; i++) {
 		if (alive(i)) {
 			Choice c = ai_command(i);
 			if (c.kind == STRIKE && !cpu_mega && can_mega(i)) {
 				c.mega = cpu_mega = true;
+			} else if (trainer_id >= 0 && c.kind == STRIKE && !cpu_z && can_z(i, c.slot)) {
+				c.z = cpu_z = true;
 			}
 			queue_action(c);
 		}
@@ -227,7 +239,7 @@ static void ask_actor(int index) {
 				fight.plan[index] = (Choice){ .actor = index, .kind = STRIKE, .slot = u->locked ? u->locked - 1 : -1, .target = u->lock_aim };
 			} else {
 				fight.owner = index;
-				fight.requested = false;
+				fight.requested = fight.request_z = false;
 				phase = READY;
 				menu = COMMAND;
 				option = 0;
@@ -241,7 +253,7 @@ static void ask_actor(int index) {
 }
 static void plan_command(int kind, int slot, int target) {
 	int i = fight.owner;
-	fight.plan[i] = (Choice){ .actor = i, .kind = kind, .slot = slot, .target = target, .mega = kind == STRIKE && fight.requested };
+	fight.plan[i] = (Choice){ .actor = i, .kind = kind, .slot = slot, .target = target, .mega = kind == STRIKE && fight.requested, .z = kind == STRIKE && fight.request_z && slot >= 0 };
 	ask_actor(i + 1);
 }
 static void conclude(bool win) {
@@ -429,7 +441,7 @@ static void arena_next(void) {
 						return;
 					}
 					default:
-						use_attack(c.actor, c.slot, c.target, 0);
+						use_attack(c.actor, c.slot, c.target, 0, c.z);
 						beat(fight.retreat ? int(ESCAPED) : int(AFTER_MOVE), 850 + max2(0, move_hits - 1) * 165);
 						return;
 				}
@@ -561,7 +573,7 @@ static void arena_commands(uint32_t keys, int tx, int ty) {
 		if (ty >= 204) {
 			if (menu == BATTLE_BAG && (tx < 80 || tx >= 240)) {
 				keys |= tx < 80 ? KEY_L : KEY_R;
-			} else if (menu == MOVES && tx < 196 && can_mega(i)) {
+			} else if (menu == MOVES && tx < 196 && (can_mega(i) || offer_z(i))) {
 				keys |= KEY_Y;
 			} else {
 				keys |= KEY_B;
@@ -578,6 +590,11 @@ static void arena_commands(uint32_t keys, int tx, int ty) {
 		int n = max2(1, (bag_count() + 5) / 6);
 		bag_page = (bag_page + n + ((keys & KEY_L) ? -1 : 1)) % n;
 		option = 0;
+		return;
+	}
+	if ((keys & KEY_Y) && menu == MOVES && offer_z(i)) {
+		fight.request_z = !fight.request_z;
+		fight.requested = false;
 		return;
 	}
 	if ((keys & KEY_Y) && menu == MOVES && can_mega(i)) {
@@ -699,11 +716,20 @@ static void arena_commands(uint32_t keys, int tx, int ty) {
 			plan_command(STRIKE, -1, choose_live(1, false));
 			return;
 		}
-		if (!can_pick(i, option)) {
+		if (fight.request_z && !can_z(i, option)) {
+			feedback_line("Choose a matching attack with PP.");
+			return;
+		}
+		if (!fight.request_z && !can_pick(i, option)) {
 			feedback_line("This move is unavailable.");
 			return;
 		}
 		const Move *m = technique(&a->p, option);
+		Move powered;
+		if (fight.request_z) {
+			powered = z_action(m);
+			m = &powered;
+		}
 		int n = allowed_targets(i, m, fight.targets);
 		if (m->aim == ALLY_ONLY && !n) {
 			feedback_line("No ally is in range.");

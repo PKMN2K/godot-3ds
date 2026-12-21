@@ -32,6 +32,7 @@
 extern "C" {
 #include "runtime.h"
 }
+#include "ultra_rules.h"
 #include <3ds.h>
 #include <math.h>
 #include <stddef.h>
@@ -52,6 +53,8 @@ extern "C" {
 #define MAP_MODELS 256
 #define FPS40_MAGIC 0x3034544d
 static bool limit_fps;
+#define ULTRA_MAGIC 0x3753544d // MTS7
+static bool ultra_rules;
 #define OBJECT_MAGIC 0x4f45544d
 static bool object_format;
 static int event_stride(void) {
@@ -90,6 +93,8 @@ typedef struct {
 	int routine, serial, flinch, crit, hits, ailment, flags, aim, sure, changes;
 	int extra[3][3];
 	int condition, chance, stage, change, self, recoil, drain, contact;
+	int z_power;
+	bool z_attack;
 } Move;
 typedef struct {
 	uint32_t level, move;
@@ -224,6 +229,7 @@ static Item items[MAX_ITEMS];
 static int art_count, num_maps, num_items, num_species, num_trainers, num_moves, home, player, cover;
 static Text title, player_name, intro;
 static Progress game;
+// Tag 4 means a complete field and battle set. Both card families use these slots.
 static bool ruby_terrain;
 static int failures;
 static const uint8_t *cursor, *end_data;
@@ -458,6 +464,10 @@ static int load_world(void) {
 	if (limit_fps) {
 		format = word();
 	}
+	ultra_rules = format == ULTRA_MAGIC;
+	if (ultra_rules) {
+		format = word();
+	}
 	memset(ui_pixels, 0, sizeof ui_pixels);
 	memset(ui_ink, 0, sizeof ui_ink);
 	if (format == 0x3149554d) {
@@ -482,6 +492,9 @@ static int load_world(void) {
 		format = word();
 	}
 	advanced = format == MULTI_MAGIC;
+	if (ultra_rules && !advanced) {
+		return 0;
+	}
 	bool modern = advanced || format == FIELD_MAGIC;
 	if (!modern && format != WORLD_MAGIC && format != RULES_MAGIC && format != MOTION_MAGIC) {
 		return 0;
@@ -607,8 +620,8 @@ static int load_world(void) {
 		m->drain = bounded(0, 4096);
 		m->contact = format != WORLD_MAGIC ? bounded(0, 1) : 0;
 		if (advanced) {
-			m->routine = bounded(0, 380);
-			m->serial = bounded(0, 621);
+			m->routine = bounded(0, 419);
+			m->serial = bounded(0, 728);
 			m->flinch = bounded(0, 100);
 			m->crit = bounded(0, 6);
 			m->hits = bounded(0, 102);
@@ -623,6 +636,8 @@ static int load_world(void) {
 				m->extra[k][2] = bounded(1, 100);
 			}
 		}
+		m->z_power = ultra_rules ? bounded(0, 255) : 0;
+		m->z_attack = false;
 	}
 	num_natures = bounded(25, MAX_NATURES);
 	for (int i = 0; i < num_natures; i++) {
@@ -741,6 +756,9 @@ static int load_world(void) {
 			return 0;
 		}
 		item->element = advanced ? bounded(0, num_types) : 0;
+		if (item->effect == HOLD && item->param == Z_CRYSTAL && (!ultra_rules || !item->element)) {
+			return 0;
+		}
 		item->price = bounded(0, 999999);
 		game.stock[i] = item->count = bounded(0, 9999);
 	}

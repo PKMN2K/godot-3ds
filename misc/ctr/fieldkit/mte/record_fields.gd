@@ -230,6 +230,7 @@ func _draw_fields() -> void:
 					if v=="auto": row.erase("aim")
 					else: row.aim=v
 				))
+				_add("Z-Power",_number(row,"z_power",0,255))
 				_add("Flinch (%)",_number(row,"flinch",0,100))
 				var hits:={"0":"Once","34":"Twice","51":"Three hits","82":"Two to five","102":"Healthy party members"}
 				_add("Strikes",_pick(hits,str(int(row.get("hits",0))),func(v): row.hits=int(v)))
@@ -304,7 +305,7 @@ func _draw_fields() -> void:
 						_add("Held effect",_pick(FieldRules.HELD,row.get("held","none"),func(v): row.held=v))
 						var elements:={"":"None"}
 						for element in preload("battle_data.gd").current_types(): elements[element]=element.capitalize()
-						_add("Plate / drive type",_pick(elements,row.get("element",""),func(v): row.element=v))
+						_add("Held type",_pick(elements,row.get("element",""),func(v): row.element=v))
 			else:
 				_enum("Effect","effect",["heal","catch","hold"])
 			_add("Price",_number(row,"price",0,999999))

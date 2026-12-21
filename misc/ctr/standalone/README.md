@@ -17,6 +17,21 @@ godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- new /
 godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- cia /tmp/cove/project.mteproj /tmp/cove.cia
 ```
 
+### Ultra Sun standalone copy
+
+Start from a standalone project with custom characters and interface art. The optional mappings use the template's species keys and National numbers. Choose a new output folder outside the template. Keep all private images, game data, captures and exports outside the repository.
+
+```sh
+godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- sun-copy \
+  "$TEMPLATE/project.mteproj" "$ULTRA_SUN" "$NEW_PROJECT" dew=25
+godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- gameplay-check \
+  "$NEW_PROJECT/project.mteproj" "$PRIVATE_OUTPUT"
+```
+
+The copy receives new project and installation IDs. It keeps custom species keys, art, events and map geometry. A conflicting canonical move ID stops the copy. The command adds the Ultra Sun move profiles, selected species data and all eleven verified terrain assignments. Use the editor to review level-zero starting moves and abilities. The compiler stores the optional `MTS7` marker after any `MT40` tag, selects the advanced battle format and includes a Z-Power word per move. Existing Gen 6 projects omit both the marker and the extra word.
+
+The private terrain importer reads field packs 1 and 298 from `a/0/8/2` and the palm from object pack 46 in `a/0/8/6`. It verifies the compressed members before decoding the materials. The boulder and palm keep their indexed model geometry. Fence, flowers and grass use field textures on simple panels. Ocean lighting and foam share a single texture. The compiler and gameplay check validate the finished brushes before packaging. Tag 4 selects the shared field and battle renderer in both modes. No commercial game executable is imported.
+
 ### Optional 40 FPS target
 
 The compiler writes the optional four-byte `MT40` tag immediately before the UI or world tags, after the 36-byte MTEZ header for either CIA mode. The default omits the tag. Use the matching ARM runtime when enabling this option. Save data and storage modes are unchanged.
@@ -31,7 +46,7 @@ Each map cell still uses four bytes. The first byte selects the artwork. IDs 1�
 
 ### Private UI gameplay checks
 
-Standalone gameplay tests use actual Omega Ruby Rev 2 field materials and props by default. This applies to the field, trainer introductions and battle stages. An ordinary project build and a new empty project keep the author’s settings.
+Gen 6 gameplay tests use actual Omega Ruby Rev 2 field materials and props by default. Gen 7 tests require the verified Ultra Sun set and preserve the assigned UI. This applies to the field, trainer introductions and battle stages. An ordinary project build and a new empty project keep the author’s settings.
 
 Use a private copy of your standalone trainer battle project with your own custom or Omega Ruby artwork. Assign images or models to the hero, trainers and their parties, and starters. Use a new output directory outside the project. Set `MTE_CTR_HOME` to the rebuilt tools above and `MTE_MAP_HOME` to MapWorkshop when reading a game image.
 

@@ -74,7 +74,59 @@ func check_field_settings() -> void:
 	check(native.image(PackedByteArray([1,2,3])).is_empty(),"Reject non-ELF launchers")
 	check(native.expand(PackedByteArray([1,2,3,4,5,6,7,8]),8).is_empty(),"Reject invalid compressed code")
 
+func check_ultra_terrain() -> void:
+	var field := preload("res://mte/ultra_terrain.gd")
+	check(field.DIGESTS.size()==11 and field.ROLES.size()==11,"All field material slots")
+	for key in Project.TERRAIN:
+		check(field.DIGESTS.get(key,"").length()==64,"Field material identity "+key)
+	check(field.verify({"assets":{}})!="","Reject absent terrain")
+	check(field.verify({"assets":{},"ruby_terrain":true})!="","Reject mixed terrain flags")
+	# Three literal bytes then a copy from the same output. Cover short,
+	# medium and extended LZ11 lengths, including overlapping copies.
+	for pair in [[9,[0x50,2]],[20,[0,0,2]],[276,[0x10,0,0,2]]]:
+		var compressed := PackedByteArray([17,pair[0]&255,pair[0]>>8,0,16,65,66,67])
+		compressed.append_array(PackedByteArray(pair[1]))
+		check(field._unpack(compressed).get_string_from_ascii()=="ABC".repeat(92).left(pair[0]),"Field compression")
+		check(field._unpack(compressed.slice(0,-1)).is_empty(),"Truncated back reference")
+	check(field._unpack(PackedByteArray([17,3,0,0,128,32,0])).is_empty(),"Reject invalid distance")
+	check(field._part(PackedByteArray([66,71,1,0,12,0,0,0,14,0,0,0,7,9]),0)==PackedByteArray([7,9]),"Read nested field pack")
+	check(field._texture(PackedByteArray())==null,"Reject absent texture")
+	# A synthetic, uniform ETC1A4 tile with one opaque pixel.
+	var texture := PackedByteArray()
+	texture.resize(192)
+	texture.encode_u32(0,0x15041213)
+	texture.encode_u16(104,8)
+	texture.encode_u16(106,8)
+	texture.encode_u16(108,43)
+	texture[128]=15
+	var image := field._texture(texture)
+	check(image!=null and image.get_pixel(0,7).a8==255 and image.get_pixel(0,6).a8==0,"Field alpha tile orientation")
+	check(field._texture(texture.slice(0,-1))==null,"Reject truncated field texture")
+
+func check_ultra_moves() -> void:
+	var profiles := preload("res://mte/move_profiles.gd")
+	var data := PackedByteArray()
+	data.resize(40)
+	data[2] = 1
+	data[3] = 60
+	data[4] = 100
+	data[5] = 12
+	data.encode_u16(16,419)
+	data.encode_u16(30,622)
+	data[32] = 101
+	data.encode_u16(36,64)
+	var move := profiles.decode(data,728,"Test")
+	check(profiles.valid(move) and not move.contact and move.flags==64 and move.z_power==101,"Gen 7 flags follow the Z fields")
+	var ruby := profiles.decode(data.slice(0,36),1,"Test")
+	check(ruby.contact and not ruby.has("z_power"),"Gen 6 flags keep their original offset")
+	data[2] = 0
+	check(not profiles.decode(data,1,"Test").has("z_power"),"No damaging Z-Power for status moves")
+	for invalid in [{"z_power":256},{"z_power":-1},{"z_power":2.5},{"serial":729},{"routine":420}]:
+		check(not profiles.valid(invalid),"Reject move "+str(invalid))
+
 func check_frame_rate(page, store) -> void:
+	check_ultra_moves()
+	check_ultra_terrain()
 	var initial := Context.read_table("adventure")
 	var rate: OptionButton = page.fields.render_fps
 	check(rate.get_selected_id()==60 and not page.dirty(),"Existing projects use full refresh")
@@ -82,6 +134,11 @@ func check_frame_rate(page, store) -> void:
 		var invalid := initial.duplicate(true)
 		invalid.standalone.render_fps = value
 		check(not store.save_independent(invalid,initial),"Accepted invalid frame rate "+str(value))
+	check(page.fields.battle_generation.get_selected_id()==6,"Legacy projects keep Gen 6 rules")
+	for value in [0,5,6.5,8,"7",true,null]:
+		var invalid := initial.duplicate(true)
+		invalid.standalone.battle_generation = value
+		check(not store.save_independent(invalid,initial),"Accepted invalid generation "+str(value))
 	for fps in [40,60]:
 		rate = page.fields.render_fps
 		rate.select(rate.get_item_index(fps))
@@ -99,6 +156,26 @@ func check_frame_rate(page, store) -> void:
 			check(bytes.decode_u32(32)==int(not inline_data),"Preserve CIA storage mode")
 			check((bytes.decode_u32(36)==0x3034544d)==(fps==40),"MT40 tag in both CIA modes")
 			check(bytes.decode_u32(40 if fps==40 else 36)==0x3745544d,"World version after frame rate")
+		for gen in [7,6]:
+			var selector: OptionButton = page.fields.battle_generation
+			selector.select(selector.get_item_index(gen))
+			selector.item_selected.emit(selector.selected)
+			check(page.dirty() and page._save(),"Save battle rules")
+			page._load_form()
+			check(page.fields.battle_generation.get_selected_id()==gen,"Reload battle rules")
+			for inline_data in [true,false]:
+				var stream := Build.Large.new()
+				stream.counting = true
+				stream.inline_data = inline_data
+				var build := Build.new()
+				check(build._compile_world(stream),build.error)
+				var bytes := build.buffer.data_array
+				var offset := 40 if fps==40 else 36
+				check(bytes.decode_u32(32)==int(not inline_data),"Battle rules preserve CIA mode")
+				if gen==7:
+					check(bytes.decode_u32(offset)==0x3753544d and bytes.decode_u32(offset+4)==0x4145544d,"MTS7 and advanced combat header")
+				else:
+					check(bytes.decode_u32(offset)==0x3745544d,"Return to original world format")
 	check(page.cfg.standalone.uid==initial.standalone.uid,"Changing frame rate preserves installation ID")
 
 func _run() -> void:
@@ -154,7 +231,7 @@ func _run() -> void:
 	var tagged := Build.new()
 	check(tagged._sprite(slope,true,false,true,-1,true),tagged.error)
 	check(tagged.buffer.data_array.decode_u32(12)==4,"Lost terrain tag")
-	tagged.ruby_terrain=true
+	tagged.field_terrain=true
 	tagged.usage={"pages":0,"maps":[]}
 	for id in range(1,12): tagged.field_cost[id]={"bytes":4,"tex":2,"tri":1}
 	tagged._map_cost({"name":"Sparse map","events":[]},PackedByteArray([1,0,0,0]),4)

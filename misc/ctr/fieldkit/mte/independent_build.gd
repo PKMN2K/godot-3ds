@@ -12,6 +12,8 @@ var large: Large
 const Rig = preload("trainer_rig.gd")
 const Art = preload("independent_art.gd")
 const Scenery = preload("res://addons/map_painter/scenery.gd")
+const ULTRA_MAGIC := 0x3753544d # MTS7, after the optional frame rate and before the UI.
+var ultra_rules := false
 const FPS40_MAGIC := 0x3034544d # MT40, optional render cap before UI and world data.
 const OBJECT_MAGIC := 0x4f45544d # MTEO, optional paged scenery and 10-bit event references.
 var object_ids := {}
@@ -88,7 +90,7 @@ var error := ""
 var digest := ""
 var audio := preload("audio_bank.gd").new()
 var art := Art.new()
-var ruby_terrain := false
+var field_terrain := false
 var buffer := StreamPeerBuffer.new()
 var asset_ids := {}
 var world_triangles := 0
@@ -115,7 +117,7 @@ func _text(s) -> void:
 static func rgb565(c: Color) -> int:
 	return ((c.r8>>3)<<11) | ((c.g8>>2)<<5) | (c.b8>>3)
 
-func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact := -1, ruby_brush := false, ground_kind := 0, omit_pixels := false) -> bool:
+func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact := -1, field_brush := false, ground_kind := 0, omit_pixels := false) -> bool:
 	var tex: Image = entry.tex
 	var mesh := entry.has("faces")
 	if not mesh:
@@ -138,10 +140,10 @@ func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact 
 	_word(height)
 	_word(count)
 	# Preserve partial opacity for particle textures. Tags 0 and 1 keep RGB565.
-	# Tag 4 identifies the complete Ruby terrain set in the 11 reserved slots.
+	# Tag 4 identifies a verified field and battle terrain set in the 11 reserved slots.
 	var ink: PackedInt32Array = entry.get("ink",PackedInt32Array())
 	if not ink.is_empty():
-		if ink.size()!=count*3 or ground or cover or impact>=0 or ruby_brush: return _fail("Invalid painted model.")
+		if ink.size()!=count*3 or ground or cover or impact>=0 or field_brush: return _fail("Invalid painted model.")
 		_word(5)
 	elif ground_kind:
 		# Tags 6–11 carry the underlying movement type of additional floors.
@@ -149,7 +151,7 @@ func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact 
 			return _fail("Invalid imported ground.")
 		_word(5 + ground_kind)
 	else:
-		_word(4 if ruby_brush else (2+impact if impact>=0 else int(custom)))
+		_word(4 if field_brush else (2+impact if impact>=0 else int(custom)))
 	if not omit_pixels:
 		var pixels := PackedByteArray()
 		pixels.resize((total*2+3)&~3)
@@ -274,7 +276,7 @@ func _art(data: Dictionary,species: Dictionary,maps: Dictionary) -> bool:
 		if large:
 			buffer = StreamPeerBuffer.new()
 			world_triangles = 0
-		var ok := _sprite(entry,ground,slot=="cover",data.assets.has(slot),Project.IMPACTS.find(slot),ruby_terrain and slot.begins_with("tile:"),kind)
+		var ok := _sprite(entry,ground,slot=="cover",data.assets.has(slot),Project.IMPACTS.find(slot),field_terrain and slot.begins_with("tile:"),kind)
 		if not ok:
 			buffer = saved
 			return false
@@ -365,7 +367,7 @@ func _objects(row: Dictionary, cells: PackedByteArray, w: int) -> PackedByteArra
 # Limit simultaneous draws, not the sum of artwork across unrelated areas.
 func _map_cost(row: Dictionary, cells: PackedByteArray, bytes: int) -> void:
 	var selected := {5:true} # Water supplies the off-map surface.
-	if ruby_terrain:
+	if field_terrain:
 		# Battle scenery can use brushes absent from the current field page.
 		for id in range(1,1+Project.TERRAIN.length()): selected[id]=true
 	for key in field_actions.mounts:
@@ -562,6 +564,7 @@ func _moves(moves: Dictionary) -> void:
 			_word(value)
 		if extended: _word(int(move.get("contact",false)))
 		if multi: Profiles.write(move,_word)
+		if ultra_rules: _word(move.get("z_power",0))
 
 func _traits() -> void:
 	_word(battle.natures.size())
@@ -703,9 +706,10 @@ func _compile_world(stream: Large) -> bool:
 	art = Art.new()
 	var cfg := Context.read_table("adventure")
 	var data: Dictionary = cfg.standalone
-	ruby_terrain = data.get("ruby_terrain",false)==true
-	if ruby_terrain:
-		var issue:=preload("ruby_terrain.gd").verify(data)
+	var sun_field: bool = data.get("ultra_terrain",false)==true
+	field_terrain = sun_field or data.get("ruby_terrain",false)==true
+	if field_terrain:
+		var issue:=preload("ultra_terrain.gd").verify(data) if sun_field else preload("ruby_terrain.gd").verify(data)
 		if issue: return _fail(issue)
 	var maps := Context.read_table("maps")
 	object_ids.clear()
@@ -766,10 +770,15 @@ func _compile_world(stream: Large) -> bool:
 		if large.size!=audio.bytes: return _fail("Unexpected audio stream length.")
 	item_keys=items.keys()
 	Profiles.field_bindings(moves)
-	multi=Profiles.advanced(maps,species,trainers,moves,items)
+	ultra_rules = data.get("battle_generation",6)==7
+	multi=ultra_rules or Profiles.advanced(maps,species,trainers,moves,items)
+	for item in items.values():
+		if item.get("held","")=="z_crystal" and (not ultra_rules or not item.get("element","")):
+			return _fail("Z-Crystals require a type and Ultra Sun battle rules in Game Settings.")
 	field_rules = multi or FieldRules.needs_rules(maps,species,items,moves,data)
 	extended = field_rules or has_motion or AbilityRules.extended(battle.abilities,moves)
 	if data.get("render_fps",60)==40: _word(FPS40_MAGIC)
+	if ultra_rules: _word(ULTRA_MAGIC)
 	var ui := preload("ui_art.gd").new()
 	if not ui.open_project(Context.root,false) or not ui.compile(buffer): return _fail(ui.error)
 	if not ui.edits.is_empty(): _account("UI artwork")

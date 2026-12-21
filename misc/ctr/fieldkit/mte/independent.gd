@@ -99,6 +99,11 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 	var data = cfg.get("standalone")
 	if not data is Dictionary or not data.get("uid") is String or not data.get("assets") is Dictionary:
 		return "Missing standalone game settings."
+	if not data.get("ultra_terrain",false) is bool or (data.get("ultra_terrain",false) and data.get("ruby_terrain",false)):
+		return "Select one field material set."
+	var generation = data.get("battle_generation",6)
+	if not is_integer(generation,7) or int(generation) not in [6,7]:
+		return "Choose Omega Ruby or Ultra Sun battle rules."
 	var fps = data.get("render_fps",60)
 	if not is_integer(fps,60) or int(fps) not in [40,60]:
 		return "Choose the default frame rate or 40 FPS."

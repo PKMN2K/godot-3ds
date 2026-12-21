@@ -485,17 +485,21 @@ func _show_tab(i: int, keep_scroll := false) -> void:
 static func reference_surf_pace(number: int) -> int:
 	return 3 if number == 319 else 0
 
-static func reference_stats(path: String, number: int) -> Dictionary:
+static func reference_stats(path: String, number: int, with_moves := false) -> Dictionary:
 	if number<1 or number>807:
 		return {"error":"Choose a National number from 1 to 807."}
 	var source := FileAccess.open(path,FileAccess.READ)
 	var image := preload("ctr_image.gd").new()
 	if not source or not image._scan(source):
 		return {"error":image.error if image.error else "Choose Omega Ruby Rev 2 or Ultra Sun."}
+	return reference_row(image,number,with_moves)
+
+static func reference_row(image, number: int, with_moves: bool) -> Dictionary:
+	if number < 1: return {"error":"Choose a National number starting at 1."}
 	var raw: PackedByteArray = image._records
 	if number > image.max_species:
 		return {"error":"This image has National numbers 1 to %d." % image.max_species}
-	var pos := number * image.stride
+	var pos: int = number * image.stride
 	var stats := {"surf_pace":reference_surf_pace(number),"base":{},"ev":{},"types":[],"catch_rate":raw[pos+8],"yield":raw.decode_u16(pos+34),
 		"friendship":raw[pos+20],"growth":raw[pos+21],"gender":raw[pos+18]}
 	for i in 6:
@@ -508,7 +512,30 @@ static func reference_stats(path: String, number: int) -> Dictionary:
 	if image.sun:
 		stats.erase("surf_pace")
 	var problem := Rules.check_species(str(number),stats,false)
-	return {"error":problem} if problem else stats
+	if problem: return {"error":problem}
+	if with_moves:
+		if not image.sun: return {"error":"Move list copying requires an Ultra Sun image."}
+		var src: Dictionary = image.sun.original(number)
+		var labels: Array = preload("ultra_labels.gd").LOOKUP.machines
+		var learn := []
+		var egg := []
+		var machines := []
+		for entry in src.Learn:
+			# This runtime grants initial moves at level 1. Collapse any duplicate
+			# level-zero and starting entries when translating the list.
+			var pair := [maxi(1,entry[0]),"move_%03d" % entry[1]]
+			if not learn.has(pair): learn.append(pair)
+		for id in src.Egg:
+			var key := "move_%03d" % id
+			if not egg.has(key): egg.append(key)
+		for i in 100:
+			if src.TM[i]:
+				var key := "move_%03d" % labels[i]
+				if not machines.has(key): machines.append(key)
+		if learn.is_empty() or learn[0][0]!=1:
+			return {"error":"No starting moves for #%03d. Copy the stats only." % number}
+		stats.merge({"learn":learn,"egg":egg,"tm":machines})
+	return stats
 
 func _reference_dialog() -> void:
 	var prompt := ConfirmationDialog.new()
@@ -521,24 +548,33 @@ func _reference_dialog() -> void:
 	number.min_value=1
 	number.max_value=807
 	box.add_child(number)
+	var lists := CheckBox.new()
+	lists.text = "Replace level-up, egg and TM move lists from Ultra Sun"
+	lists.tooltip_text = "Import the Ultra Sun moves in Database first. Level 0 moves become starting moves."
+	box.add_child(lists)
 	_label(box,"Replaces the six base stats, types, catch rate, growth, friendship,")
 	_label(box,"gender ratio, EV yields and base experience. Only Ruby sets Surf pace.")
-	_label(box,"Your name, moves, abilities, artwork and evolution paths stay in place.")
+	_label(box,"Names, abilities, artwork and evolution paths stay in place.")
 	prompt.confirmed.connect(func():
 		number.apply()
 		var index := int(number.value)
+		var copy_lists := lists.button_pressed
 		var file := FileDialog.new()
 		file.access=FileDialog.ACCESS_FILESYSTEM
 		file.file_mode=FileDialog.FILE_MODE_OPEN_FILE
 		file.add_filter("*.3ds,*.cci","Omega Ruby Rev 2 or Ultra Sun")
 		file.file_selected.connect(func(path):
-			var stats := reference_stats(path,index)
+			var stats := reference_stats(path,index,copy_lists)
+			if copy_lists and not stats.has("error"):
+				var catalog := Context.read_table("moves")
+				var issue := Rules.check_species(str(index),stats,false,{},catalog)
+				if issue: stats={"error":"Import Ultra Sun moves first. "+issue}
 			if stats.has("error"):
 				info.text=stats.error
 			else:
 				row.merge(stats,true)
 				_show_tab(0)
-				info.text="Copied battle stats from #%03d. Review and save or revert."%index
+				info.text=("Copied stats and moves from #%03d." if copy_lists else "Copied stats from #%03d.") % index + " Review and save or revert."
 			file.queue_free())
 		file.canceled.connect(file.queue_free)
 		add_child(file)

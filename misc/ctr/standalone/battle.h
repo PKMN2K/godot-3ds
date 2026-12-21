@@ -133,7 +133,7 @@ static int stat_value(const Partner *p, int which, int stage) {
 	}
 	int result = raw * (2 + max2(0, stage)) / (2 + max2(0, -stage));
 	if (which == 5 && p->condition == PARALYZED) {
-		result /= 4;
+		result /= UltraRules::paralysis(ultra_rules);
 	}
 	return max2(1, result);
 }
@@ -391,7 +391,7 @@ static void execute_move(int side) {
 	last_type = m->type;
 	last_category = m->category;
 	for (int hit = 0; hit < count && p->hp && d->hp && match; hit++) {
-		bool critical = m->power && m->category != 2 && ability_of(d)->effect != CRIT_GUARD && !roll(m->skill == HIGH_CRIT ? 8 : 16);
+		bool critical = m->power && m->category != 2 && ability_of(d)->effect != CRIT_GUARD && !roll(UltraRules::critical(ultra_rules, m->skill == HIGH_CRIT));
 		int amount = damage(side, m, match, critical, 85 + roll(16));
 		if (amount) {
 			amount = ability_event(side, AE_OUTGOING, m, match, critical, amount);
@@ -571,7 +571,7 @@ static void end_effects(void) {
 		held_response(i, true);
 		old = p->hp;
 		if (p->condition == BURNED || p->condition == POISONED) {
-			p->hp = max2(0, p->hp - max2(1, max / 8));
+			p->hp = max2(0, p->hp - max2(1, max / UltraRules::residual(ultra_rules, p->condition == BURNED)));
 		}
 		if (p->condition == BAD_POISON) {
 			p->turns = min2(15, p->turns + 1);

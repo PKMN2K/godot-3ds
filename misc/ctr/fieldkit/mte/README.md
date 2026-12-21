@@ -8,7 +8,17 @@ Extract the entire Windows x64 archive to a writable folder. Open **Open-MTE-3DS
 
 The GitHub Actions package includes the Windows editor, standalone compiler, makerom and bannertool. Ultra Sun editing runs inside Studio. To keep Omega Ruby map, event, database, trainer animation, UI and audio editing in the Actions package, copy the **MapWorkshop** folder from your current MTE-OR installation next to **fieldkit**, or set **MTE_MAP_HOME** to that folder. Leave your original installation intact. Full packages built with the pinned Porymap3D distribution include this companion.
 
-## Ultra Sun compatibility preview
+## Ultra Sun standalone projects
+
+1. Open a standalone project or create a new one. In **Game Settings**, choose **Battle rules → Ultra Sun · Gen 7**. Existing projects start with Gen 6.
+2. Choose **Import Ultra Sun terrain…** and select your complete Ultra Sun image. Review the draft before saving. This assigns 11 shared brushes while keeping your maps, collision rules, events, characters and interface. The 3DS uses these materials in the field and on battle stages.
+3. Under **Database → Moves**, use **Import moves…** to add missing entries. Existing move IDs keep their current values. Use a fresh project if you need the entire Ultra Sun set unchanged. Under **Pokémon**, select **Copy 3DS stats…**. Tick the optional box to replace level-up, egg and TM lists. The import preserves your species names, abilities, artwork and evolutions. Moves learned at level zero become starting moves.
+4. For a damaging Z-Move, create a held item with the Z-Crystal effect and choose its type. Give it to a party member with a matching damaging move and positive Z-Power. In battle, open **Fight** and press **Y** or touch **Z-Power**. Select the matching attack. Each side gets one use per battle.
+5. Save and build either CIA size. Once imported, the project can build offline without the source card. Keep projects containing game assets and the resulting CIAs private.
+
+Both builds run MTE's C++ game. The importer reads 728 move profiles and can copy data from National numbers 1–807 into the project's own roster of up to 512 species. The Gen 7 rules cover core battle calculations and selected move effects. Species-specific and status Z-Moves, the complete set of abilities, SOS calls and Alola's map layouts, story and scripts are outside this version.
+
+## Ultra Sun game card editing
 
 1. Select **New from 3DS** and choose a complete, unencrypted 4 GiB `.3ds` or `.cci` game card with product code `CTR-P-A2AA`. For a multipart 7-Zip archive, extract it locally first. A CIA, a single split volume, a trimmed image and a separate downloaded update cannot serve as this source.
 2. Create a new project folder. Studio checks the game ID, filesystem boundaries and hashes, compares both personal tables, and fingerprints the source. Keep that file intact for relinking.
@@ -25,11 +35,11 @@ The GitHub Actions package includes the Windows editor, standalone compiler, mak
 | Items | Price, held argument, Fling and Natural Gift power |
 | Trainers | Species, form, level, held item, four moves and EVs in existing party slots |
 | Game title | English short label in the application icon |
-| Standalone | **Copy 3DS stats** reads a National number up to 807 from Ultra Sun. Project names, assets, moves, abilities and Surf pace stay local. Both CIA sizes use the saved standalone data. |
+| Standalone import | Copy the field assets, moves and selected species data as described above. Both CIA modes use the saved project. |
 
 Moves, items and trainer slots appear when their archives pass layout checks. Unlisted item IDs stay numeric. The names are English lookup labels from [PokéAPI](https://github.com/PokeAPI/pokeapi). Source revision and redistribution terms are in `mte/ultra_labels.gd`. Edits leave the game's localized text intact.
 
-Ultra Sun currently keeps the original archive sizes, move slot counts, trainer party sizes, ability logic and battle scripts. Map painting, events, encounters, motion replacement, sound replacement, UI texture changes, text editing and standalone Alola gameplay are outside this preview. The existing Omega Ruby workflows described below are specific to Omega Ruby. Studio prevents their changes from entering an Ultra Sun build.
+The game card editor keeps the original archive sizes, move slot counts, trainer party sizes, ability logic and battle scripts. Map painting, events, encounters, motion replacement, sound replacement, UI texture changes, and text editing are unavailable in this card editor. The existing Omega Ruby workflows described below are specific to Omega Ruby. Studio prevents their changes from entering an Ultra Sun build.
 
 For a read-only diagnostic, run `godot --headless --path misc/ctr/fieldkit --script res://mte/ctr_cli.gd -- inspect /absolute/path/game.3ds`. The summary contains the profile, size, file count and available record counts. The existing import, build, checkpoint and restore commands work with both profiles. On a development machine, `MTE_TEST_FULL_CARD=1 bash misc/ctr/mapwork/check_editor.sh` exercises a generated non-playable 4 GiB image and needs about 5 GiB of free scratch space.
 

@@ -152,10 +152,10 @@ func _save() -> void:
 
 func _import_moves() -> void:
 	var picker:=FileDialog.new()
-	picker.title="Select your Omega Ruby Rev 2 image"
+	picker.title="Select your Omega Ruby Rev 2 or Ultra Sun image"
 	picker.file_mode=FileDialog.FILE_MODE_OPEN_FILE
 	picker.access=FileDialog.ACCESS_FILESYSTEM
-	picker.add_filter("*.3ds,*.cci","Omega Ruby Rev 2")
+	picker.add_filter("*.3ds,*.cci","Omega Ruby Rev 2 or Ultra Sun")
 	picker.canceled.connect(picker.queue_free)
 	picker.file_selected.connect(func(path):
 		picker.queue_free()
@@ -165,7 +165,7 @@ func _import_moves() -> void:
 			return
 		var prompt:=ConfirmationDialog.new()
 		prompt.title="Import standalone moves"
-		prompt.dialog_text="Append missing records from move_001 through move_621? Existing IDs stay unchanged.\nThe new moves will be available in the level-up and egg move lists."
+		prompt.dialog_text="Append missing records from move_001 through move_%03d? Existing IDs stay unchanged.\nThe new moves will be available in the level-up and egg move lists." % rows.size()
 		prompt.confirmed.connect(func():
 			prompt.queue_free()
 			var issue:=append_moves(rows)

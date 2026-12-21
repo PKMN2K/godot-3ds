@@ -14,7 +14,72 @@ func _progress(value: int, message: String) -> void:
 		print(value, "%  ", message)
 		last = value
 
+# A standalone copy has its own installation and project identities. Its data
+# remains editable after the local cartridge and temporary checkpoint are removed.
+func _sun_copy(args: PackedStringArray) -> String:
+	var store := Store.new()
+	if not store.activate(args[1]): return store.error
+	if not store.is_independent(): return "Choose a standalone project as the template."
+	var dest := ProjectSettings.globalize_path(args[3]).simplify_path()
+	var original := Context.root
+	var old_id := Context.project_id
+	if dest.begins_with(original+"/") or dest==original: return "Choose a folder outside the template."
+	var card := Card.new()
+	var source := FileAccess.open(args[2],FileAccess.READ)
+	if not source or not card._scan(source) or not card.sun:
+		return "Choose a readable, complete Ultra Sun game card."
+	var imported := preload("move_profiles.gd").from_sun(card)
+	if imported.has("error"): return imported.error
+	var species := Context.read_table("species")
+	var moves := Context.read_table("moves")
+	var cfg := Context.read_table("adventure")
+	for key in imported:
+		if moves.has(key):
+			# JSON numbers may be floats. Do not silently link existing custom
+			# IDs or Omega Ruby profiles to a different source record.
+			if JSON.parse_string(JSON.stringify(imported[key])) != moves[key]:
+				return "Conflicting move ID "+key+". Choose a template without conflicting moves."
+	moves.merge(imported)
+	if moves.size()>1024: return "This copy would exceed 1,024 moves."
+	var seen := {}
+	for pair in args.slice(4):
+		var key := pair.get_slice("=",0)
+		var number := pair.get_slice("=",1)
+		if pair.count("=")!=1 or seen.has(key) or not species.has(key) or not preload("pokemon_rules.gd").number_id(number,807):
+			return "Use each existing species ID once, such as starter=25."
+		seen[key] = true
+		var row := preload("pokemon_editor.gd").reference_row(card,int(number),true)
+		if row.has("error"): return row.error
+		species[key].merge(row,true)
+	var stage := store._stage(dest)
+	if stage.is_empty(): return store.error
+	var pack := stage.path_join("copy.mtepack")
+	var copy := stage.path_join("project")
+	var issue := ""
+	if not store.pack(pack) or not store.restore(pack,copy):
+		issue = store.error
+	else:
+		var manifest := store._manifest(copy)
+		manifest.id = "mte_"+Crypto.new().generate_random_bytes(16).hex_encode()
+		cfg.standalone.battle_generation = 7
+		issue = preload("ultra_terrain.gd").assign(cfg.standalone,args[2])
+		var prior: String = cfg.standalone.uid
+		while cfg.standalone.uid == prior:
+			cfg.standalone.uid = Project.new_id()
+		if issue.is_empty():
+			if not store._json(copy.path_join(Store.MANIFEST),manifest) or not store._json(Context.table_path("adventure"),cfg) or not store._json(Context.table_path("moves"),moves) or not store._json(Context.table_path("species"),species):
+				issue = "Could not save standalone data."
+	Context.root = original
+	Context.project_id = old_id
+	if issue.is_empty() and not store._finish(copy,dest): issue=store.error
+	store._clean(stage)
+	if issue.is_empty():
+		print("Created ",dest," with Ultra Sun rules, 11 terrain brushes, 728 move records and ",seen.size()," mapped species.")
+	return issue
+
 func _run(args: PackedStringArray) -> String:
+	if args.size()>=4 and args[0]=="sun-copy":
+		return _sun_copy(args)
 	if not args.is_empty() and args[0]=="gameplay-check":
 		return preload("gameplay_check.gd").new().run(args.slice(1))
 	var card := Card.new()
@@ -110,7 +175,7 @@ func _run(args: PackedStringArray) -> String:
 			return card.error
 		print("Built ", args[3], "  SHA-256 ", card.digest)
 		return ""
-	return "Use absolute paths after -- with gameplay-check PROJECT NEW_FOLDER [RUBY.3ds] or asset-backup PROJECT NEW_FOLDER [MB [SOURCE...]] or asset-restore ZIP NEW_FOLDER or new NEW_DIRECTORY TITLE or memory project.mteproj or cia|large-cia project.mteproj NEW_FILE.cia or inspect SOURCE.3ds or import SOURCE.3ds NEW_DIRECTORY [ENGLISH_TITLE] or build project.mteproj SOURCE.3ds NEW_OUTPUT.3ds or checkpoint project.mteproj NEW_FILE.mtepack or restore CHECKPOINT NEW_DIRECTORY or maps MODE PROJECT SOURCE [OPTIONS] or unpack ZIP NEW_OUTPUT.3ds"
+	return "Use absolute paths after -- with sun-copy PROJECT ULTRA.3ds NEW_FOLDER [species_id=NUMBER ...] or gameplay-check PROJECT NEW_FOLDER [RUBY.3ds] or asset-backup PROJECT NEW_FOLDER [MB [SOURCE...]] or asset-restore ZIP NEW_FOLDER or new NEW_DIRECTORY TITLE or memory project.mteproj or cia|large-cia project.mteproj NEW_FILE.cia or inspect SOURCE.3ds or import SOURCE.3ds NEW_DIRECTORY [ENGLISH_TITLE] or build project.mteproj SOURCE.3ds NEW_OUTPUT.3ds or checkpoint project.mteproj NEW_FILE.mtepack or restore CHECKPOINT NEW_DIRECTORY or maps MODE PROJECT SOURCE [OPTIONS] or unpack ZIP NEW_OUTPUT.3ds"
 
 func _initialize() -> void:
 	print(ProjectSettings.get_setting("application/config/name"), " (", Context.EDITION, ")")

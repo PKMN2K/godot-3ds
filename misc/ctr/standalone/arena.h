@@ -61,7 +61,7 @@ enum { STRIKE,
 	PASS };
 typedef struct {
 	int actor, kind, slot, target, priority, speed, tie;
-	bool mega;
+	bool mega, z;
 } Choice;
 typedef struct {
 	Partner p;
@@ -72,11 +72,13 @@ typedef struct {
 	int delayed, wish, heal, damage_later, rollout, bide, taken, rampage, uproar, charge_boost;
 	int old_move, old_pp, temporary, weight, carrier;
 	bool done, flinch, helping, endure, destiny, grudge, root, ring, nightmare, torment, imprison, identified, grounded, minimized, curled, consumed, transformed, rage, magic_coat, snatch, powder, electrified, roost, redirect, vanished;
+	int laser_focus, throat_chop;
 	Partner original;
 } Unit;
 typedef struct {
 	int spikes, toxic, web, rock, reflect, screen, veil, mist, tailwind, lucky, swamp, sea, rainbow, retaliate, pledge;
-	bool mega, wide, quick, crafty, mat, happy;
+	bool mega, wide, quick, crafty, mat, happy, spent_z;
+	int aurora;
 } TeamSide;
 typedef struct {
 	Unit u[LANES];
@@ -89,7 +91,7 @@ typedef struct {
 	unsigned sent, used_bag;
 	int last_damage_type[LANES];
 	ActivationLimits memory[6];
-	bool offered, horde, ion, requested, post, retreat, has_damage, echoed;
+	bool offered, horde, ion, requested, post, retreat, has_damage, echoed, request_z;
 } Arena;
 static Arena fight;
 static Unit *unit_at(int pos) {
@@ -570,7 +572,7 @@ static bool trapped(int pos) {
 static void announce(const char *text) {
 	snprintf(detail_line, sizeof detail_line, "%s", text);
 }
-static void use_attack(int pos, int slot, int target, int depth);
+static void use_attack(int pos, int slot, int target, int depth, bool z = false);
 static bool can_pick(int pos, int slot);
 #include "move_effects.h"
 #include "turns.h"

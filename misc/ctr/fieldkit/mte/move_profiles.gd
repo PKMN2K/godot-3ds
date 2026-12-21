@@ -19,7 +19,7 @@ static func field_bindings(moves: Dictionary) -> void:
 			moves[id] = moves[id].duplicate()
 			moves[id].serial = FIELD_SERIAL[id]
 
-const Limits := {"routine":380,"serial":621,"flinch":100,"critical":6,"hits":102,"ailment":255,"flags":65535}
+const Limits := {"routine":419,"serial":728,"flinch":100,"critical":6,"hits":102,"ailment":255,"flags":65535}
 const Defaults := {
 	0:"Custom / standard",7:"Self-destruct",8:"Dream drain",9:"Mirror last move",25:"Clear all stages",26:"Bide",27:"Rampage",
 	28:"Force switch",30:"Adopt move type",32:"Recover",33:"Bad poison",34:"Scatter coins",35:"Light Screen",36:"Random status",
@@ -70,6 +70,8 @@ static func advanced(maps: Dictionary,species: Dictionary,trainers: Dictionary,m
 	return false
 
 static func valid(row: Dictionary) -> bool:
+	var power = row.get("z_power",0)
+	if not (power is float or power is int) or power!=floor(power) or power<0 or power>255: return false
 	if not Targets.has(row.get("aim","select")) or not row.get("sure",false) is bool: return false
 	for key in Limits:
 		var n=row.get(key,0)
@@ -95,12 +97,16 @@ static func write(move: Dictionary, word: Callable) -> void:
 		for v in change: word.call(v)
 
 static func decode(b: PackedByteArray, id: int, title: String) -> Dictionary:
+	# Gen 7 stores its Z fields at 30..35. Contact and other flags moved to 36.
+	var flags := b.decode_u16(36 if b.size()==40 else 32)
 	var recoil := b.decode_s8(18)
 	var status := int(b[8])
 	var row := {"name":title,"type":preload("battle_data.gd").CARD_TYPES[b[0]],"category":["status","physical","special"][b[2]],
 		"power":b[3],"pp":b[5],"accuracy":clampi(b[4],1,100),"sure":b[4]==101,"priority":b.decode_s8(6),
-		"serial":id,"routine":b.decode_u16(16),"hits":b[7],"critical":b[14],"flinch":b[15],"flags":b.decode_u16(32),
-		"ailment":status,"contact":bool(b[32]&1),"aim":Targets.keys()[b[20]],"chance":maxi(1,b[10]) if b[10] else 100}
+		"serial":id,"routine":b.decode_u16(16),"hits":b[7],"critical":b[14],"flinch":b[15],"flags":flags,
+		"ailment":status,"contact":bool(flags&1),"aim":Targets.keys()[b[20]],"chance":maxi(1,b[10]) if b[10] else 100}
+	if b.size()==40 and b[2]!=0 and b.decode_u16(30) in range(622,658):
+		row.z_power = b[32]
 	if status>0 and status<6: row.status=Conditions[status]
 	if recoil<0: row.recoil=-recoil/100.0
 	if recoil>0: row.drain=recoil/100.0
@@ -115,10 +121,26 @@ static func decode(b: PackedByteArray, id: int, title: String) -> Dictionary:
 	elif not changes.is_empty(): row.changes=changes
 	return row
 
+static func from_sun(reader) -> Dictionary:
+	var labels: Array = preload("ultra_labels.gd").LOOKUP.moves
+	var table: Dictionary = reader.sun.tables.rows.moves
+	if table.size()!=728 or labels.size()<=728:
+		return {"error":"The complete Ultra Sun move archive is required."}
+	var result := {}
+	for id in range(1,729):
+		var b: PackedByteArray = table[str(id)][1]
+		if b.size()!=40 or b[0]>=18 or b[2]>2 or b[20]>=Targets.size():
+			return {"error":"Invalid Ultra Sun move %d." % id}
+		var move := decode(b,id,labels[id])
+		if not valid(move): return {"error":"Unsupported Ultra Sun move %d." % id}
+		result["move_%03d" % id] = move
+	return result
+
 static func from_image(path: String) -> Dictionary:
 	var source:=FileAccess.open(path,FileAccess.READ)
 	var reader:=preload("ctr_image.gd").new()
-	if not source or not reader._scan(source): return {"error":reader.error if reader.error else "Choose an accessible Rev 2 image."}
+	if not source or not reader._scan(source): return {"error":reader.error if reader.error else "Choose Omega Ruby Rev 2 or Ultra Sun."}
+	if reader.sun: return from_sun(reader)
 	var file: Array=reader.files.get("a/1/8/9",[])
 	if file.size()!=2 or file[1]!=24972: return {"error":"Unexpected move archive."}
 	source.seek(reader._data+file[0])
