@@ -189,7 +189,7 @@ func _plain() -> void:
 	if busy() or only_manifest:
 		return
 	if not store.activate(path):
-		_message(store.error + "  Add matching backup ZIPs to recover missing assets.",true)
+		_message(store.error if "ROM" in store.error else store.error + "  Add matching backup ZIPs to recover missing assets.",true)
 		return
 	hide()
 	opened.emit("")

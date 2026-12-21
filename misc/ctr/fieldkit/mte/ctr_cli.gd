@@ -62,6 +62,7 @@ func _sun_copy(args: PackedStringArray) -> String:
 		var manifest := store._manifest(copy)
 		manifest.id = "mte_"+Crypto.new().generate_random_bytes(16).hex_encode()
 		cfg.standalone.battle_generation = 7
+		cfg.standalone.base_product = Card.Sun.PRODUCT
 		issue = preload("ultra_terrain.gd").assign(cfg.standalone,args[2])
 		var prior: String = cfg.standalone.uid
 		while cfg.standalone.uid == prior:

@@ -80,7 +80,36 @@ func run():
 	root.add_child(studio)
 	for i in 4: await process_frame
 	home = studio.body.get_child(0)
-	check(home.buttons.size()==5 and home.choice==2,"Open by default")
+	check(home.buttons.size()==1 and home.buttons[0].has_focus(),"Start on Choose ROM")
+	check(not studio.nav.groups.Project.visible and studio.nav.steps.visible,"Hide editor menus before verification")
+	check(studio.workspace==null and studio.mode.is_empty(),"No workspace on launch")
+	for command in ["standalone","card_folder","open","restore","backups","maps","build"]:
+		check(not studio.nav.available(command),"No ROM blocks "+command)
+		studio._navigate(command)
+		check(not studio.dialog.visible and not studio.assets.visible and studio.workspace==null,"No shortcut to "+command)
+	studio._choose("open")
+	studio._show_page("standalone",true)
+	check(not studio.dialog.visible and not studio.workspace,"No bypass through file picker or page switch")
+	dump(studio)
+	await key(KEY_ENTER)
+	check(studio.dialog.visible and studio.action=="source","Enter opens ROM picker")
+	studio.dialog.hide()
+	await process_frame
+	studio._dropped(PackedStringArray(["res://project.godot"]))
+	while studio.large_job.is_started(): await process_frame
+	check(not studio.rom.valid() and studio.workspace==null and not studio.status.text.is_empty(),"Invalid drop stays on ROM picker")
+	studio.free()
+	studio = preload("res://tests/studio_fixture.gd").instantiate()
+	root.add_child(studio)
+	for i in 4: await process_frame
+	home = studio.body.get_child(0)
+	check(home.buttons.size()==5 and home.choice==0,"Standalone by default")
+	check(home.game=="Omega Ruby Rev 2" and home.change.visible,"Display detected title and change control")
+	home.change.pressed.emit()
+	check(studio.dialog.visible and studio.action=="source","Change ROM opens picker")
+	studio.dialog.hide()
+	home.buttons[2].grab_focus()
+	await process_frame
 	check(home.get_global_rect()==Rect2(0,50,1280,670),"Menu bounds "+str(home.get_global_rect()))
 	check(studio.nav.context_panel.visible==false and not studio.status.visible,"No duplicate project label")
 	check(home.buttons[2].has_focus(),"Default focus")
@@ -106,7 +135,7 @@ func run():
 	await pad(JOY_BUTTON_DPAD_LEFT)
 	check(home.choice==1,"D-pad selects cartridge")
 	await pad(JOY_BUTTON_A)
-	check(studio.dialog.visible and studio.action=="source","Controller A opens source picker")
+	check(studio.dialog.visible and studio.action=="card_folder","Controller A starts ROM hack")
 	studio.dialog.hide()
 	await process_frame
 	for i in 5:
@@ -126,9 +155,9 @@ func run():
 	await tap(Vector2(954,689))
 	check(home.choice==4,"Left wraps to Backups")
 	await tap(Vector2(640,689))
-	check(home.choice==2,"HOME button")
+	check(home.choice==0,"HOME button")
 	await tap(Vector2(1177,689))
-	check(studio.dialog.visible and studio.action=="open","Confirm button")
+	check(studio.dialog.visible and studio.action=="standalone","Confirm button")
 	studio.dialog.hide()
 	await process_frame
 	await tap(Vector2(98,689))
@@ -166,7 +195,7 @@ func run():
 	await process_frame
 	studio._navigate("close")
 	for i in 4: await process_frame
-	check(studio.body.get_child(0).choice==2 and studio.body.get_child(0).buttons[2].has_focus(),"Return to launcher")
+	check(studio.body.get_child(0).choice==0 and studio.body.get_child(0).buttons[0].has_focus(),"Return to launcher")
 	studio.store._clean(path)
 	studio.free()
 	print("3DS project menu • ",checks," checks • failures = ",failed)

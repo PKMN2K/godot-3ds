@@ -1,5 +1,5 @@
 extends SceneTree
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 const Context = preload("res://mte/context.gd")
 const Store = preload("res://mte/project_store.gd")
 const Rules = preload("res://mte/pokemon_rules.gd")

@@ -141,21 +141,28 @@ static func from_image(path: String) -> Dictionary:
 	var reader:=preload("ctr_image.gd").new()
 	if not source or not reader._scan(source): return {"error":reader.error if reader.error else "Choose Omega Ruby Rev 2 or Ultra Sun."}
 	if reader.sun: return from_sun(reader)
+	var card:=preload("pokemon_card.gd").new()
+	var error:=card.read(path,reader._records)
+	if error: return {"error":error}
+	return from_ruby(source,reader,card.tables.moves)
+
+# Both generations share the first 621 move IDs. Use the bundled English
+# labels on new projects, so startup needs no external map companion.
+static func from_ruby(source: FileAccess,reader,names := {}) -> Dictionary:
+	if not source: return {"error":"The source ROM is no longer available."}
+	var labels: Array = preload("ultra_labels.gd").LOOKUP.moves
 	var file: Array=reader.files.get("a/1/8/9",[])
 	if file.size()!=2 or file[1]!=24972: return {"error":"Unexpected move archive."}
 	source.seek(reader._data+file[0])
 	var raw:=source.get_buffer(file[1])
 	if raw.size()!=file[1] or raw.decode_u32(16)!=84 or raw.decode_u16(84)!=0x4457 or raw.decode_u16(86)!=622:
 		return {"error":"Unsupported move record layout."}
-	var card:=preload("pokemon_card.gd").new()
-	var error:=card.read(path,reader._records)
-	if error: return {"error":error}
 	var result:={}
 	for id in range(1,622):
 		var p:=84+raw.decode_u32(88+4*id)
 		if p!=84+2496+36*id or p+36>raw.size() or raw[p]>=18 or raw[p+2]>2 or raw[p+20]>=Targets.size():
 			return {"error":"Check the original image. Invalid move %d."%id}
-		var move:=decode(raw.slice(p,p+36),id,card.tables.moves[str(id)])
+		var move:=decode(raw.slice(p,p+36),id,names.get(str(id),labels[id]))
 		if not valid(move): return {"error":"Unsupported move profile %d."%id}
 		result["move_%03d"%id]=move
 	return result

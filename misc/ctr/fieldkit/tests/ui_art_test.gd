@@ -1,6 +1,6 @@
 extends SceneTree
 ## ROM-free editor, archive and build tests. Optional local image exercises the real catalog.
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 const Art = preload("res://mte/ui_art.gd")
 const Build = preload("res://mte/independent_build.gd")
 const Context = preload("res://mte/context.gd")

@@ -12,7 +12,7 @@ const TEXT := Color("183750")
 const MUTED := Color("38556e")
 const SECTIONS := {
 	"Project": {
-		"standalone":"New standalone…", "source":"New from 3DS…", "open":"Open project…",
+		"source":"Change ROM…", "standalone":"New standalone…", "card_folder":"New ROM hack…", "open":"Open project…",
 		"-save":"", "save":"Save current tool", "pack":"Save checkpoint…", "restore":"Restore checkpoint…",
 		"backups":"Asset backups…", "-close":"", "close":"Close project"
 	},
@@ -39,7 +39,7 @@ const SECTIONS := {
 	"Build": {"memory":"Memory Usage Monitor…","build":"Build game…", "large_cia":"Build large .cia…  (over 4 GiB)", "output":"Open build folder"}
 }
 const SHORTCUTS := {"open":KEY_MASK_CTRL | KEY_O, "save":KEY_MASK_CTRL | KEY_S}
-const PROJECT_FREE := ["standalone","source","open","restore","backups","guide"]
+const PROJECT_FREE := ["standalone","card_folder","source","open","restore","backups","guide"]
 const OFFLINE := ["validate","pack","close","settings","link","output"]
 const LOCAL_EVENTS := ["trainer","pickup","shop","heal","storage","spawn"]
 const STANDALONE := ["memory","large_cia","art","start","bag","hero","rival","icon"]
@@ -57,6 +57,8 @@ var context_panel: PanelContainer
 var project := Label.new()
 var current := Label.new()
 var target := Label.new()
+var game := ""
+var steps := Label.new()
 
 static func box(color: Color, radius := 0, pad := 0) -> StyleBoxFlat:
 	var style := ConsoleArt.panel() if color==SURFACE and radius>0 else StyleBoxFlat.new()
@@ -94,6 +96,13 @@ func _ready() -> void:
 	brand.size = Vector2(242,40)
 	brand.tooltip_text = "Monster Tamer Essentials 3DS"
 	brand_slot.add_child(brand)
+	steps.text = "1   Select ROM          /          2   Choose project          /          3   Edit & build      "
+	steps.size_flags_horizontal = SIZE_EXPAND_FILL
+	steps.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	steps.add_theme_font_override("font",ConsoleArt.BOLD)
+	steps.add_theme_color_override("font_color",MUTED)
+	steps.add_theme_font_size_override("font_size",16)
+	row.add_child(steps)
 	for section in SECTIONS:
 		var button := MenuButton.new()
 		button.name = section
@@ -171,6 +180,10 @@ func available(command: String) -> bool:
 func reason(command: String) -> String:
 	if locked:
 		return "Wait for the current operation to finish."
+	if game.is_empty() and command not in ["source","guide"]:
+		return "Select your game ROM first."
+	if command=="link" and linked:
+		return "The original image is already verified. Use Project → Change ROM to switch games."
 	if command in PROJECT_FREE:
 		return ""
 	if mode.is_empty():
@@ -178,7 +191,7 @@ func reason(command: String) -> String:
 	if command=="output" and not output_ready:
 		return "Build a game in this session first."
 	if command in ["link","sync"] and mode!="card":
-		return "Available in New from 3DS projects."
+		return "Available in ROM hacks."
 	if mode=="legacy" and command in ["ui_art","motion","abilities","natures","types","type_chart","zones","properties","connections","atlas","music","map_music","event_audio","trainer_audio","pokedex","build","output","settings","tiles","title"]:
 		return "This tool needs a standalone or cartridge project."
 	if mode!="standalone" and command in STANDALONE and not (mode=="legacy" and command=="icon"):
@@ -203,10 +216,12 @@ func configure(kind: String, path: String, attached: bool, busy: bool, built: bo
 	output_ready = built
 	project.text = path.get_file() if path else "Monster Tamer Essentials 3DS"
 	project.tooltip_text = path.path_join("project.mteproj") if path else ""
-	target.text = {"":"Dual-screen 3DS","card":"Dual-screen 3DS   ·   .3ds" if linked else "New from 3DS   ·   Select original image",
-		"standalone":"Dual-screen 3DS   ·   .cia","legacy":"Fieldkit   ·   Editing only"}[mode]
-	if ultra:
-		target.text = "Ultra Sun  ·  .3ds" if linked else "Ultra Sun  ·  Select original image"
+	steps.visible = game.is_empty()
+	for button in groups.values():
+		button.visible = not game.is_empty()
+	target.text = {"":"Dual-screen 3DS","card":game+"  ·  ROM hack  ·  .3ds",
+		"standalone":game+"  ·  Standalone  ·  .cia","legacy":"Fieldkit  ·  Editing only"}[mode]
+	target.tooltip_text = target.text
 	if busy:
 		target.text = "Working…"
 	for command in entries:
@@ -215,6 +230,8 @@ func configure(kind: String, path: String, attached: bool, busy: bool, built: bo
 		var name_text: String = SECTIONS[item.section][command]
 		if command=="build" and mode in ["standalone","card"]:
 			name_text = "Build .cia…" if mode=="standalone" else "Build .3ds…"
+		elif command=="link" and linked:
+			name_text = "Original ROM verified"
 		elif mode=="card" and command in ["event_audio","trainer_audio"]:
 			name_text = "Shared event music" if command=="event_audio" else "Shared trainer themes"
 		elif mode=="standalone" and command=="icon":

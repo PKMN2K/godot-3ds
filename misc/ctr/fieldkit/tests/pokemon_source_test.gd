@@ -2,7 +2,7 @@ extends SceneTree
 ## Run in the editor build of Godot with an original, a map-only checkpoint and optionally a new output path.
 const Card = preload("res://mte/ctr_image.gd")
 const Pokemon = preload("res://mte/pokemon_card.gd")
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 const Context = preload("res://mte/context.gd")
 const Store = preload("res://mte/project_store.gd")
 var store := Store.new()

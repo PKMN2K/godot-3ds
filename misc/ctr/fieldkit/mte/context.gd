@@ -5,6 +5,8 @@ const EDITION := "MTE-3DS"
 
 static var root := ""
 static var project_id := ""
+# Installed by the desktop shell for every project activation, including recovery.
+static var source_check := Callable()
 
 static func data_dir() -> String:
 	return root.path_join("data") if not root.is_empty() else "res://data"

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Project storage, menu routing, GLB bind weights, action sampling and build.
 const Artwork = preload("res://mte/independent_editor.gd")
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 const Store = preload("res://mte/project_store.gd")
 const Context = preload("res://mte/context.gd")
 const Project = preload("res://mte/independent.gd")

@@ -6,7 +6,7 @@ const Data = preload("res://mte/pokemon_card.gd")
 const Build = preload("res://mte/independent_build.gd")
 const Context = preload("res://mte/context.gd")
 const Store = preload("res://mte/project_store.gd")
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 var failures := 0
 var store := Store.new()
 

@@ -1,6 +1,6 @@
 extends SceneTree
 ## Optional integration test. Supply the original Omega Ruby Rev 2 and a new .3ds destination.
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 const Context = preload("res://mte/context.gd")
 const Card = preload("res://mte/ctr_image.gd")
 const Pokemon = preload("res://mte/pokemon_card.gd")

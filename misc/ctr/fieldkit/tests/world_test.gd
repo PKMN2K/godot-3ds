@@ -1,6 +1,6 @@
 extends SceneTree
 ## Run with an optional empty output directory to build a two-map test game.
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 const Context = preload("res://mte/context.gd")
 const Build = preload("res://mte/independent_build.gd")
 const Z = preload("res://mte/zone_data.gd")

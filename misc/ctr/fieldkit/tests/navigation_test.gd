@@ -1,7 +1,7 @@
 extends SceneTree
 ## Exercise Studio's actual menu signals, including disabled and draft states.
 ## Optional arguments: original image, map checkpoint, empty output directory.
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 const Store = preload("res://mte/project_store.gd")
 const Card = preload("res://mte/ctr_image.gd")
 const Context = preload("res://mte/context.gd")

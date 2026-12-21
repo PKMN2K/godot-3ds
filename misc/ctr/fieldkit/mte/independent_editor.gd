@@ -155,19 +155,10 @@ func _load_form() -> void:
 	)
 	_field(left,"Frame rate",rate)
 	fields.render_fps = rate
-	var generation := OptionButton.new()
-	generation.add_item("Omega Ruby  ·  Gen 6",6)
-	generation.add_item("Ultra Sun  ·  Gen 7",7)
-	generation.select(generation.get_item_index(int(cfg.standalone.get("battle_generation",6))))
-	generation.tooltip_text = "Both CIA modes use this battle ruleset. Import move data separately under Moves."
-	generation.item_selected.connect(func(index):
-		var value := generation.get_item_id(index)
-		if value == 6 and not original.standalone.has("battle_generation"):
-			cfg.standalone.erase("battle_generation")
-		else:
-			cfg.standalone.battle_generation = float(value)
-	)
-	_field(left,"Battle rules",generation)
+	var generation := Label.new()
+	generation.text = "Ultra Sun  ·  Gen 7" if cfg.standalone.get("battle_generation",6)==7 else "Omega Ruby  ·  Gen 6"
+	generation.tooltip_text = "The verified ROM sets the battle rules for both CIA sizes."
+	_field(left,"Base game",generation)
 	fields.battle_generation = generation
 	_identity()
 	var regen := _button(left,"Change installation ID…",_change_id)
@@ -248,7 +239,8 @@ func _load_form() -> void:
 	objects_button = _button(object_row,"Add selected object",_add_selected_object)
 	objects_button.tooltip_text = "Add this brush to the independent scenery layer."
 	_button(right,"Manage object library…",_manage_objects)
-	_button(right,"Import Ultra Sun terrain…",_choose.bind("ultra")).tooltip_text = "Replace the 11 shared field and battle brushes in this draft. Save settings to keep the change."
+	if cfg.standalone.get("battle_generation",6)==7:
+		_button(right,"Import Ultra Sun terrain…",_choose.bind("ultra")).tooltip_text = "Replace the 11 shared field and battle brushes in this draft. Save settings to keep the change."
 	var hint := _label(right,"Save settings, then open Maps & terrain → Objects to choose up to 256 models per map. Import terrain adds all ground brushes from a .blend, .obj or .mtetiles file. Save settings to use them in Maps & terrain. To change a single shared slot, use Assign selected object. Assigned images stay flat. Edit the launcher in Presentation → HOME Menu banner & icon. Use images for the title and battle impacts. A transparent square PNG works best for impacts.")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var models := Context.root.path_join("models")

@@ -55,7 +55,7 @@ func _run() -> void:
 		wrong.erase("ultra")
 		wrong.product = Card.PRODUCT
 		check(not store.save_card(wrong),"reject profile swap")
-		var editor = Studio.instantiate()
+		var editor = preload("res://tests/studio_fixture.gd").instantiate()
 		root.add_child(editor)
 		editor.nav.configure("card",dir,true,false,false,true)
 		for action in ["maps","zones","music","sync","ui_art","motion","type_chart","abilities"]:
@@ -81,7 +81,11 @@ func _fixture(dir: String) -> void:
 	var clean := dir.path_join("clean.3ds")
 	var studio = Studio.instantiate()
 	root.add_child(studio)
-	studio.card_path = path
+	studio.action = "source"
+	studio._selected(path)
+	check(studio.large_job.is_started() and not studio._can_leave(),"verification locks navigation")
+	while studio.large_job.is_started(): await process_frame
+	check(studio.rom.valid() and studio.workspace==null,"verified ROM precedes project choice")
 	studio.action = "card_folder"
 	studio._selected(draft+".mteproj")
 	var page = studio.workspace

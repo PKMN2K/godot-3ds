@@ -1,5 +1,5 @@
 extends SceneTree
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 const Context = preload("res://mte/context.gd")
 const Store = preload("res://mte/project_store.gd")
 const Build = preload("res://mte/independent_build.gd")
@@ -134,7 +134,7 @@ func check_frame_rate(page, store) -> void:
 		var invalid := initial.duplicate(true)
 		invalid.standalone.render_fps = value
 		check(not store.save_independent(invalid,initial),"Accepted invalid frame rate "+str(value))
-	check(page.fields.battle_generation.get_selected_id()==6,"Legacy projects keep Gen 6 rules")
+	check(page.fields.battle_generation is Label and page.fields.battle_generation.text.ends_with("Gen 6"),"Legacy projects keep Gen 6 rules")
 	for value in [0,5,6.5,8,"7",true,null]:
 		var invalid := initial.duplicate(true)
 		invalid.standalone.battle_generation = value
@@ -157,12 +157,12 @@ func check_frame_rate(page, store) -> void:
 			check((bytes.decode_u32(36)==0x3034544d)==(fps==40),"MT40 tag in both CIA modes")
 			check(bytes.decode_u32(40 if fps==40 else 36)==0x3745544d,"World version after frame rate")
 		for gen in [7,6]:
-			var selector: OptionButton = page.fields.battle_generation
-			selector.select(selector.get_item_index(gen))
-			selector.item_selected.emit(selector.selected)
-			check(page.dirty() and page._save(),"Save battle rules")
+			var settings := Context.read_table("adventure")
+			var updated := settings.duplicate(true)
+			updated.standalone.battle_generation = gen
+			check(store.save_independent(updated,settings),"Save battle rules")
 			page._load_form()
-			check(page.fields.battle_generation.get_selected_id()==gen,"Reload battle rules")
+			check(page.fields.battle_generation.text.ends_with("Gen "+str(gen)),"Reload battle rules")
 			for inline_data in [true,false]:
 				var stream := Build.Large.new()
 				stream.counting = true

@@ -1,6 +1,6 @@
 extends SceneTree
 ## Standalone ability authoring, validation, persistence, compiler and Azahar fixture.
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 const Build = preload("res://mte/independent_build.gd")
 const Context = preload("res://mte/context.gd")
 const Store = preload("res://mte/project_store.gd")

@@ -66,11 +66,15 @@ func _run() -> void:
 func _real(path: String, dir: String) -> void:
 	var studio = Studio.instantiate()
 	root.add_child(studio)
-	studio.card_path = path
+	studio.action = "source"
+	studio._selected(path)
+	check(studio.large_job.is_started() and not studio._can_leave(),"verification locks navigation")
+	while studio.large_job.is_started(): await process_frame
+	check(studio.rom.valid() and studio.workspace==null,"verified ROM precedes project choice")
 	studio.action = "card_folder"
 	studio._selected(dir.path_join("Studio.mteproj"))
 	var page = studio.workspace
-	check(page.busy() and not studio._can_leave(), "import locks navigation")
+	check(page.card==studio.rom.card,"reuse verified image")
 	while is_instance_valid(page) and page.busy():
 		await process_frame
 	if not check(is_instance_valid(page) and store.is_card() and page.options.visible and studio.nav.visible and studio.nav.available("pokemon"), "Studio import"):
@@ -113,11 +117,7 @@ func _real(path: String, dir: String) -> void:
 	studio.restore_path = snapshot
 	studio._selected(dir.path_join("Reopen.mteproj"))
 	page = studio.workspace
-	check(not page.options.visible, "restored project requires source")
-	page.attach(path)
-	while page.busy():
-		await process_frame
-	if not check(page.options.visible, "relink source"):
+	if not check(page.options.visible and page.source_path==path and page.card==studio.rom.card,"verified source reused on restore"):
 		studio.free()
 		return
 	studio._navigate("pokemon")

@@ -2,7 +2,7 @@ extends SceneTree
 const Store = preload("res://mte/project_store.gd")
 const Context = preload("res://mte/context.gd")
 const Sequence = preload("res://opening/sequence.gd")
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 var store := Store.new()
 var base := "user://opening-test-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 var failures := 0

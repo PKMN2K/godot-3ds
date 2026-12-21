@@ -5,7 +5,7 @@ const Backup = preload("res://mte/asset_backup.gd")
 const Recovery = preload("res://mte/project_recovery.gd")
 const Context = preload("res://mte/context.gd")
 const Game = preload("res://mte/independent.gd")
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 var store := Store.new()
 var base: String
 var failures := 0

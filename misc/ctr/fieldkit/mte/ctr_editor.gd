@@ -66,7 +66,8 @@ func _ready() -> void:
 	_text(intro, "Nintendo 3DS  •  Dual screen", 22)
 	description = _text(intro, "Omega Ruby Rev 2 (2 GiB) or Ultra Sun (4 GiB)  ·  Select an uncompressed .3ds or .cci file.")
 	add_child(source_row)
-	_button(source_row, "Select original .3ds", _select.bind(false))
+	var relink := _button(source_row, "Select original .3ds", _select.bind(false))
+	relink.visible = source_path.is_empty()
 	source_row.add_child(info)
 	info.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	info.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -103,6 +104,8 @@ func _ready() -> void:
 		original = Context.read_table("cartridge")
 		plan = original.duplicate(true)
 		info.text = "Select the original uncompressed image. Expected SHA-256 starts with " + str(plan.source_sha256).left(16)
+		if not source_path.is_empty():
+			_show_verified()
 	set_process(false)
 
 func is_ultra() -> bool:
@@ -412,6 +415,9 @@ func _process(_delta: float) -> void:
 		_finish_error("This image differs from the original. Select the image used to create the project.")
 		return
 	source_path = pending
+	_show_verified()
+
+func _show_verified() -> void:
 	info.text = "%s    •    %d RomFS files    •    Source verified" % [source_path.get_file(), card.files.size()]
 	info.tooltip_text = source_path + "\nSHA-256  " + card.digest
 	english.placeholder_text = card.english_name + "  (original)"

@@ -1,6 +1,6 @@
 extends SceneTree
 ## With an optional new output folder, exercise the actual host tools too.
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 const Store = preload("res://mte/project_store.gd")
 const Context = preload("res://mte/context.gd")
 const Build = preload("res://mte/independent_build.gd")

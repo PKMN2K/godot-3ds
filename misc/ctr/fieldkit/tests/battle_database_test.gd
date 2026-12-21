@@ -1,6 +1,6 @@
 extends SceneTree
 ## Run with an optional unused .cia path to build an emulator fixture.
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 const Context = preload("res://mte/context.gd")
 const Store = preload("res://mte/project_store.gd")
 const Battle = preload("res://mte/battle_data.gd")

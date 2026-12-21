@@ -1,6 +1,6 @@
 extends SceneTree
 ## Editor and stream layout checks. Generated brushes are never used to run a game.
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 const Context = preload("res://mte/context.gd")
 const Store = preload("res://mte/project_store.gd")
 const Build = preload("res://mte/independent_build.gd")

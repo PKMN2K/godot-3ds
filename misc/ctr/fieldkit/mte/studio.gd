@@ -31,7 +31,8 @@ var workspace: Control
 var dialog := FileDialog.new()
 var action := ""
 var restore_path := ""
-var card_path := ""
+const RomSession = preload("rom_session.gd")
+var rom := RomSession.new()
 var zip_path := ""
 var active_page := ""
 var last_build := ""
@@ -79,11 +80,51 @@ func _ready() -> void:
 	assets.restored.connect(_restored_backup)
 	add_child(open_project)
 	open_project.opened.connect(_opened_project)
-	if Context.root.is_empty():
-		_home()
-		_refresh()
+	get_window().files_dropped.connect(_dropped)
+	Context.source_check = rom.check_project
+	if not rom.valid() or Context.root.is_empty():
+		_launcher()
 	else:
 		_opened_project("")
+
+func _launcher() -> void:
+	if not rom.path.is_empty() and not rom.valid():
+		rom = RomSession.new()
+		Context.source_check = rom.check_project
+	Context.root = ""
+	Context.project_id = ""
+	_reset_session()
+	_home()
+
+func _require_rom() -> bool:
+	if rom.valid(): return true
+	status.text = RomSession.REQUIRED if rom.path.is_empty() else "The ROM changed or moved. Choose Change ROM and verify it again."
+	return false
+
+func _dropped(files: PackedStringArray) -> void:
+	if not mode.is_empty() or large_job.is_started(): return
+	for child in get_children():
+		if child is Window and child.visible: return
+	if files.size()!=1:
+		status.text = "Drop one game ROM at a time."
+		return
+	action = "source"
+	_selected(files[0])
+
+func _verify(path: String, archive: String) -> void:
+	if not _can_leave(): return
+	var candidate := RomSession.new()
+	var report := func(percent: int, message: String):
+		_report_large.call_deferred("%s   ·   %d%%" % [message,percent])
+	var initial := "Extracting the original game card…" if archive else "Reading the game ID and checking the image…"
+	if not await _run_compiler(candidate.inspect.bind(path,archive,report),"Verify game ROM",initial):
+		if candidate.error: status.text = candidate.error
+		return
+	# A cancelled or rejected selection must keep the previous project intact.
+	rom = candidate
+	Context.source_check = rom.check_project
+	status.text = ""
+	_launcher()
 
 # A Node between the painter and its event dialogs breaks theme inheritance.
 # Give embedded windows their own connection to the same Studio theme.
@@ -107,17 +148,22 @@ func _fit_title(w: Window) -> void:
 		w.position.x = clampi(center_x-w.size.x/2,12,1268-w.size.x)
 
 func _asset_backups() -> void:
-	if _can_leave():
+	if _require_rom() and _can_leave():
 		assets.open_panel()
 
 func _restored_backup() -> void:
-	_opened_project("Restored an editable copy. Select the original .3ds to resume editing." if store.is_card() else "Restored an editable copy. Extra originals are in CustomAssets.")
+	_opened_project("Restored an editable copy and verified the original ROM." if store.is_card() else "Restored an editable copy. Extra originals are in CustomAssets.")
 
 func _offer_open(path: String) -> void:
-	if _can_leave():
+	if _require_rom() and _can_leave():
 		status.text = open_project.present(path)
 
 func _opened_project(message: String) -> void:
+	if Context.root.is_empty() or not _require_rom(): return
+	var issue := rom.check_project(store._manifest(Context.root).get("target","fieldkit"))
+	if issue:
+		status.text = issue
+		return
 	_clear()
 	_reset_session()
 	_show_page("card" if mode=="card" else ("standalone" if mode=="standalone" else "maps"),true)
@@ -136,6 +182,7 @@ func _home() -> void:
 	_clear()
 	_chrome(true)
 	var home := ProjectMenu.new()
+	home.game = nav.game
 	home.notice = status
 	home.requested.connect(_navigate)
 	body.add_child(home)
@@ -165,7 +212,7 @@ func _opening(section: int) -> void:
 
 func _can_leave() -> bool:
 	if large_job.is_started():
-		status.text = "Wait for the standalone compiler to finish."
+		status.text = "Wait for the current operation to finish."
 		return false
 	if is_instance_valid(zones) and zones.dirty:
 		status.text = "Save or revert your map changes first."
@@ -199,6 +246,7 @@ func _reset_session() -> void:
 func _refresh() -> void:
 	mode = "" if Context.root.is_empty() else ("card" if store.is_card() else ("standalone" if store.is_independent() else "legacy"))
 	var card := active_page=="card" and is_instance_valid(workspace)
+	nav.game = rom.title()
 	nav.configure(mode,Context.root,card and not workspace.source_path.is_empty(),(card and workspace.busy()) or large_job.is_started(),not last_build.is_empty(),card and workspace.is_ultra(),workspace.extra_pages() if card else [])
 
 func _card_view(command: String) -> void:
@@ -348,6 +396,16 @@ func _map_tool(command: String) -> void:
 
 func _guide() -> void:
 	var guide := AcceptDialog.new()
+	if rom.title().is_empty():
+		guide.title = "Choose a game ROM"
+		guide.dialog_text = "Select a complete, readable game card in .3ds or .cci format.\n\nOmega Ruby Rev 2   ·   2 GiB   ·   Gen 6\nUltra Sun   ·   4 GiB   ·   Gen 7\n\nExtract split archives first. Studio checks the image before you can create, open or restore a project. Your original file stays unchanged."
+		guide.dialog_autowrap = true
+		add_child(guide)
+		guide.visibility_changed.connect(func():
+			if not guide.visible: guide.queue_free()
+		)
+		guide.popup_centered(Vector2i(560,285))
+		return
 	guide.title = "Playtest in Azahar"
 	guide.dialog_text = "1. Save your changes and choose Playtest → Validate project.\n"
 	if mode=="standalone":
@@ -368,6 +426,8 @@ func _guide() -> void:
 func _navigate(command: String) -> void:
 	if not nav.available(command) or open_project.busy() or assets.busy():
 		return
+	# If the user removes a drive, it must still be possible to save and leave.
+	if command not in ["source","guide","save","close"] and not _require_rom(): return
 	status.text = ""
 	if mode in ["card","standalone"] and command in ZoneManager.PAGES:
 		_open_world(command)
@@ -376,15 +436,12 @@ func _navigate(command: String) -> void:
 		if not _can_leave(): return
 		_close_world()
 	match command:
-		"standalone","source","open","pack","restore": _choose(command)
+		"standalone","source","card_folder","open","pack","restore": _choose(command)
 		"backups": _asset_backups()
 		"close":
 			if not _can_leave():
 				return
-			_home()
-			Context.root = ""
-			Context.project_id = ""
-			_reset_session()
+			_launcher()
 		"save": _save_current()
 		"validate": _validate()
 		"memory": _measure_world()
@@ -429,6 +486,7 @@ func _navigate(command: String) -> void:
 				nav.mark(command)
 
 func _choose(kind: String) -> void:
+	if kind not in ["source","unpack"] and not _require_rom(): return
 	if not _can_leave():
 		return
 	action = kind
@@ -441,7 +499,7 @@ func _choose(kind: String) -> void:
 			dialog.add_filter("*.cia","Nintendo 3DS installation")
 			dialog.current_file = Context.read_table("adventure").title.validate_filename()+("-large.cia" if kind=="large_cia" else ".cia")
 		"source":
-			dialog.title = "Omega Ruby Rev 2 or Ultra Sun  ·  Choose an uncompressed game card"
+			dialog.title = "Choose ROM  ·  Omega Ruby Rev 2 or Ultra Sun"
 			dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 			dialog.add_filter("*.3ds,*.cci,*.zip,*.001", "3DS / CCI game card or Omega Ruby ZIP")
 		"unpack":
@@ -453,7 +511,9 @@ func _choose(kind: String) -> void:
 			dialog.title = "Choose a new project folder name (in an existing parent folder)"
 			dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 			dialog.add_filter("*.mteproj", "Project name")
-			dialog.current_file = Context.EDITION + ".mteproj" if kind == "card_folder" else "My Adventure.mteproj"
+			if kind!="destination":
+				dialog.title = nav.game+"  ·  "+("New ROM hack" if kind=="card_folder" else "New standalone game")+"  ·  Name your project folder"
+			dialog.current_file = nav.game+" Edit.mteproj" if kind == "card_folder" else "My Adventure.mteproj"
 		"open":
 			dialog.title = "Open editable project"
 			dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
@@ -477,9 +537,9 @@ func _report_large(message: String) -> void:
 	if is_instance_valid(large_progress):
 		progress_message.text = message
 
-func _run_compiler(job: Callable, caption: String) -> bool:
+func _run_compiler(job: Callable, caption: String, initial := "Compiling maps and preparing streamed assets…") -> bool:
 	if large_job.start(job)!=OK:
-		status.text = "Could not start the standalone compiler."
+		status.text = "Could not start the background operation."
 		return false
 	_refresh()
 	large_progress = AcceptDialog.new()
@@ -507,7 +567,7 @@ func _run_compiler(job: Callable, caption: String) -> bool:
 	progress_message.custom_minimum_size = Vector2(516,40)
 	progress_message.size.x = 516
 	progress_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	progress_message.text = "Compiling maps and preparing streamed assets…"
+	progress_message.text = initial
 	progress_message.size_flags_vertical = SIZE_EXPAND_FILL
 	card.add_child(progress_message)
 	var meter := ProgressBar.new()
@@ -554,9 +614,12 @@ func _build_native(path: String, big: bool) -> void:
 		status.text = native.error if native.error else "The CIA could not be built."
 
 func _exit_tree() -> void:
+	if Context.source_check == rom.check_project: Context.source_check = Callable()
 	if large_job.is_started(): large_job.wait_to_finish()
 
 func _selected(path: String) -> void:
+	if large_job.is_started(): return
+	if action not in ["source","unpack"] and not _require_rom(): return
 	var ok := false
 	match action:
 		"build","large_cia":
@@ -571,25 +634,20 @@ func _selected(path: String) -> void:
 				zip_path = path
 				_choose.call_deferred("unpack")
 				return
-			card_path = path
-			_choose.call_deferred("card_folder")
+			await _verify(path,"")
 			return
 		"unpack":
-			card_path = path
-			_choose.call_deferred("card_folder")
+			var archive := zip_path
+			zip_path = ""
+			await _verify(path,archive)
 			return
-		"standalone":
+		"standalone","card_folder":
+			if not _can_leave(): return
 			var dest := path.get_base_dir().path_join(path.get_file().get_basename())
-			ok = store.create_independent(dest,dest.get_file())
-		"card_folder":
-			var dest := path.get_base_dir().path_join(path.get_file().get_basename())
-			_show_page("card", true)
-			if zip_path.is_empty():
-				workspace.attach(card_path, dest)
+			if action=="standalone":
+				ok = store.create_independent(dest,dest.get_file(),rom.populate)
 			else:
-				workspace.unpack(zip_path, card_path, dest)
-				zip_path = ""
-			return
+				ok = store.create_card(dest,rom.plan)
 		"open":
 			_offer_open.call_deferred(path)
 			return
@@ -627,6 +685,7 @@ func _validate() -> void:
 	status.text = "Project data validated." if store.validate_active() else store.error
 
 func _show_page(page: String, force := false) -> void:
+	if Context.root.is_empty() or not _require_rom(): return
 	if not force and (page == active_page or not _can_leave()):
 		return
 	if page not in Battle.PAGES and page not in ["standalone", "card", "opening", "maps", "database", "pokemon", "pokedex"]:
@@ -639,6 +698,8 @@ func _show_page(page: String, force := false) -> void:
 			workspace = IndependentEditor.new()
 		"card":
 			workspace = CardEditor.new()
+			workspace.source_path = rom.path
+			workspace.card = rom.card
 			workspace.project_created.connect(_reset_session)
 			workspace.view_changed.connect(_card_view)
 			workspace.built.connect(_built)

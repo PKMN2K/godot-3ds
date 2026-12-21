@@ -47,7 +47,7 @@ func is_card() -> bool:
 func is_independent() -> bool:
 	return not Context.root.is_empty() and _manifest(Context.root).get("target") == Independent.TARGET
 
-func create_independent(dest: String, title: String) -> bool:
+func create_independent(dest: String, title: String, populate := Callable()) -> bool:
 	dest = ProjectSettings.globalize_path(dest).simplify_path()
 	title = title.strip_edges()
 	if not Independent.label(title,63):
@@ -58,13 +58,22 @@ func create_independent(dest: String, title: String) -> bool:
 	var meta := {"format":"mte-project","version":VERSION,"target":Independent.TARGET,
 		"id":"mte_" + Crypto.new().generate_random_bytes(16).hex_encode(), "title":title}
 	var tables := Independent.template(title)
+	if not _json(stage.path_join(MANIFEST),meta) or DirAccess.make_dir_absolute(stage.path_join("models")) != OK:
+		_clean(stage)
+		return _fail("Could not create standalone project.")
+	if populate.is_valid():
+		# Import assets into the unpublished staging directory, never the current project.
+		var previous := Context.root
+		Context.root = stage
+		error = populate.call(tables)
+		Context.root = previous
+		if not error.is_empty():
+			_clean(stage)
+			return false
 	for table in TABLES:
 		if not _json(stage.path_join("data/%s.json" % table), tables[table]):
 			_clean(stage)
 			return _fail("Could not create " + table)
-	if not _json(stage.path_join(MANIFEST),meta) or DirAccess.make_dir_absolute(stage.path_join("models")) != OK:
-		_clean(stage)
-		return _fail("Could not create standalone project.")
 	return _finish(stage,dest)
 
 func save_independent(cfg: Dictionary, prior: Dictionary) -> bool:
@@ -121,7 +130,11 @@ func activate(path: String) -> bool:
 	var old_id := Context.project_id
 	Context.root = dir
 	Context.project_id = meta.id
-	if not validate_active():
+	var accepted := validate_active()
+	if accepted and Context.source_check.is_valid():
+		error = Context.source_check.call(meta.get("target","fieldkit"))
+		accepted = error.is_empty()
+	if not accepted:
 		Context.root = old_root
 		Context.project_id = old_id
 		return false

@@ -104,6 +104,8 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 	var generation = data.get("battle_generation",6)
 	if not is_integer(generation,7) or int(generation) not in [6,7]:
 		return "Choose Omega Ruby or Ultra Sun battle rules."
+	if data.has("base_product") and data.base_product!=("CTR-P-A2AA" if generation==7 else "CTR-P-ECRA"):
+		return "The battle rules must match the project's original game."
 	var fps = data.get("render_fps",60)
 	if not is_integer(fps,60) or int(fps) not in [40,60]:
 		return "Choose the default frame rate or 40 FPS."

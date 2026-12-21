@@ -1,6 +1,6 @@
 # Monster Tamer Essentials 3DS (MTE-3DS)
 
-Use **New standalone** to create your own dual-screen Nintendo 3DS game or **New from 3DS** to edit an Omega Ruby Rev 2 or Ultra Sun game card. Existing MTE-OR projects and checkpoints keep their format, paths and source fingerprints.
+Choose your game ROM before opening Studio. The ROM sets the base game for new projects and determines which saved projects Studio can open. Your choice of **Standalone** or **ROM hack** determines what Studio builds.
 
 ## Windows quick start
 
@@ -8,20 +8,34 @@ Extract the entire Windows x64 archive to a writable folder. Open **Open-MTE-3DS
 
 The GitHub Actions package includes the Windows editor, standalone compiler, makerom and bannertool. Ultra Sun editing runs inside Studio. To keep Omega Ruby map, event, database, trainer animation, UI and audio editing in the Actions package, copy the **MapWorkshop** folder from your current MTE-OR installation next to **fieldkit**, or set **MTE_MAP_HOME** to that folder. Leave your original installation intact. Full packages built with the pinned Porymap3D distribution include this companion.
 
+## Choose the base game and output
+
+1. Choose **Browse files…** or drop one complete, readable `.3ds` or `.cci` image onto the launcher. Extract split archives first. Studio checks the contents and fingerprints the image. Renaming a file cannot select another game.
+2. Check the game and generation displayed above the project buttons. **Standalone** starts a new game with MTE’s own engine. **ROM hack** creates a separate project for changes to the original game. Enter a new project folder name for either choice.
+3. To resume work, choose **Open project**, **Restore checkpoint** or **Asset backups** after verification. For a ROM hack, use the exact original image. Studio checks its SHA-256 and reconnects it automatically. Standalone projects need the matching game. Older projects use the saved generation and default to Omega Ruby when no generation was saved.
+4. **Close project** returns to the choices for the current ROM. To switch games, save or revert your work and choose **Project → Change ROM…**. A cancelled or rejected selection keeps your current project. Studio asks for a ROM again on the next launch.
+
+| Verified game | Standalone · .cia | ROM hack · .3ds |
+| --- | --- | --- |
+| Omega Ruby Rev 2 · 2 GiB | Gen 6 rules and 621 imported moves | Edit the original game. MapWorkshop supplies the additional Omega Ruby editing tools. |
+| Ultra Sun · 4 GiB | Gen 7 rules, 728 imported moves and 11 field and battle brushes | Edit supported records in the original game. Ultra Sun map editing is unavailable. |
+
+The editor shows the base game and output type throughout the project. A new standalone project keeps the two editable sample moves alongside the imported records. The ROM path stays in memory. Keep imported assets, projects and builds private. A standalone CIA runs without the source ROM. The headless build commands still support automated builds of saved standalone projects.
+
 ## Ultra Sun standalone projects
 
-1. Open a standalone project or create a new one. In **Game Settings**, choose **Battle rules → Ultra Sun · Gen 7**. Existing projects start with Gen 6.
-2. Choose **Import Ultra Sun terrain…** and select your complete Ultra Sun image. Review the draft before saving. This assigns 11 shared brushes while keeping your maps, collision rules, events, characters and interface. The 3DS uses these materials in the field and on battle stages.
-3. Under **Database → Moves**, use **Import moves…** to add missing entries. Existing move IDs keep their current values. Use a fresh project if you need the entire Ultra Sun set unchanged. Under **Pokémon**, select **Copy 3DS stats…**. Tick the optional box to replace level-up, egg and TM lists. The import preserves your species names, abilities, artwork and evolutions. Moves learned at level zero become starting moves.
+1. Verify Ultra Sun and choose **Standalone**. **Game Settings → General** shows the base game and generation. Both CIA sizes use these rules.
+2. New projects already have all 11 shared brushes. To restore them in a Gen 7 project, choose **Import Ultra Sun terrain…** and select the image. Review the draft before saving. This preserves maps, collision rules, events, characters and interface.
+3. Under **Database → Moves**, use **Import moves…** to add missing entries. Existing move IDs keep their current values. Under **Pokémon**, select **Copy 3DS stats…**. Tick the optional box to replace level-up, egg and TM lists. The import preserves your species names, abilities, artwork and evolutions. Moves learned at level zero become starting moves.
 4. For a damaging Z-Move, create a held item with the Z-Crystal effect and choose its type. Give it to a party member with a matching damaging move and positive Z-Power. In battle, open **Fight** and press **Y** or touch **Z-Power**. Select the matching attack. Each side gets one use per battle.
-5. Save and build either CIA size. Once imported, the project can build offline without the source card. Keep projects containing game assets and the resulting CIAs private.
+5. Save and build either CIA size. The compiled game runs independently on the 3DS.
 
 Both builds run MTE's C++ game. The importer reads 728 move profiles and can copy data from National numbers 1–807 into the project's own roster of up to 512 species. The Gen 7 rules cover core battle calculations and selected move effects. Species-specific and status Z-Moves, the complete set of abilities, SOS calls and Alola's map layouts, story and scripts are outside this version.
 
 ## Ultra Sun game card editing
 
-1. Select **New from 3DS** and choose a complete, unencrypted 4 GiB `.3ds` or `.cci` game card with product code `CTR-P-A2AA`. For a multipart 7-Zip archive, extract it locally first. A CIA, a single split volume, a trimmed image and a separate downloaded update cannot serve as this source.
-2. Create a new project folder. Studio checks the game ID, filesystem boundaries and hashes, compares both personal tables, and fingerprints the source. Keep that file intact for relinking.
+1. Choose a complete, unencrypted 4 GiB `.3ds` or `.cci` game card with product code `CTR-P-A2AA`. For a multipart 7-Zip archive, extract it locally first. A CIA, a single split volume, a trimmed image and a separate downloaded update cannot serve as this source.
+2. Choose **ROM hack** and create a new project folder. Studio checks the game ID, filesystem boundaries and hashes, compares both personal tables, and fingerprints the source. Keep that file intact for relinking.
 3. Choose **Database → Pokémon**. Search by name or National number. Entries 1–807 are the base species. Additional records use the form pointers in the card. Click a name beside a number to search for a different ability, move, species or item. Choose **Save Pokémon** to store edits in the project. **Revert** reloads saved values. **Reset to original** restores the source values on the current Pokémon or Pokédex page, ready to save.
 4. Use **Build → Build .3ds** and choose a new file on NTFS or exFAT with at least 4 GiB free. The builder writes a temporary image, checks the original fingerprint and RomFS integrity tree, reopens the result and verifies changed records. It preserves the executable, other partitions and card size. A clean rebuild must be byte-identical.
 5. Keep checkpoints and builds private. Test each rebuilt image with both screens visible in a separate Azahar profile. A successful build verifies the file structure. Gameplay must still be tested on a complete game image.
@@ -91,7 +105,7 @@ Standalone has 93 slots. They use 87 distinct Omega Ruby textures and six extra 
 
 **Export theme** writes just your changes to a new `.mteui` file. **Import theme** merges compatible slots into your draft and reports how many it skipped. This lets you reuse the same PNGs across projects without touching unrelated slots. Standalone-only selection variants stay separate. Saved overrides live in `data/ui.mteui`. Keep the original game image and any source-derived templates private.
 
-**New from 3DS** requires the original linked image. The window reads the supported layout archives. Choose **Shared slots** for the standalone matches, or search by texture name, layout name or slot ID. The ID includes the archive, entry, subfile and texture index. The same graphic can have multiple language variants. Entries marked **EN** are English variants of mapped layouts. Apply art to the specific variant you want. The game keeps its original layouts and input logic. During a build, MTE-OR re-encodes the PNG in the original texture format and verifies the rewritten archives in the new output. Luminance and alpha masks store only the indicated channels. Reduced-color and ETC textures can look different after encoding.
+**ROM hack** requires the original linked image. The window reads the supported layout archives. Choose **Shared slots** for the standalone matches, or search by texture name, layout name or slot ID. The ID includes the archive, entry, subfile and texture index. The same graphic can have multiple language variants. Entries marked **EN** are English variants of mapped layouts. Apply art to the specific variant you want. The game keeps its original layouts and input logic. During a build, MTE-OR re-encodes the PNG in the original texture format and verifies the rewritten archives in the new output. Luminance and alpha masks store only the indicated channels. Reduced-color and ETC textures can look different after encoding.
 
 The guide shows approximate placement on the 400 × 240 and 320 × 240 displays with sample text. Source-only layouts have a single-texture inspection view. Standalone uses the same source PNG dimensions while fitting or tiling some images to its own controls. Check the built game in Azahar or on a 3DS to see the final result.
 
@@ -107,11 +121,11 @@ The guide shows approximate placement on the 400 × 240 and 320 × 240 displays 
 
 **Export ZIP…** writes the current draft to a new archive with `banner.bnr`, `icon.smdh`, the three PNGs and `sound.wav`. Exporting a draft leaves the saved settings unchanged. Use this for review or handoff. Building a CIA takes care of packaging automatically.
 
-The bundled [bannertool](https://github.com/Epicpkmn11/bannertool/releases/tag/v1.2.2) creates a static textured banner. The template uses the game's uppercase bitmap alphabet. Import your own lettering as artwork for other scripts, custom logos or exact typography. MTE-OR writes the original Unicode title and publisher into the icon metadata and encodes the two independently editable icon sizes. The in-game title screen and the **New from 3DS** workflow are separate.
+The bundled [bannertool](https://github.com/Epicpkmn11/bannertool/releases/tag/v1.2.2) creates a static textured banner. The template uses the game's uppercase bitmap alphabet. Import your own lettering as artwork for other scripts, custom logos or exact typography. MTE-OR writes the original Unicode title and publisher into the icon metadata and encodes the two independently editable icon sizes. The in-game title screen and the **ROM hack** workflow are separate.
 
 ## Using the menu
 
-The same menu stays visible from startup through editing and building. The highlighted heading and the row underneath identify the current tool. Hover over a disabled command to check what it needs. In a reopened cartridge project choose **Game Settings → Select original .3ds** to enable image-dependent commands.
+After verification the editor menu becomes available. The highlighted heading and the row underneath identify the current tool, base game and output. Hover over a disabled command to check what it needs.
 
 **Ctrl+O** opens an existing project. **Ctrl+S** saves the current record, settings or map. Choose **Project → Save checkpoint** to create a portable project copy. Save or revert outstanding edits before leaving a tool. In the standalone painter, **World → Maps & terrain** and **Events** share a draft. For cartridge maps, save and close the separate map window and wait for sync.
 
@@ -128,9 +142,9 @@ Open **Characters → Trainer animations** in an MTE-OR project. Select a charac
 5. Choose **Assign to project** and confirm the destination slot. This saves the action immediately under animations/mte. You can assign several actions before closing the window. **Clear slot** restores the default. Reopening a saved slot starts a new edit from the baked samples. The undo history and key handles last until you switch actions.
 6. Close Animation Studio, save a checkpoint, then rebuild the game. In Azahar, use both screens and a separate test save. The preview shows joint motion. Check the actual mesh, accessories, foot placement and timing in the game.
 
-### New from 3DS
+### ROM hack
 
-Attach the original Omega Ruby Rev 2 image under **Game Settings → Select original .3ds**. Choose **Overworld** or **Battle** and the trainer entry. For the male player try overworld entry 172, slot 3 for walking, or battle entry 27, slot 7 for the first partner send-out on Route 101. The same trainer can use different actions across scenes.
+Start with a verified Omega Ruby Rev 2 ROM hack project. Choose **Overworld** or **Battle** and the trainer entry. For the male player try overworld entry 172, slot 3 for walking, or battle entry 27, slot 7 for the first partner send-out on Route 101. The same trainer can use different actions across scenes.
 
 Only existing populated GF1 slots are assignable. Use a matching rig for the selected entry, including the same bone names, rest axes, units and hierarchy. The importer uses the target’s foot settings. Use 2–4,096 samples. Keep short actions close to the original length so camera, sound, equipment and event cues still line up. Replacing motion leaves those cues, facial tracks and the model unchanged.
 
@@ -174,7 +188,7 @@ Checkpoints include the assigned .p3a files and standalone GLBs. Keep source .bl
 A location is a folder for related maps. For example, put a town, the inside of its Pokémon Center and the upstairs room in the same location group. Each playable map has its own zone entry. Changing a group leaves the map IDs and travel links intact.
 
 1. Choose **World → Zone Manager**. Select a map in the location tree. Search by a name or an exact ID such as **#6**. Select a connected map to follow its door.
-2. Choose **New map**. Enter a name and size. Standalone uses tiles. New from 3DS uses 40 × 40 tile regions and takes the current map as a template. The workshop assigns new IDs and prepares the native resources. Omega Ruby allocates slots in blocks of four, so spare entries can appear after a new map.
+2. Choose **New map**. Enter a name and size. Standalone uses tiles. ROM hack uses 40 × 40 tile regions and takes the current map as a template. The workshop assigns new IDs and prepares the native resources. Omega Ruby allocates slots in blocks of four, so spare entries can appear after a new map.
 3. To link the new map immediately, check **Add a two-way door**. For two existing maps use **Map Connections**. Pick the destination. Click a door position on each plan. Green marks open terrain, cyan shows existing doors and gold marks your selection. Leave one free tile directly below both doors. The plans show ground collision. Save checks the final coordinates, other events and shared resources. Use the numeric fields for exact tiles or a raised doorway. Save both ends together.
 4. Choose **Map Properties**. Set the name, location group, indoor setting, weather, lighting, camera, battle scene and travel permissions. Save before following the buttons for music, wild encounters, events, tilesets or terrain.
 5. Choose **World Map**, select a map in the tree and click where its pin should go. Lines show that map’s exits. Save the pin. Use **Ctrl+S** to save the current form and **Revert** to discard an unsaved change.
@@ -182,13 +196,13 @@ A location is a folder for related maps. For example, put a town, the inside of 
 ### View a painted map in 3D
 
 - In standalone, choose **World → Maps & terrain** and press **F3** or click **3D view**. Drag to orbit, right-drag to pan, use the wheel to zoom and choose **Fit** to start over. Toggle event markers and painted walls. The view includes unsaved strokes and assigned brush meshes. Basic scenery and unassigned actors use simple shapes. Close the preview to resume painting.
-- In New from 3DS, open a zone in the workshop. Use **Design map → Preview game model** or **F3**. Save the layout and compile it to the zone before closing the workshop. Use **World → Sync map changes** if a session was interrupted.
+- In ROM hack, open a zone in the workshop. Use **Design map → Preview game model** or **F3**. Save the layout and compile it to the zone before closing the workshop. Use **World → Sync map changes** if a session was interrupted.
 
 These are editing previews. Build a game and use both 3DS displays to check the final camera, lighting, events and collisions.
 
 ### What runs in the game
 
-| Setting | Standalone | New from 3DS |
+| Setting | Standalone | ROM hack |
 |---|---|---|
 | Environment | Choose a lighting and camera preset and a battle backdrop. Weather affects the field, battles and evolution conditions. | Choose an existing camera and lighting source. Lighting edits separate shared area data. Indoor controls the skybox. Battle scenes, transitions and weather use the game's own settings. |
 | Encounters | Choose fixed or step-based odds and a horde share. In Wild encounters, set species, levels and weights. | Open the selected map’s native encounter tables in the workshop. |
@@ -459,7 +473,7 @@ The standard dual-screen CIA stores up to 1 GiB of assigned compressed audio sep
 
 For standalone playback put your own DSP firmware at `/3ds/dspfirm.cdc` on the system or Azahar SD card. With a verified Rev 2 image attached in a cartridge project, **Assets → Music & cries → Set up SD audio** can copy it to the SD card root you select. Existing firmware stays intact. No firmware ships in the editor. The game shows a warning and continues silently when audio initialization fails.
 
-### New from 3DS
+### ROM hack
 
 - The cartridge library still holds 1,024 entries. Attach the original unencrypted Omega Ruby Rev 2 image. Use **Preview original** or **Make editable copy** to bring an existing sound into the library. To copy a cry, leave the destination selected and search the original sounds for the donor.
 - **World → Map music** assigns an imported song to a map using a free slot. Assigning that same song to another map reuses the slot. **Use on map** also lets you pick a built-in track. To free a slot, restore any maps that use it and then restore the slot.
@@ -524,7 +538,7 @@ godot --headless --script res://mte/ctr_cli.gd -- asset-restore /backups/Bay-01/
 
 Choose **Database → Abilities**, **Natures**, **Types** or **Type chart**. Press **Ctrl+S** to save the current entry or all pending chart cells. **Revert** discards unsaved edits. Renaming an entry keeps its ID and updates the names shown in the other editors.
 
-| Editor | Standalone | New from 3DS (Omega Ruby Rev 2) |
+| Editor | Standalone | ROM hack (Omega Ruby Rev 2) |
 | --- | --- | --- |
 | Abilities | Add or duplicate up to 2,048 entries. Combine a passive effect with up to eight triggered rules. The description is an editor note. | Edit the English name and description of any of the 191 ability IDs. Each ID keeps its original effect. |
 | Natures | Start with 25 natures and expand to 256. Choose a raised stat and a different lowered stat, or select Neutral. | Edit the English names and stat modifiers of the 25 original slots. Flavor preferences stay tied to the original slots. |
@@ -595,9 +609,9 @@ To add a stone evolution, choose **Evolutions → + Add evolution**. Select the 
 
 Open **Database → Pokédex** separately. The selected species follows you between these two tools. Choose the species, fill in the classification, color, height in centimeters and weight in kilograms, and edit the two entry texts. Choose **Save entry**. In a cartridge project, the game uses the same weight for some battle calculations. Review longer text on the bottom and top screens in Azahar to check line breaks.
 
-**New from 3DS** reads 721 species and 104 additional form records from the original Omega Ruby Rev 2 image. Form numbers identify separate records. This editor keeps the original species numbering, machine list and ability effects. Name and entry edits affect English text. When a map text edit and a saved Pokémon or Pokédex edit address the same line, the saved Pokémon or Pokédex field takes priority. Use **Revert** to discard unsaved changes. To remove a saved override, choose **Reset to original** in that editor and save. Choose **Game Settings → General** to return to the cartridge settings.
+**ROM hack** reads 721 species and 104 additional form records from the original Omega Ruby Rev 2 image. Form numbers identify separate records. This editor keeps the original species numbering, machine list and ability effects. Name and entry edits affect English text. When a map text edit and a saved Pokémon or Pokédex edit address the same line, the saved Pokémon or Pokédex field takes priority. Use **Revert** to discard unsaved changes. To remove a saved override, choose **Reset to original** in that editor and save. Choose **Game Settings → General** to return to the cartridge settings.
 
-**New standalone** also lets you duplicate a Pokémon and assign regional Pokédex numbers. The game uses species data, EV yields, experience curves, wild held items, level-up moves, abilities, natures, friendship, gender, evolution rules and the primary Pokédex entry. Breeding, machine and tutor compatibility and egg moves remain editor data.
+**Standalone** also lets you duplicate a Pokémon and assign regional Pokédex numbers. The game uses species data, EV yields, experience curves, wild held items, level-up moves, abilities, natures, friendship, gender, evolution rules and the primary Pokédex entry. Breeding, machine and tutor compatibility and egg moves remain editor data.
 
 To start with a reference profile, pick a standalone species in **Database → Pokémon**. In **Stats & abilities**, choose **Copy Omega Ruby stats…**, enter a National number from 1 to 721 and select your own supported Omega Ruby Rev 2 image. Review the six stats, types, catch rate, base experience, EV yield, growth, gender ratio and friendship. Save or revert the draft. Moves, names, abilities, art and evolution paths stay yours. The game and the checkpoint need no original image.
 
@@ -620,11 +634,11 @@ Use **X** in the Bag to give the lead a held item or take it back. A matching he
 
 A legacy standalone record that relies on actual trading, Beauty, affection, console inversion, Nincada’s special method or the alternate female form needs a supported substitute before building. Existing projects and checksummed saves can be opened. Back up a save before updating, since earlier releases cannot read the extended progress data.
 
-**New from 3DS** retains all 33 existing Omega Ruby methods. **Hold item anytime** uses the day and night slots together. **Trade substitute (item)** uses an existing evolution item. It cannot create a new item in Omega Ruby. **Custom evolution** can combine level with time or gender, friendship with time, held item with time, or an item use with gender. **Any condition** expands alternatives to separate native paths. The editor shows the actual cost against eight slots and rejects combinations the game cannot run. Standalone-only conditions such as battle counters and event flags stay out of the cartridge menu.
+**ROM hack** retains all 33 existing Omega Ruby methods. **Hold item anytime** uses the day and night slots together. **Trade substitute (item)** uses an existing evolution item. It cannot create a new item in Omega Ruby. **Custom evolution** can combine level with time or gender, friendship with time, held item with time, or an item use with gender. **Any condition** expands alternatives to separate native paths. The editor shows the actual cost against eight slots and rejects combinations the game cannot run. Standalone-only conditions such as battle counters and event flags stay out of the cartridge menu.
 
 ## Build a standalone game
 
-1. Start Studio, choose **New standalone**, then enter a name inside an existing parent folder. Studio creates a folder with project.mteproj, a blank map, a player and editable starter records. No cartridge data is required.
+1. Start Studio, select your ROM and choose **Standalone**. Enter a name inside an existing parent folder. Studio creates a folder with project.mteproj, a blank map, a player, imported moves and editable starter records.
 2. In **Game Settings → General**, set the title, publisher, player, partner, starting map, money and inventory. Assign the launcher icon and an optional title background. **Save settings** before changing pages.
 3. In **Pokémon**, edit a species or choose **Duplicate…** and give the copy a name. Save and return to the artwork page to assign its graphic. Use **Pokédex** for entries and **Database** for battle rules, moves, trainers and items. Save each record before switching.
 4. In **World → Maps & terrain**, use **+ New** for more maps. Set a wild encounter table before painting tall grass. Paint terrain, collision and detail, and place the spawn and events on the Events tab. Choose **Check map** and **Save maps**. Return to the game page to choose which map to start on.
@@ -655,7 +669,7 @@ The file grows with assigned content. Small projects stay small. The large optio
 
 The standard build supports up to **1.5 GiB** of streamed data, including up to 1 GiB of compressed audio. Both modes allow 255 field and title graphics plus the separate partner library. Each map’s active meshes and the seven largest partner meshes must fit within 100,000 triangles combined. Individual model and clip limits still apply.
 
-Use **Build → Build .cia…** for the standard compressed build. **New from 3DS** keeps its existing cartridge limits. Large CIAs are unsigned homebrew for Azahar. Hardware installation is unverified.
+Use **Build → Build .cia…** for the standard compressed build. **ROM hack** keeps its existing cartridge limits. Large CIAs are unsigned homebrew for Azahar. Hardware installation is unverified.
 
 ### Art and terrain
 
@@ -745,13 +759,13 @@ For a source build compile misc/ctr/standalone with GNU Make. Put the resulting 
 
 ## Build an Omega Ruby source project
 
-Choose **New from 3DS** for a complete, unencrypted 2 GiB Omega Ruby image with product code `CTR-P-ECRA` and NCCH version 2. With the companion installed, select a ZIP or the first `.zip.001` part and choose a new `.3ds` filename for the extracted source. Keep all parts together. Give the project a new folder name outside the repository. The importer indexes the main RomFS, reads the executable and icon metadata, checks both copies of the personal data and fingerprints the entire source.
+Select a complete, unencrypted 2 GiB Omega Ruby image with product code `CTR-P-ECRA` and NCCH version 2. With the companion installed, select a ZIP or the first `.zip.001` part and choose a new `.3ds` filename for the extracted source. Keep all parts together. Choose **ROM hack** and give the project a new folder name outside the repository. The importer indexes the main RomFS, reads the executable and icon metadata, checks both copies of the personal data and fingerprints the entire source.
 
 1. The English app label changes the short name in compatible launchers. Leave it blank to keep the source label. The in-game title artwork stays the same.
 2. Open **Database** to [edit battle rules](#edit-battle-rules), **Pokémon** or **Pokédex**. [Edit and save each record](#edit-pokémon-and-pokédex-entries).
 3. For maps, open **World → Maps & terrain**, select a zone, then **Open map & events**. Use **New Map** for a new location or **Design map** to paint the selected one. Inside **Design map**, choose **Blender / OBJ…** to convert a .blend scene or Wavefront .obj into terrain and object brushes, or load a converted .mtetiles library. Blender is needed only for conversion. Save the editable layout in the project’s `layouts` folder. **Compile to zone** replaces the chosen terrain. Save and close the map window, then wait for sync. See the [map guide](../../mapwork/README.md).
 4. Save your changes and choose **Build → Build .3ds…**. Select a new filename on a volume with at least 2 GiB free. Builds stream data in chunks, regenerate the RomFS integrity tree, update affected header hashes and preserve secondary partitions. Modified archives can move. When new zones exceed the original 536, MTE-OR generates the matching executable changes for the expanded zone table and local event scripts. A clean build must equal the source byte for byte. The builder rejects mismatched sources, malformed archives, incorrect block hashes and existing output files.
-5. Use **Save checkpoint** to keep a small editable copy. Use **Open project** or **Restore checkpoint** to resume, then **Select original .3ds** to reattach the exact original by SHA-256. Keep the original image even after making a test build.
+5. Use **Save checkpoint** to keep a small editable copy. Select the same original ROM, then choose **Open project** or **Restore checkpoint**. Keep the original image even after making a test build.
 
 These projects contain a `project.mteproj` manifest with target `ctr-source` and a `data/cartridge.json` plan. The plan stores the source fingerprint, profile, optional English label and sparse overrides keyed by number. It contains no ROM, game code, save data or filesystem paths. Map editing extracts local game files into `MapWork/`. Checkpoints omit that folder and include `data/field.mted` if present, plus layouts, palettes and converted tilesets saved directly under `layouts/`. Those changes can include game-derived data. Keep them private and use this version or later to restore them. Keep these projects, backups and exported images out of source control.
 

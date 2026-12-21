@@ -1,7 +1,7 @@
 extends SceneTree
 ## Editor and packer tests. Optional arguments are a private MTB1 library
 ## and a comma-separated list of expected IDs for the 256 raw masks.
-const Studio = preload("res://mte/studio.tscn")
+const Studio = preload("res://tests/studio_fixture.gd")
 const Context = preload("res://mte/context.gd")
 const Store = preload("res://mte/project_store.gd")
 const Build = preload("res://mte/independent_build.gd")
