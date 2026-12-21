@@ -6,5 +6,6 @@
 !/.gitignore
 !/README.md
 
-# This encrypted archive is already published. Keep all other local assets ignored.
+# These encrypted archives are already published. Keep all other local assets ignored.
 !/GFX/NPCs/Professors/Oak-Overworld.zip
+!/GFX/Battlers/Species/Kotora/KC-Battler-Kotora.zip
