@@ -97,7 +97,9 @@ func test_atlas() -> void:
 
 func test_model_limits(dir: String) -> void:
 	var path := dir.path_join("limits.glb")
-	for example in [[9186,112,true],[12288,128,true],[12289,128,false],[12288,129,false]]:
+	# Cover the previous boundary, large ORAS rigs and the unsigned byte limit.
+	for example in [[9186,112,true],[12288,128,true],[1,129,true],[7712,165,true],
+			[1,228,true],[12288,256,true],[12289,256,false],[1,257,false]]:
 		var faces: int = example[0]
 		var joints: int = example[1]
 		triangle(path,["01_Idle_A"],faces,joints)
@@ -114,7 +116,13 @@ func test_model_limits(dir: String) -> void:
 		if not check(not model.is_empty(),label+" "+art.error): continue
 		check(model.faces.size()==faces*16 and rig.names.size()==joints,label)
 		check(rig.influences.size()==faces*24 and joints-1 in [rig.influences[1],rig.influences[9],rig.influences[17]],"Last joint index")
-		check(rig.write(StreamPeerBuffer.new(),model,1,[]),rig.error)
+		var packet := StreamPeerBuffer.new()
+		if check(rig.write(packet,model,1,[]),rig.error):
+			var block := packet.data_array
+			check(block.decode_u32(4)==joints and block.decode_u32(8)==1,"Full rig count in "+label)
+			var offset := 12+faces*24
+			var samples := block.decode_u32(offset+4)
+			check(samples==4 and block.size()==offset+8+samples*joints*48,"Full matrix stride in "+label)
 	DirAccess.remove_absolute(path)
 
 func test_partners(dir: String) -> void:

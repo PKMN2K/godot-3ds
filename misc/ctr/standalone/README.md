@@ -130,7 +130,7 @@ python3 misc/ctr/standalone/tests/large_cia.py --verify /tmp/cove-large.cia
 
 ### Standalone model limits
 
-Each GLB can contain up to 12,288 triangles across 16 surfaces. Animated models use one armature with up to 128 bones and four joint weights per vertex. Existing smaller models keep their file format. For assets above the previous 8,192-triangle or 96-bone limits, use an editor and a standalone 3DS runtime built from the updated sources together.
+Each GLB can contain up to 12,288 triangles across 16 surfaces. Animated models use one armature with up to 256 bones and four joint weights per vertex. Existing smaller models keep their file format. Use matching editor and standalone 3DS runtime builds for rigs over 128 bones. Joint indices run from 0 to 255. Each active lane keeps 48 KiB of streamed poses, enough for eight samples at 128 bones or four at 256.
 
 The 100,000-triangle active scene budget still applies. The compiler counts the seven largest partner meshes along with field geometry. Test the busiest scene with the full team and check texture and world memory separately.
 

@@ -32,7 +32,8 @@
 #define TRAINER_DATA_H
 
 // Match the standalone GLB and action limits in motion_data.gd.
-#define TRAINER_BONES 128
+#define TRAINER_BONES 256
+_Static_assert(TRAINER_BONES <= UINT8_MAX + 1, "Influence joint indices must fit in one byte.");
 #define MODEL_TRIANGLES 12288
 // First PB section of a/0/0/8. A partner and its trainer have separate
 // namespaces, even when their source GLB happens to be the same file.

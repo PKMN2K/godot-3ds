@@ -7,7 +7,8 @@ const PLAYER := ["Idle","Walk","Run","Battle entrance","Mach Bike","Acro Bike","
 const NPC := ["Idle","Conversation","Battle entrance","Walk"]
 const MAX_FRAMES := 301
 # Match the standalone reader in trainer_data.h.
-const MAX_BONES := 128
+# One byte per joint index covers 0 through 255, including the largest ORAS rigs.
+const MAX_BONES := 256
 const MAX_TRIANGLES := 12288
 
 # Numbered PB battle slots. Do not treat Amie, field or reference actions as

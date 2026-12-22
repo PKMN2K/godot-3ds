@@ -34,11 +34,14 @@
 // One small window per active lane keeps interpolated poses contiguous
 // even when two consecutive samples straddle a content boundary.
 static const float *pose_window(int id, int slot, int first) {
-	enum { WINDOW = 8 };
+	// Keep the existing 48 KiB per lane. Large rigs cache fewer samples,
+	// including the next sample needed for interpolation across a page.
+	enum { WINDOW = 8, WINDOW_JOINTS = 1024 };
+	_Static_assert(WINDOW_JOINTS >= TRAINER_BONES * 2, "Two poses must fit in a window.");
 	typedef struct {
 		const TrainerClip *clip;
 		int first, end;
-		float values[WINDOW * TRAINER_BONES * 12];
+		float values[WINDOW_JOINTS * 12];
 	} Window;
 	static Window windows[LANES];
 	static int next;
@@ -62,7 +65,8 @@ static const float *pose_window(int id, int slot, int first) {
 	next = (next + 1) % LANES;
 	w->clip = NULL;
 	w->first = first;
-	w->end = min2(clip->samples, first + WINDOW);
+	int frames = min2(WINDOW, WINDOW_JOINTS / rig->bones);
+	w->end = min2(clip->samples, first + frames);
 	int n = (w->end - first) * stride;
 	if (!stream_read(partner_data[id].clip[slot] + first * stride * sizeof(float), w->values, n * sizeof(float))) {
 		return NULL;

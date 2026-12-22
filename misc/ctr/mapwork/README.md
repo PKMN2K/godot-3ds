@@ -195,7 +195,7 @@ For a rig with hand attachment joints, keep the same names in the GLB and the ac
 
 Check the landing and the return to Surf in a fresh 3DS build. The animation preview shows the trainer alone.
 
-Use one armature with 1–128 bones, up to four weights per vertex, and up to 12,288 triangles. Skin every visible mesh to the same armature. Export an upright model facing positive Z, with the feet at ground level. Apply object transforms before rigging. Keep movement in place. Use matching local bone transforms, scale and joint names for .blend and .p3a actions. The editor does not automatically retarget different rigs or solve external IK constraints.
+Use one armature with 1–256 bones, up to four weights per vertex, and up to 12,288 triangles. Skin every visible mesh to the same armature. Export an upright model facing positive Z, with the feet at ground level. Apply object transforms before rigging. Keep movement in place. Use matching local bone transforms, scale and joint names for .blend and .p3a actions. The editor does not automatically retarget different rigs or solve external IK constraints.
 
 A standalone action allows up to 301 samples at 30 fps (10 seconds). The clip picker reads up to 64 embedded bone animations of at most 10 seconds. Other actions can be shortened in Blender or Animation Studio. Both builds stream the weights and poses. Each bone adds 48 bytes per sample to the stored action. A clear slot falls back to the default model or another available movement clip. Rebuild as .cia to play the result.
 
@@ -336,7 +336,7 @@ Use a GLB with the finished paint in the embedded base colour texture, smooth ve
 
 Open **Assets → Game artwork**. Assign a self-contained textured GLB to a partner and set its **Battle size** under **Database → Pokémon → Stats & abilities**. Check its entrance and position in both singles and doubles. Long tails and raised ears can change the framing.
 
-For animated partners, export a GLB with a single armature, embedded textures and separate skeletal actions. Use up to 128 bones, four weights per vertex, 16 surfaces, 12,288 triangles and 10 seconds per action. Keep the GLB under 16 MiB. Bake constraints into joint tracks. Check that the first and last keys export at the intended times. The builder samples both endpoints at 30 Hz.
+For animated partners, export a GLB with a single armature, embedded textures and separate skeletal actions. Use up to 256 bones, four weights per vertex, 16 surfaces, 12,288 triangles and 10 seconds per action. Keep the GLB under 16 MiB. Bake constraints into joint tracks. Check that the first and last keys export at the intended times. The builder samples both endpoints at 30 Hz.
 
 Select **Partner** and import the GLB. **Use battle animations** turns on for a new assignment with a rig and a recognized idle. Hover over the count to check the detected names. For a previously assigned model, enable the box manually. Save settings, rebuild the image and test both screens in Azahar. The editor thumbnail and menu portraits stay static. Clear the box to keep just the mesh.
 
