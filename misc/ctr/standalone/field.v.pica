@@ -1,9 +1,11 @@
 ; Coordinates are in local space. The first matrix places a reusable mesh
 ; in the world and the second projects that world onto the rotated upper LCD.
-.fvec model[3], camera[4], tint, paint
+.fvec model[3], camera[4], tint, paint, maps[3]
 .constf unit(0.0, 1.0, 0.00392156863, 0.0)
 .out pos position
 .out uv texcoord0
+.out uv1 texcoord1
+.out uv2 texcoord2
 .out col color
 .proc main
     ; paint.xy unpack a signed hull offset, zero for ordinary geometry.
@@ -19,8 +21,13 @@
     dp4 pos.y, camera[1], r1
     dp4 pos.z, camera[2], r1
     dp4 pos.w, camera[3], r1
-    mov uv.xy, v1
-    mov uv.zw, unit.xyxy
+    ; Native battlers use three independent scale and offset pairs.
+    mul r4.xy, maps[0], v1
+    add uv.xy, maps[0].zwzw, r4
+    mul r4.xy, maps[1], v1
+    add uv1.xy, maps[1].zwzw, r4
+    mul r4.xy, maps[2], v1
+    add uv2.xy, maps[2].zwzw, r4
     ; paint.zw select vertex shading, original pigment or carbon ink.
     mul r2.xyz, paint.zzzz, v2
     add r2.xyz, paint.wwww, r2

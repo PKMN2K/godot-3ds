@@ -123,7 +123,7 @@ static void arena_scene(int start, float t, uint32_t ground) {
 	sendBatch(start, &paper);
 	for (int k = 0; k < LANES; k++) {
 		if (scale[k] > .01f) {
-			companion(unit_at(k)->p.id, poses[k], x[k], y[k], z[k], angle[k], scale[k]);
+			companion(unit_at(k)->p.id, unit_at(k)->p.training.shiny, poses[k], x[k], y[k], z[k], angle[k], scale[k]);
 		}
 	}
 	draw_impacts();

@@ -974,8 +974,8 @@ static void blit(Pixel *dst, int id, int x, int y, int w, int h) {
 	}
 }
 static float depth[400 * 240];
-static void rasterize(Pixel *dst, int id, int x, int y, int scale, int dir) {
-	if (!id || (id > art_count && !load_art(id))) {
+static void rasterize(Pixel *dst, int id, int x, int y, int scale, int dir, bool shiny) {
+	if (!id || (id > art_count && !load_art(id, shiny))) {
 		return;
 	}
 	const Art *a = art + id;
@@ -1076,26 +1076,27 @@ typedef struct {
 static Pose poses[16];
 static Pixel scratch[400 * 240];
 static unsigned next_pose;
-static void model(Pixel *dst, int id, int x, int y, int scale, int dir) {
+static void model(Pixel *dst, int id, int x, int y, int scale, int dir, bool shiny) {
+	int cache_id = shiny ? -id : id;
 	if (!art[id].count || scale > 118) {
-		rasterize(dst, id, x, y, scale, dir);
+		rasterize(dst, id, x, y, scale, dir, shiny);
 		return;
 	}
 	int pivot = scale / 2 + 2, base = scale * 11 / 10 + 2, w = 2 * pivot + 1, h = base + scale * 3 / 10 + 3;
 	Pose *pose = NULL;
 	for (int n = 0; n < 16; n++) {
-		if (poses[n].id == id && poses[n].scale == scale && poses[n].dir == dir) {
+		if (poses[n].id == cache_id && poses[n].scale == scale && poses[n].dir == dir) {
 			pose = poses + n;
 			break;
 		}
 	}
 	if (!pose) {
 		pose = poses + (next_pose++ % 16);
-		pose->id = id;
+		pose->id = cache_id;
 		pose->scale = scale;
 		pose->dir = dir;
 		memset(scratch, 0, w * 240 * sizeof(Pixel));
-		rasterize(scratch, id, pivot, base, scale, dir);
+		rasterize(scratch, id, pivot, base, scale, dir, shiny);
 		for (int i = 0; i < w; i++) {
 			for (int j = 0; j < h; j++) {
 				pose->pixels[i * h + j] = scratch[lcd_index(i, j)];
@@ -1114,9 +1115,9 @@ static void model(Pixel *dst, int id, int x, int y, int scale, int dir) {
 		}
 	}
 }
-static void creature(Pixel *dst, int id, int x, int y, int size) {
+static void creature(Pixel *dst, int id, int x, int y, int size, bool shiny = false) {
 	if (species[id].art) {
-		model(dst, species[id].art, x, y, size, -1);
+		model(dst, species[id].art, x, y, size, -1, shiny);
 		return;
 	}
 	int u = max2(1, size / 16);
@@ -2268,7 +2269,7 @@ static void nav(void) {
 			: travel == 3															? (acro_bike ? "ACRO BIKE" : "MACH BIKE")
 																					: "PARTNER";
 	center(bottom, 239, 42, frame < field_until ? ability_of(&lead)->name : status, 1, CYAN, 19);
-	creature(bottom, lead.id, 239, 103, 52);
+	creature(bottom, lead.id, 239, 103, 52, lead.training.shiny);
 	center(bottom, 239, 115, smon->name, 2, WHITE, 11);
 	snprintf(s, sizeof s, "Lv %d    %d / %d HP", lead.level, lead.hp, ceiling_hp(&lead));
 	center(bottom, 239, 143, s, 1, GOLD, 22);
@@ -2427,7 +2428,7 @@ static void landing(void) {
 	center(top, 200, 140, maps[home].name, 1, CYAN, 48);
 	rect(bottom, 0, 0, 320, 240, NIGHT);
 	center(bottom, 160, 24, "YOUR FIRST PARTNER", 1, MINT, 36);
-	creature(bottom, lead.id, 160, 115, 82);
+	creature(bottom, lead.id, 160, 115, 82, lead.training.shiny);
 	center(bottom, 160, 132, species[lead.id].name, 2, WHITE, 24);
 	if (!ui_put(bottom, UI_START, 0, 179)) {
 		panel(bottom, 14, 171, 140, 46, MINT);
@@ -2483,7 +2484,7 @@ static void inventory(void) {
 		const Species *mon = species + p->id;
 		if (ui_put(top, UI_PARTY_TOP, 0, 0)) {
 			showHud = true;
-			creature(top, p->id, 200, 141, 118);
+			creature(top, p->id, 200, 141, 118, p->training.shiny);
 			panel(top, 32, 190, 336, 34, NIGHT);
 			snprintf(s, sizeof s, "%.18s   Lv %d", mon->name, p->level);
 			center(top, 200, 200, s, 2, WHITE, 27);

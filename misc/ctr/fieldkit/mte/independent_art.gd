@@ -1,5 +1,6 @@
 extends RefCounted
 ## The editor and the native packer read only project-local data.
+const Battler = preload("battler_materials.gd")
 const Motion = preload("motion_data.gd")
 const Context = preload("context.gd")
 const Project = preload("independent.gd")
@@ -152,15 +153,20 @@ func glb_bytes(data: PackedByteArray, rig = null, preview := "", painted := fals
 				titles.append(title)
 				var slot := Motion.battle_slot(title)
 				if slot: actions[slot] = title
+	var materials := Battler.extract(data,info,surfaces)
 	node.free()
+	if materials.has("error"):
+		return _fail(materials.error)
 	if surfaces.is_empty() or surfaces.size() > 16:
 		return _fail("Use 1 to 16 triangle surfaces per GLB.")
 	var side := 1 if surfaces.size() == 1 else (2 if surfaces.size() <= 4 else 4)
 	if painted: side=4
 	var cells := _paint_cells(surfaces) if painted else {}
+	var alternate := {} if materials.is_empty() else Battler.portrait_images(info,state,surfaces.size())
 	var filled := {}
 	var ink := PackedInt32Array()
 	var tex := Image.create(side*128,side*128,false,Image.FORMAT_RGBA8)
+	var shiny := Image.create(side*128,side*128,false,Image.FORMAT_RGBA8) if not alternate.is_empty() else null
 	var low := Vector3(INF,INF,INF)
 	var high := -low
 	var points := PackedFloat32Array()
@@ -177,7 +183,9 @@ func glb_bytes(data: PackedByteArray, rig = null, preview := "", painted := fals
 				color = mat.albedo_color
 				if mat.albedo_texture:
 					image = mat.albedo_texture.get_image()
-			if image and not image.is_empty():
+			if not materials.is_empty() and Battler.portrait_mask(materials.data,index):
+				tex.fill_rect(cell,Color.TRANSPARENT)
+			elif image and not image.is_empty():
 				if image.is_compressed() and image.decompress() != OK:
 					return _fail("Use an uncompressed base-color texture.")
 				image.convert(Image.FORMAT_RGBA8)
@@ -185,6 +193,14 @@ func glb_bytes(data: PackedByteArray, rig = null, preview := "", painted := fals
 				tex.blit_rect(image,Rect2i(Vector2i.ZERO,cell.size),cell.position)
 			else:
 				tex.fill_rect(cell,color)
+			if shiny:
+				if alternate.has(index):
+					var image2: Image = alternate[index].duplicate()
+					image2.convert(Image.FORMAT_RGBA8)
+					image2.resize(cell.size.x,cell.size.y,Image.INTERPOLATE_LANCZOS if painted else Image.INTERPOLATE_BILINEAR)
+					shiny.blit_rect(image2,Rect2i(Vector2i.ZERO,cell.size),cell.position)
+				else:
+					shiny.blit_rect(tex,cell,cell.position)
 		var normals = surface.arrays[Mesh.ARRAY_NORMAL]
 		var normal_matrix := Basis.IDENTITY
 		if painted and normals!=null:
@@ -232,7 +248,8 @@ func glb_bytes(data: PackedByteArray, rig = null, preview := "", painted := fals
 	var npc_duplicates := {}
 	var hero := Motion.player_clips(titles,false,player_duplicates)
 	var npc := Motion.player_clips(titles,true,npc_duplicates)
-	return {"name":"GLB","ink":ink,"actions":actions,"player_clips":hero,"npc_clips":npc,"player_duplicates":player_duplicates,"npc_duplicates":npc_duplicates,"low":low,"size":high-low,"faces":points,"tex":tex}
+	if shiny: materials.portrait=shiny
+	return {"name":"GLB","materials":materials,"ink":ink,"actions":actions,"player_clips":hero,"npc_clips":npc,"player_duplicates":player_duplicates,"npc_duplicates":npc_duplicates,"low":low,"size":high-low,"faces":points,"tex":tex}
 
 func _collect(node: Node, parent: Transform3D, list: Array) -> void:
 	if node is Node3D:

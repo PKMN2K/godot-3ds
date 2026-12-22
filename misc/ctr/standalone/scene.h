@@ -58,7 +58,7 @@ typedef struct {
 
 static C3D_RenderTarget *screen;
 static shaderProgram_s shader;
-static int locModel, locCamera, locTint, locPaint;
+static int locModel, locCamera, locTint, locPaint, locUV;
 static float cameraLens;
 static WorldVertex *stream;
 static int cursor3d, staticEnd, vertexLimit;
@@ -166,7 +166,7 @@ static int graphics_init(void) {
 	if (!C3D_Init(0x80000)) {
 		return 0;
 	}
-	screen = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24);
+	screen = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
 	if (!screen) {
 		return 0;
 	}
@@ -183,7 +183,8 @@ static int graphics_init(void) {
 	locCamera = shaderInstanceGetUniformLocation(shader.vertexShader, "camera");
 	locTint = shaderInstanceGetUniformLocation(shader.vertexShader, "tint");
 	locPaint = shaderInstanceGetUniformLocation(shader.vertexShader, "paint");
-	if (locModel < 0 || locCamera < 0 || locTint < 0 || locPaint < 0) {
+	locUV = shaderInstanceGetUniformLocation(shader.vertexShader, "maps");
+	if (locUV < 0 || locModel < 0 || locCamera < 0 || locTint < 0 || locPaint < 0) {
 		return 0;
 	}
 	stream = static_cast<WorldVertex *>(linearAlloc(CAPACITY * sizeof(WorldVertex)));
@@ -209,6 +210,9 @@ static int graphics_init(void) {
 	C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
 	C3D_CullFace(GPU_CULL_NONE);
 	C3D_AlphaTest(true, GPU_GREATER, 10);
+	for (int i = 0; i < 3; ++i) {
+		C3D_FVUnifSet(GPU_VERTEX_SHADER, locUV + i, 1, 1, 0, 0);
+	}
 	return paged_world || prepare_meshes();
 }
 static inline void uniform(int id, float x, float y, float z, float w) {
@@ -899,6 +903,7 @@ static void bike_transform(float x, float y, float z, float yaw, float scale, fl
 	uniform(locModel + 2, -scale * b * c, -scale * (b * s * front + a * up), scale * (a * front - b * s * up), z - b * s * h + a * d);
 }
 #define TRAINER_SCALE 1.54f
+#include "battler_render.h"
 #include "trainer_skin.h"
 static int field_clip(const TrainerMotion *rig, bool hero, bool speaking) {
 	int slot = speaking ? 2 : 1;
@@ -1727,9 +1732,19 @@ static float unit(float t) {
 }
 #include "battle_motion.h"
 // Creatures without assigned art have a small procedural model of their own.
-static void companion(int index, BattlePose pose, float x, float y, float z, float angle, float size) {
+static void companion(int index, bool shiny, BattlePose pose, float x, float y, float z, float angle, float size) {
 	int id = species[index].art;
 	if (id) {
+		if (Battler::active[id]) {
+			int start = pose.slot ? skin_vertices(id, pose.slot, pose.sample) : meshes[id].start;
+			if (start < 0) {
+				stream_error = true;
+				return;
+			}
+			transform(x, y, z, angle, size);
+			Battler::render(id, start, pose.slot, pose.sample, shiny, x, y, z, angle, size);
+			return;
+		}
 		if (pose.slot && draw_skinned(id, pose.slot, pose.sample, x, y, z, angle, size)) {
 			return;
 		}
@@ -1891,6 +1906,7 @@ static void drop_partners(void) {
 	for (int i = 0; i < LANES; i++) {
 		int id = previous[i];
 		if (id) {
+			Battler::release(id);
 			release_mesh(id);
 			motions[id].weights = NULL;
 			previous[i] = 0;
@@ -1955,7 +1971,7 @@ static bool prepare_partners(bool group, int near_id, int far_id) {
 			return false;
 		}
 		previous[i] = id;
-		if (!load_art(id) || !prepare_mesh(id, NULL)) {
+		if (!load_art(id) || !prepare_mesh(id, partner_data[id].material_bytes ? &paper : NULL) || !Battler::prepare(id)) {
 			drop_partners();
 			return false;
 		}
@@ -2193,10 +2209,10 @@ static void duel_scene(void) {
 		return;
 	}
 	if (ally > .01f) {
-		companion(thrower->id, near_pose, px, py, pz, player_yaw, body_scale(thrower->id) * ally);
+		companion(thrower->id, thrower->training.shiny, near_pose, px, py, pz, player_yaw, body_scale(thrower->id) * ally);
 	}
 	if (foe > .01f) {
-		companion(enemy.id, far_pose, fx, fy, fz, foe_yaw, body_scale(enemy.id) * foe);
+		companion(enemy.id, enemy.training.shiny, far_pose, fx, fy, fz, foe_yaw, body_scale(enemy.id) * foe);
 	}
 	draw_impacts();
 }

@@ -449,6 +449,36 @@ Standalone player slots 12–14 hold the Surf versions of cast, wait and bite. S
 
 Assign embedded clips from [Game artwork](../fieldkit/mte/README.md#test-battle-artwork). The compiler writes the same skin block for trainer P3A and partner GLB actions. Only an enabled `species:` binding sets the `animated` flag in the project. Art IDs are role-specific. A partner requires slot 1, accepts the listed battle slots and cannot contain a rod track. Older projects leave this flag unset. Rebuild with the matching runtime.
 
+#### Animated battler materials
+
+Use the matching Windows editor and ARM runtime. Extract the battler pack and assign its GLB under **Assets → Game artwork**. Select **Use battle animations**, save the assignment and rebuild either standalone CIA. Reassign older copies of a GLB to pick up a regenerated model. The game selects the palette from each combatant's shiny flag. It can show both colors of one species in the same battle. Touch-screen portraits use a separate static atlas for each palette.
+
+The optional `MTE_battler_materials` extension stores a binary buffer view inside the GLB. Standard viewers can still display the fallback mesh and skeletal clips. Viewers that support `KHR_materials_variants` can select **Shiny** for the main color maps. Those viewers and editor thumbnails do not play the MTE texture animations. A third-party GLB round trip may strip the extension.
+
+To regenerate one model, install Python 3, NumPy and Pillow. Use the extracted pack directory and the `oras_bch` reader folder from Blender ORAS. Keep a backup of the input.
+
+```sh
+python tools/battler_materials.py "/path/to/pack" updated.glb --reader "/path/to/oras_bch"
+```
+
+The exporter reads the matching GLB in `MTE/`, the working BCH in `ORAS/` and the original model and both texture banks in `ORAS/Source/`. Preserve the mesh, material and triangle order across the GLB and the working BCH. The exporter checks the source positions. A model with changed topology needs a matching base export first.
+
+The editor verifies the payload digest, surface names, triangle counts and clip lengths. In both MTEZ modes the partner flags indicate skeletal data (1), a BMT1 packet (2) and an alternate portrait atlas (4). Flags 0 and 1 retain their previous layout. The packet follows the portrait data and precedes joint weights. Only the active battlers need resident material tables. Texture banks load on demand.
+
+BMT1 stores per-corner coordinates and color, three texture units per surface, native texture data, render state and sampled UV offsets. The game uses the pose clock and holds each 30 Hz expression key until the next sample. A missing track keeps the material's base offset. Slot 8 is preserved for editing and excluded from battle playback. The renderer uses the project's lighting and ink, the exported texture stages and stencil volumes, and camera-facing quads for smoke emitters. Special geometry, particle motion and lighting can differ from the original game.
+
+Run the public checks from the repository root. For a private storage comparison, pass `-- /path/to/check-project` to the Godot command with only regenerated battler GLBs in its `models/` folder. The test compares the descriptors and payload bytes written in both modes.
+
+```sh
+c++ -std=c++17 misc/ctr/standalone/tests/battler_packet_test.cpp -o /tmp/battler-test
+/tmp/battler-test
+godot --headless --path misc/ctr/fieldkit --script res://tests/battler_materials_test.gd
+```
+
+For gameplay checks, follow the private procedure above. In both modes inspect the face during idle, an attack and a hit. Check that smoke leaves the face visible, flame stays attached through the pose and no stencil mask covers the touch-screen portrait. Compare a regular and shiny member of the same species, then return to the field to check that the texture state resets.
+
+#### Motion measurements
+
 To repeat the reference measurements, install Unicorn 2 and point the following command at your own decompressed USA Rev 2 ExeFS code, battle module and model GARC. The script reads one compressed bank at a time.
 
 ```sh

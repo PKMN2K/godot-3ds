@@ -275,6 +275,7 @@ EDITOR_FILES = {
     "mte/independent.gd",
     "mte/lua_editor.gd",
     "mte/lua_program.gd",
+    "mte/battler_materials.gd",
     "mte/independent_art.gd",
     "mte/gameplay_check.gd",
     "mte/ruby_terrain.gd",
@@ -373,6 +374,7 @@ def package(pory, godot, tools, output, jar, runtime):
     check_editor(ROOT.parent / "fieldkit")
     with ZipFile(output, "x", ZIP_DEFLATED) as out:
         out.write(runtime, "MTE-OR/ctr/mte.elf")
+        out.write(ROOT.parent / "standalone/tools/battler_materials.py", "MTE-OR/tools/battler_materials.py")
         out.write(lua, "MTE-OR/ctr/mte-lua.exe")
         out.write(ROOT.parent / "standalone" / "lua.txt", "MTE-OR/notices/lua.txt")
         include_bannertool(out, tools)

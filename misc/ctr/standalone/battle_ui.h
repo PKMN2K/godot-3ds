@@ -142,7 +142,7 @@ static void dex_page(int id, bool caught) {
 	}
 	panel(bottom, 17, 36, 80, 79, NIGHT);
 	if (owned || !ui_put(bottom, UI_UNKNOWN, 42, 60)) {
-		creature(bottom, id, 57, 99, 51);
+		creature(bottom, id, 57, 99, 51, caught && enemy.training.shiny);
 	}
 	if (ui_pixels[UI_DEX_BG]) {
 		panel(bottom, 103, 37, 202, 61, NIGHT);
@@ -242,15 +242,19 @@ static void combat_hud(void) {
 		dex_page(enemy.id, true);
 		return;
 	}
-	int id = phase == REWARDS && reward_index >= 0 && reward_index < team_size() ? roster.team[reward_index].id : phase == THROW || phase == REGISTER || phase == BREAK_OUT || phase == ARRIVE_FOE || phase == ARRIVE_NEXT ? enemy.id
-																																																						   : lead.id;
-	if (phase == ACT && activeSide >= 0) {
-		id = battler(activeSide)->id;
+	const Partner *subject = &lead;
+	if (phase == REWARDS && reward_index >= 0 && reward_index < team_size()) {
+		subject = roster.team + reward_index;
+	} else if (phase == THROW || phase == REGISTER || phase == BREAK_OUT || phase == ARRIVE_FOE || phase == ARRIVE_NEXT) {
+		subject = &enemy;
+	} else if (phase == ACT && activeSide >= 0) {
+		subject = battler(activeSide);
 	}
 	if (arena_active && fight.actor >= 0 && phase != THROW && phase != REGISTER && phase != REWARDS) {
-		id = unit_at(fight.actor)->p.id;
+		subject = &unit_at(fight.actor)->p;
 	}
-	creature(bottom, id, 160, species[id].art ? 105 : 119, 69);
+	int id = subject->id;
+	creature(bottom, id, 160, species[id].art ? 105 : 119, 69, subject->training.shiny);
 	center(bottom, 160, 133, feedback, strlen(feedback) <= 24 ? 2 : 1, WHITE, 49);
 	center(bottom, 160, 160, detail_line, 1, GOLD, 49);
 	if (phase == THROW) {

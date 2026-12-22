@@ -30,6 +30,7 @@
 
 #ifndef TRAINER_DATA_H
 #define TRAINER_DATA_H
+#include "battler_packet.h"
 
 // Match the standalone GLB and action limits in motion_data.gd.
 #define TRAINER_BONES 256
@@ -96,7 +97,9 @@ static TrainerMotion motions[ART_SLOTS];
 // Descriptors remain available for the camera and animation selector. The
 // meshes in a fight, a portrait and short pose windows are loaded on demand.
 typedef struct {
-	uint64_t start, weights, clip[MOTION_SLOTS];
+	uint64_t start, weights, clip[MOTION_SLOTS], material;
+	uint32_t material_bytes;
+	bool shiny_portrait;
 } PartnerData;
 static PartnerData partner_data[ART_SLOTS];
 
@@ -119,7 +122,26 @@ static int read_partners(void) {
 		}
 		packed->start = pos;
 		pos += pixel_bytes(a) + a->count * sizeof(Face);
-		if (!bounded(0, 1)) {
+		unsigned flags = bounded(0, 7);
+		packed->shiny_portrait = flags & 4;
+		if (packed->shiny_portrait) {
+			if (!(flags & 2)) {
+				return false;
+			}
+			pos += pixel_bytes(a);
+		}
+		if (flags & 2) {
+			if (!a->count) {
+				return false;
+			}
+			packed->material = pos;
+			packed->material_bytes = bounded(sizeof(Battler::Header), Battler::MAX_PACKET);
+			pos += packed->material_bytes;
+			if ((packed->material_bytes & 3) || pos > stream_size) {
+				return false;
+			}
+		}
+		if (!(flags & 1)) {
 			continue;
 		}
 		if (!a->count || word() != (unsigned)id) {
@@ -192,17 +214,21 @@ static const uint8_t *mesh_bytes(uint64_t offset, unsigned size, bool scenery_re
 	return buffer;
 }
 
-static bool load_art(int id) {
-	if (loaded_art == id) {
+static bool load_art(int id, bool shiny = false) {
+	static bool loaded_shiny;
+	shiny = shiny && partner_data[id].shiny_portrait;
+	if (loaded_art == id && loaded_shiny == shiny) {
 		return true;
 	}
 	Art *a = art + id;
-	const uint8_t *data = mesh_bytes(partner_data[id].start, pixel_bytes(a) + a->count * sizeof(Face), false);
+	unsigned face_bytes = a->count * sizeof(Face);
+	const uint8_t *data = mesh_bytes(partner_data[id].start + (shiny ? pixel_bytes(a) : 0), pixel_bytes(a) + face_bytes, false);
 	if (!data) {
 		return false;
 	}
-	a->pixels = (const Pixel *)data;
-	a->faces = (const Face *)(data + pixel_bytes(a));
+	a->pixels = (const Pixel *)(data + (shiny ? face_bytes : 0));
+	a->faces = (const Face *)(data + (shiny ? 0 : pixel_bytes(a)));
+	loaded_shiny = shiny;
 	loaded_art = id;
 	return true;
 }

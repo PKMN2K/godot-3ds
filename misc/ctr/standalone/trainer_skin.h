@@ -36,7 +36,8 @@
 static const float *pose_window(int id, int slot, int first) {
 	// Keep the existing 48 KiB per lane. Large rigs cache fewer samples,
 	// including the next sample needed for interpolation across a page.
-	enum { WINDOW = 8, WINDOW_JOINTS = 1024 };
+	enum { WINDOW = 8,
+		WINDOW_JOINTS = 1024 };
 	_Static_assert(WINDOW_JOINTS >= TRAINER_BONES * 2, "Two poses must fit in a window.");
 	typedef struct {
 		const TrainerClip *clip;
@@ -139,7 +140,24 @@ static int skin_vertices(int id, int slot, float sample) {
 				posed.z += w * (m[8] * normal.x + m[9] * normal.y + m[10] * normal.z);
 			}
 		}
-		vertex(q, src->u, src->v, art[id].custom == ART_PAINTED ? ink_vector(posed) : src->rgba);
+		uint32_t color = src->rgba;
+		if (art[id].custom == ART_PAINTED) {
+			color = (ink_vector(posed) & 0xffffff) | (src->rgba & 0xff000000);
+		}
+		vertex(q, src->u, src->v, color);
+	}
+	if (id < ART_SLOTS && Battler::active[id]) {
+		const Battler::View &view = Battler::active[id]->view;
+		int first = 0;
+		for (unsigned i = 0; i < view.h->surfaces; ++i) {
+			int end = first + view.surfaces[i].count;
+			if (view.surfaces[i].flags & Battler::EFFECT) {
+				for (int j = first; j < end; ++j) {
+					stream[start + j].rgba = view.corners[j].color;
+				}
+			}
+			first = end;
+		}
 	}
 	if (mode == BATTLE && skin_count < LANES) {
 		frame_skins[skin_count++] = (SkinRange){ clip, sample, start };

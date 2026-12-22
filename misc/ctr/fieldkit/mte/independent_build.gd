@@ -115,6 +115,21 @@ func _text(s) -> void:
 static func rgb565(c: Color) -> int:
 	return ((c.r8>>3)<<11) | ((c.g8>>2)<<5) | (c.b8>>3)
 
+static func _pixels(tex: Image, impact: int, ground: bool) -> PackedByteArray:
+	var width := tex.get_width()
+	var height := tex.get_height()
+	var total := width*height
+	var pixels := PackedByteArray()
+	pixels.resize((total*2+3)&~3)
+	for y in height:
+		for x in width:
+			var c := tex.get_pixel(x,y)
+			if impact>=0:
+				pixels.encode_u16((y*width+x)*2, (c.r8>>4)<<12 | (c.g8>>4)<<8 | (c.b8>>4)<<4 | (c.a8>>4))
+			else:
+				pixels.encode_u16((y*width+x)*2,0 if c.a < 0.45 and not ground else maxi(1,rgb565(c)))
+	return pixels
+
 func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact := -1, ruby_brush := false, ground_kind := 0, omit_pixels := false) -> bool:
 	var tex: Image = entry.tex
 	var mesh := entry.has("faces")
@@ -151,16 +166,7 @@ func _sprite(entry: Dictionary, ground: bool, cover: bool, custom: bool, impact 
 	else:
 		_word(4 if ruby_brush else (2+impact if impact>=0 else int(custom)))
 	if not omit_pixels:
-		var pixels := PackedByteArray()
-		pixels.resize((total*2+3)&~3)
-		for y in height:
-			for x in width:
-				var c := tex.get_pixel(x,y)
-				if impact>=0:
-					pixels.encode_u16((y*width+x)*2, (c.r8>>4)<<12 | (c.g8>>4)<<8 | (c.b8>>4)<<4 | (c.a8>>4))
-				else:
-					pixels.encode_u16((y*width+x)*2,0 if c.a < 0.45 and not ground else maxi(1,rgb565(c)))
-		buffer.put_data(pixels)
+		buffer.put_data(_pixels(tex,impact,ground))
 	if mesh:
 		var size: Vector3 = entry.size
 		var scale := 1024.0 / maxf(0.00001,maxf(size.x,maxf(size.y,size.z)))
@@ -203,12 +209,26 @@ func _partners(data: Dictionary, slots: Array) -> bool:
 		var sprite := buffer.data_array
 		buffer = world
 		counts.append(world_triangles)
-		textures.append(_texture_size(model))
+		var materials: Dictionary = model.get("materials",{})
+		textures.append(materials.get("budget",_texture_size(model)))
 		world_triangles = resident
 		if not ok: return false
 		buffer.put_data(sprite.slice(0,16))
 		if not large.append(sprite.slice(16)): return _fail(large.error)
-		_word(int(animated))
+		# Both MTEZ storage modes append the packet immediately after the
+		# fallback sprite. Flags 0 and 1 retain their original layout.
+		var portrait := materials.has("portrait")
+		_word(int(animated) | (2 if not materials.is_empty() else 0) | (4 if portrait else 0))
+		# [regular pixels][faces][shiny pixels] permits one read of either
+		# portrait with the same faces and no extra resident atlas.
+		if portrait and not large.append(_pixels(materials.portrait,-1,false)):
+			return _fail(large.error)
+		if not materials.is_empty():
+			var packet: PackedByteArray = materials.data
+			if animated and not Art.Battler.timing(packet,rig.actions):
+				return _fail(slot+": Material and skeletal samples differ.")
+			_word(packet.size())
+			if not large.append(packet): return _fail(large.error)
 		if animated and not rig.write(buffer,model,asset_ids[slot],[],large):
 			return _fail(slot+": "+rig.error)
 	counts.sort()
