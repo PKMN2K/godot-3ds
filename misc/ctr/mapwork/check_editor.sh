@@ -30,6 +30,13 @@ assert "play(top, bottom," in startup
 source = Path("fieldkit")
 dest = Path(sys.argv[1]) / "fieldkit"
 check_editor(source)
+# Reject mismatched GLB limits before shipping an editor and runtime together.
+motion = (source / "mte/motion_data.gd").read_text(encoding="utf-8")
+reader = Path("standalone/trainer_data.h").read_text(encoding="utf-8")
+limits = dict(re.findall(r"^const MAX_(BONES|TRIANGLES) := (\d+)$", motion, re.MULTILINE))
+for key, macro in (("BONES", "TRAINER_BONES"), ("TRIANGLES", "MODEL_TRIANGLES")):
+    assert f"#define {macro} {limits[key]}" in reader.splitlines(), f"Standalone {key} limit differs from the editor"
+
 # The ARM reader validates each ID and dimension. Reject catalog drift before packaging.
 slots = [json.loads(line.strip().rstrip(",")) for line in (source / "mte/ui_slots.gd").read_text(encoding="utf-8").splitlines() if line.strip().startswith('["or_')]
 header = Path("standalone/ui_slots.h").read_text(encoding="utf-8")
