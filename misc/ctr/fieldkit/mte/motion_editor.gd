@@ -120,7 +120,7 @@ func _refresh() -> void:
 		details.text = "Choose an existing trainer bank from the attached image. The male player uses overworld entry 172 (walk 3) and battle entry 27 (first send-out 7)."
 	else:
 		details.text = "Slots    •    "+"    /    ".join(Motion.PLAYER if key=="hero" else Motion.NPC)
-		details.text += "\nAssign a skinned GLB under Assets → Game artwork. Use up to 96 bones and 10 seconds per clip."
+		details.text += "\nAssign a skinned GLB under Assets → Game artwork. Use up to %d bones and 10 seconds per clip." % Motion.MAX_BONES
 	for path in Motion.files(Context.root):
 		if not path.get_file().begins_with(prefix): continue
 		var slot := Motion.parse_path(path)

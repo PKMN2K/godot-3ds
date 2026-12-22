@@ -194,8 +194,8 @@ func glb_bytes(data: PackedByteArray, rig = null, preview := "", painted := fals
 		var ids = surface.arrays[Mesh.ARRAY_INDEX]
 		var uv = surface.arrays[Mesh.ARRAY_TEX_UV]
 		var count: int = ids.size() if ids != null else verts.size()
-		if count % 3 or count / 3 + points.size() / 16 > 8192:
-			return _fail("Reduce the model to 8,192 triangles or fewer.")
+		if count % 3 or count / 3 + points.size() / 16 > Motion.MAX_TRIANGLES:
+			return _fail("Reduce the model to %d triangles or fewer." % Motion.MAX_TRIANGLES)
 		for face in range(0,count,3):
 			var tri: Array[Vector3] = []
 			for j in 3:

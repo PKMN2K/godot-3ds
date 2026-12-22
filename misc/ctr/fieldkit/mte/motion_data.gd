@@ -6,7 +6,9 @@ const FOLDER := "animations/mte"
 const PLAYER := ["Idle","Walk","Run","Battle entrance","Mach Bike","Acro Bike","Surf","Acro hop","Fishing cast","Fishing wait","Fishing bite","Surf cast","Surf wait","Surf bite","Sneak","Acro Bike wheelie","Acro Bike moving wheelie","Acro Bike bunny hop","Kyogre surface","Sharpedo surface","Wailmer surface","Custom Surf","Kyogre underwater","Sharpedo underwater","Dive"]
 const NPC := ["Idle","Conversation","Battle entrance","Walk"]
 const MAX_FRAMES := 301
-const MAX_BONES := 96
+# Match the standalone reader in trainer_data.h.
+const MAX_BONES := 128
+const MAX_TRIANGLES := 12288
 
 # Numbered PB battle slots. Do not treat Amie, field or reference actions as
 # combat clips just because they contain a number or the word "idle".

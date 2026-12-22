@@ -110,7 +110,7 @@ def standalone_exporter(text, change):
 LOCAL_RIG = """
 def trainer(rig):
     return (rig and rig.type == 'ARMATURE' and rig.users_scene
-            and 1 <= len(rig.data.bones) <= 96)
+            and 1 <= len(rig.data.bones) <= 128)
 
 
 def joints(rig):

@@ -513,7 +513,7 @@ static int load_world(void) {
 		Art *a = art + i;
 		a->w = bounded(1, 512);
 		a->h = bounded(1, 512);
-		a->count = bounded(0, 8192);
+		a->count = bounded(0, MODEL_TRIANGLES);
 		// Ruby brushes use the existing RGB565 layout. The entire fixed
 		// terrain range must opt in together, including on streamed maps.
 		int tag = bounded(0, ART_PAINTED + 6);
@@ -560,7 +560,7 @@ static int load_world(void) {
 		ObjectAsset *model = object_assets + i;
 		model->w = bounded(1, 512);
 		model->h = bounded(1, 512);
-		model->faces = bounded(1, 8192);
+		model->faces = bounded(1, MODEL_TRIANGLES);
 		model->material = bounded(0, i);
 		const ObjectAsset *source = object_assets + model->material;
 		if (failures || source->material != model->material || source->w != model->w || source->h != model->h) {

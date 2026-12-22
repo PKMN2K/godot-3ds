@@ -93,7 +93,7 @@ public final class TrainerActions {
 		count = slots().length;
 		pose = MotionData.read(model.resolve("rest.p3a")).retime(31, 30);
 		List<String> parents = Files.readAllLines(model.resolve("parents.txt"));
-		check(parents.size() == pose.tracks.size() && parents.size() <= 96, "Missing GLB joint hierarchy.");
+		check(parents.size() == pose.tracks.size() && parents.size() <= 128, "Missing GLB joint hierarchy.");
 		rig = new GfMotion.Skeleton(parents.size());
 		int i = 0;
 		for (var track : pose.tracks.entrySet()) {

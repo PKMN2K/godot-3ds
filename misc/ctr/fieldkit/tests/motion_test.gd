@@ -21,7 +21,7 @@ func check(test: bool, reason: String) -> bool:
 		printerr("FAIL ",reason)
 	return test
 
-func triangle(file: String, actions := []) -> void:
+func triangle(file: String, actions := [], triangles := 1, bones := 2) -> void:
 	var model := Node3D.new()
 	var rig := Skeleton3D.new()
 	rig.name="Rig"
@@ -31,6 +31,9 @@ func triangle(file: String, actions := []) -> void:
 	rig.add_bone("RHandEX")
 	rig.set_bone_parent(1,0)
 	rig.set_bone_rest(1,Transform3D(Basis.IDENTITY,Vector3.UP))
+	for i in range(2,bones):
+		rig.add_bone("Joint"+str(i))
+		rig.set_bone_parent(i,0)
 	rig.reset_bone_poses()
 	var instance := MeshInstance3D.new()
 	rig.add_child(instance)
@@ -40,8 +43,13 @@ func triangle(file: String, actions := []) -> void:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX]=PackedVector3Array([Vector3.LEFT,Vector3.UP,Vector3.RIGHT])
-	arrays[Mesh.ARRAY_BONES]=PackedInt32Array([0,0,0,0,1,0,0,0,0,1,0,0])
+	arrays[Mesh.ARRAY_BONES]=PackedInt32Array([0,0,0,0,1,0,0,0,0,bones-1,0,0])
 	arrays[Mesh.ARRAY_WEIGHTS]=PackedFloat32Array([1,0,0,0,1,0,0,0,0.5,0.5,0,0])
+	if triangles>1:
+		var indices := PackedInt32Array()
+		indices.resize(3*triangles)
+		for i in indices.size(): indices[i]=i%3
+		arrays[Mesh.ARRAY_INDEX]=indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	instance.mesh=mesh
@@ -87,8 +95,31 @@ func test_atlas() -> void:
 			used.append(cell)
 		if n==5: check(cells[material].size.x==256,"Largest surface lost detail")
 
+func test_model_limits(dir: String) -> void:
+	var path := dir.path_join("limits.glb")
+	for example in [[9186,112,true],[12288,128,true],[12289,128,false],[12288,129,false]]:
+		var faces: int = example[0]
+		var joints: int = example[1]
+		triangle(path,["01_Idle_A"],faces,joints)
+		var data := FileAccess.get_file_as_bytes(path)
+		var art := Rig.Art.new()
+		var rig := Rig.new()
+		rig.battle=true
+		var model := art.glb_bytes(data,rig,"",true)
+		var label := "%d faces and %d bones" % [faces,joints]
+		if not example[2]:
+			check(model.is_empty() and ("triangles" if faces>12288 else "bones") in art.error,label)
+			if faces>12288: check(art.glb_bytes(data).is_empty(),"Static triangle limit")
+			continue
+		if not check(not model.is_empty(),label+" "+art.error): continue
+		check(model.faces.size()==faces*16 and rig.names.size()==joints,label)
+		check(rig.influences.size()==faces*24 and joints-1 in [rig.influences[1],rig.influences[9],rig.influences[17]],"Last joint index")
+		check(rig.write(StreamPeerBuffer.new(),model,1,[]),rig.error)
+	DirAccess.remove_absolute(path)
+
 func test_partners(dir: String) -> void:
 	test_atlas()
+	test_model_limits(dir)
 	for example in [["00__01  Idle A",1],["Battle_009   •   Physical",9],["10_Double_Swipe",10],
 			["Special C",15],["Hit",17],["Faint",18],["RESET",0],["Amie_001_Idle",0],["26_Extra",0]]:
 		check(Motion.battle_slot(example[0])==example[1],"Battle action "+example[0])

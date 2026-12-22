@@ -55,8 +55,8 @@ func _bind(part: Dictionary, rig: Skeleton3D) -> bool:
 	var idx = arrays[Mesh.ARRAY_INDEX]
 	var size: int = arrays[Mesh.ARRAY_VERTEX].size()
 	var count: int = idx.size() if idx!=null else size
-	if bones==null or weights==null or bones.size()!=size*4 or weights.size()!=size*4 or count+influences.size()/8>24576:
-		return _fail("Use up to four weights per vertex and 8,192 triangles per model.")
+	if bones==null or weights==null or bones.size()!=size*4 or weights.size()!=size*4 or count+influences.size()/8>3*Motion.MAX_TRIANGLES:
+		return _fail("Use up to four weights per vertex and %d triangles per model." % Motion.MAX_TRIANGLES)
 	for i in count:
 		var vertex: int = idx[i] if idx!=null else i
 		if vertex<0 or vertex>=size: return _fail("Invalid skin vertex.")
@@ -81,7 +81,7 @@ func capture(node: Node3D, parts: Array, folder: String) -> bool:
 	var rigs := node.find_children("*","Skeleton3D",true,false)
 	if node is Skeleton3D: rigs.push_front(node)
 	if rigs.size()!=1 or not rigs[0].get_bone_count() or rigs[0].get_bone_count()>Motion.MAX_BONES:
-		return _fail("Use a GLB with one armature and 1–96 bones.")
+		return _fail("Use a GLB with one armature and 1–%d bones." % Motion.MAX_BONES)
 	var rig: Skeleton3D = rigs[0]
 	var parent: Node = rig
 	while parent:

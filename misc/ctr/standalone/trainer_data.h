@@ -31,7 +31,9 @@
 #ifndef TRAINER_DATA_H
 #define TRAINER_DATA_H
 
-#define TRAINER_BONES 96
+// Match the standalone GLB and action limits in motion_data.gd.
+#define TRAINER_BONES 128
+#define MODEL_TRIANGLES 12288
 // First PB section of a/0/0/8. A partner and its trainer have separate
 // namespaces, even when their source GLB happens to be the same file.
 enum { PET_IDLE = 1,
@@ -109,7 +111,7 @@ static int read_partners(void) {
 		PartnerData *packed = partner_data + id;
 		a->w = bounded(1, 512);
 		a->h = bounded(1, 512);
-		a->count = bounded(0, 8192);
+		a->count = bounded(0, MODEL_TRIANGLES);
 		a->custom = bounded(1, ART_PAINTED);
 		if (a->custom != 1 && (a->custom != ART_PAINTED || !a->count)) {
 			return 0;
@@ -157,11 +159,16 @@ static const uint8_t *mesh_bytes(uint64_t offset, unsigned size, bool scenery_re
 	static uint8_t *buffer;
 	static uint64_t base;
 	static unsigned valid;
+	const unsigned capacity = 512 * 512 * 2 + MODEL_TRIANGLES * sizeof(Face);
+	if (size > capacity) {
+		stream_error = true;
+		return NULL;
+	}
 	if (offset >= base && offset + size <= base + valid) {
 		return buffer + (unsigned)(offset - base);
 	}
 	if (!buffer) {
-		buffer = static_cast<uint8_t *>(malloc(512 * 512 * 2 + 8192 * sizeof(Face)));
+		buffer = static_cast<uint8_t *>(malloc(capacity));
 		if (!buffer) {
 			stream_error = true;
 			return NULL;

@@ -1903,6 +1903,7 @@ static void drop_partners(void) {
 static bool prepare_partners(bool group, int near_id, int far_id) {
 	static int end;
 	static Influence *weights;
+	static unsigned capacity;
 	int ids[LANES] = { 0 };
 	if (group) {
 		for (int k = 0; k < LANES; k++) {
@@ -1927,11 +1928,21 @@ static bool prepare_partners(bool group, int near_id, int far_id) {
 		return true;
 	}
 	drop_partners();
-	if (!weights) {
-		weights = static_cast<Influence *>(malloc(LANES * 3 * 8192 * sizeof(Influence)));
-		if (!weights) {
+	// Reserve weights for the distinct animated meshes in this battle.
+	// Grow only after releasing every reference to the old storage.
+	unsigned needed = 0;
+	for (int id : ids) {
+		if (id && motions[id].bones) {
+			needed += 3 * art[id].count;
+		}
+	}
+	if (needed > capacity) {
+		Influence *next = static_cast<Influence *>(realloc(weights, needed * sizeof(Influence)));
+		if (!next) {
 			return false;
 		}
+		weights = next;
+		capacity = needed;
 	}
 	unsigned used = 0;
 	for (int i = 0; i < LANES; i++) {
@@ -1939,7 +1950,13 @@ static bool prepare_partners(bool group, int near_id, int far_id) {
 		if (!id) {
 			continue;
 		}
-		if (id <= art_count || !load_art(id) || !prepare_mesh(id, NULL)) {
+		if (id <= art_count) {
+			drop_partners();
+			return false;
+		}
+		previous[i] = id;
+		if (!load_art(id) || !prepare_mesh(id, NULL)) {
+			drop_partners();
 			return false;
 		}
 		TrainerMotion *rig = motions + id;
@@ -1948,12 +1965,12 @@ static bool prepare_partners(bool group, int near_id, int far_id) {
 		}
 		int n = 3 * art[id].count;
 		if (!stream_read(partner_data[id].weights, weights + used, n * sizeof(Influence)) || !valid_weights(weights + used, n, rig->bones)) {
+			drop_partners();
 			return false;
 		}
 		rig->weights = weights + used;
 		used += n;
 	}
-	memcpy(previous, ids, sizeof ids);
 	end = cursor3d;
 	partners_ready = true;
 	return true;

@@ -128,6 +128,12 @@ python3 misc/ctr/standalone/tests/large_cia.py --over-4-gib
 python3 misc/ctr/standalone/tests/large_cia.py --verify /tmp/cove-large.cia
 ```
 
+### Standalone model limits
+
+Each GLB can contain up to 12,288 triangles across 16 surfaces. Animated models use one armature with up to 128 bones and four joint weights per vertex. Existing smaller models keep their file format. For assets above the previous 8,192-triangle or 96-bone limits, use an editor and a standalone 3DS runtime built from the updated sources together.
+
+The 100,000-triangle active scene budget still applies. The compiler counts the seven largest partner meshes along with field geometry. Test the busiest scene with the full team and check texture and world memory separately.
+
 ### Rendering and battle tests
 
 The upper display uses citro3d and a PICA200 vertex program for perspective, texture mapping and depth testing in the field and in battles. The runtime reuses imported meshes, batches small terrain tiles and generates the default characters and scenery in 3D. The editor thumbnail and lower LCD remain 2D. An assigned image is a flat surface. Use GLB or a converted mesh for volume. Hold L or R to orbit and tap the partner portrait for the next camera angle. L and R together reset north.
