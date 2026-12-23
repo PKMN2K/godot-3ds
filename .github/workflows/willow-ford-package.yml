@@ -1,0 +1,34 @@
+name: Package the Willow Ford download
+on:
+  push:
+    branches: [willow-ford-demo]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'PKMN2K/godot-farlath' && github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Join the encrypted parts and verify the complete ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init --quiet --bare "$RUNNER_TEMP/parts"
+          git --git-dir="$RUNNER_TEMP/parts" fetch --quiet --depth=1 --no-tags https://github.com/PKMN2K/godot-farlath.git "$GITHUB_SHA"
+          for n in $(seq -w 001 030); do
+            git --git-dir="$RUNNER_TEMP/parts" cat-file blob "$GITHUB_SHA:Garnet-Jade-Willow-Ford.zip.$n"
+          done > Garnet-Jade-Willow-Ford.zip
+          echo 'cd6f0279593f52f57d2682820721ed9de0c3af42b4c53d133d84e45d71c7f2d5  Garnet-Jade-Willow-Ford.zip' | sha256sum --check
+      - name: Attach the encrypted archive to the demo prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create willow-ford-demo-v1 Garnet-Jade-Willow-Ford.zip \
+            --repo PKMN2K/godot-farlath --target "$GITHUB_SHA" \
+            --title 'Willow Ford walking demo' --prerelease --latest=false \
+            --notes 'Download the password-protected ZIP under Assets. Extract the CCI using the project password and open it in Azahar. The complete ZIP has SHA-256 `cd6f0279593f52f57d2682820721ed9de0c3af42b4c53d133d84e45d71c7f2d5`.'

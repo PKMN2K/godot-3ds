@@ -1,0 +1,24 @@
+WILLOW FORD WALKING DEMO
+
+This folder contains one password-protected ZIP split into 30 numbered parts.
+Keep all parts in the same folder with their original names.
+
+If you downloaded the whole folder as a ZIP, extract that outer ZIP first.
+Open Garnet-Jade-Willow-Ford.zip.001 with a split-archive extractor.
+Enter the project password to extract the game. If your app joins the
+parts into a ZIP first, open that ZIP and enter the password.
+
+Alternatively, join the parts on a computer. From this folder, run one
+of the following commands, then extract the resulting ZIP with 7-Zip.
+
+Windows Command Prompt
+copy /b Garnet-Jade-Willow-Ford.zip.0?? Garnet-Jade-Willow-Ford.zip
+
+macOS or Linux
+cat Garnet-Jade-Willow-Ford.zip.0?? > Garnet-Jade-Willow-Ford.zip
+
+Open the .cci file in Azahar. Choose an edition with Left or Right on the
+title screen, then press START. See Start.txt for the full controls.
+
+SHA-256 of the joined encrypted ZIP
+cd6f0279593f52f57d2682820721ed9de0c3af42b4c53d133d84e45d71c7f2d5
