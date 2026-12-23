@@ -548,6 +548,9 @@ func _run_compiler(job: Callable, caption: String) -> bool:
 	large_progress.borderless = true
 	add_child(large_progress)
 	large_progress.popup_centered(Vector2i(554,130))
+	# Keep the project locked through the initiating menu signal even when a
+	# small map finishes measuring while the progress dialog is being built.
+	await get_tree().process_frame
 	while large_job.is_alive(): await get_tree().process_frame
 	var result = large_job.wait_to_finish()
 	large_progress.hide()
@@ -672,6 +675,9 @@ func _show_page(page: String, force := false) -> void:
 			workspace = CardEditor.new()
 			workspace.project_created.connect(_reset_session)
 			workspace.view_changed.connect(_card_view)
+			workspace.maps.rooms_requested.connect(func():
+				_open_world("zones")
+				if is_instance_valid(zones): zones._rooms())
 			workspace.built.connect(_built)
 			workspace.import_failed.connect(_import_failed, CONNECT_DEFERRED)
 		"opening":

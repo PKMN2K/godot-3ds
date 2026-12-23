@@ -2,6 +2,7 @@ extends VBoxContainer
 ## Source-backed map browser. Editing, preview and compilation use the same
 ## Porymap3D window and project-local RomFS.
 signal action(mode: String, args: Array)
+signal rooms_requested
 
 const GUIDES := {
 	"maps":"Open a map. Choose Terrain to adjust tiles or Design map to paint a layout. Press F3 to preview the game model before compiling.",
@@ -21,6 +22,7 @@ var added := CheckBox.new()
 var count := Label.new()
 var list := Tree.new()
 var edit := Button.new()
+var rooms := Button.new()
 var zones := []
 var selected := 6
 
@@ -56,6 +58,9 @@ func _ready() -> void:
 	edit.pressed.connect(_open)
 	edit.custom_minimum_size.y = 38
 	actions.add_child(edit)
+	rooms.text = "Rooms & caves…"
+	rooms.pressed.connect(func(): rooms_requested.emit())
+	actions.add_child(rooms)
 	var sync := Button.new()
 	sync.text = "Sync changes"
 	sync.pressed.connect(func(): action.emit("sync", []))
@@ -109,6 +114,7 @@ func _filter() -> void:
 		visible_count += 1
 	count.text = "  %d of %d maps  " % [visible_count, zones.size()]
 	edit.disabled = not pick
+	rooms.disabled = not pick
 	if pick:
 		selected = pick.get_metadata(0)
 		pick.select(0)

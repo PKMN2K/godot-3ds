@@ -18,7 +18,7 @@ import ctrmap.formats.tilemap.TilePalette;
  */
 public final class BlenderTiles {
 	private static final TilePalette[] ROLES = { null, TilePalette.GRASS, TilePalette.PATH, TilePalette.TALL_GRASS,
-		TilePalette.SAND, TilePalette.WATER, TilePalette.WALKWAY, TilePalette.ROCK, TilePalette.INDOOR };
+		TilePalette.SAND, TilePalette.WATER, TilePalette.WALKWAY, TilePalette.ROCK, TilePalette.INDOOR, TilePalette.CAVE };
 	private static final int LIMIT = 4 << 20;
 	private static final Map<Path, BlenderTiles> cache = new HashMap<>();
 	public final String id;
@@ -185,7 +185,7 @@ public final class BlenderTiles {
 		}
 	}
 	// Share the standalone painter's mask convention. Only complete,
-	// labelled sets of PATH meshes participate, independently per library.
+	// labeled sets of PATH meshes participate, independently per library.
 	private void registerRoads() throws IOException {
 		if (brushes.size() < 47)
 			return;

@@ -14,6 +14,7 @@ const Art = preload("independent_art.gd")
 const Scenery = preload("res://addons/map_painter/scenery.gd")
 const FPS40_MAGIC := 0x3034544d # MT40, optional render cap before UI and world data.
 const OBJECT_MAGIC := 0x4f45544d # MTEO, optional paged scenery and 10-bit event references.
+var room_models := {}
 var object_ids := {}
 var object_sizes := {}
 var object_format := false
@@ -279,7 +280,7 @@ func _art(data: Dictionary,species: Dictionary,maps: Dictionary) -> bool:
 	for slot in entries:
 		var entry: Dictionary
 		if data.assets.has(slot):
-			entry = art.resolve(data.assets[slot],slot)
+			entry = room_models[slot] if room_models.has(slot) else art.resolve(data.assets[slot],slot)
 			if entry.is_empty():
 				return _fail(slot+": "+art.error)
 		else:
@@ -320,7 +321,7 @@ func _object_library(assets: Dictionary) -> bool:
 	for slot in object_ids:
 		if not assets.has(slot): return _fail("Missing object "+slot)
 		var binding: Dictionary = assets[slot]
-		var entry := source.resolve(binding,slot)
+		var entry: Dictionary = room_models[slot] if room_models.has(slot) else source.resolve(binding,slot)
 		if not entry.has("faces"): return _fail(binding.label+" • "+source.error)
 		if entry.has("role"): entry = Art.ground_region(entry)
 		var saved := buffer
@@ -728,6 +729,14 @@ func _compile_world(stream: Large) -> bool:
 		var issue:=preload("ruby_terrain.gd").verify(data)
 		if issue: return _fail(issue)
 	var maps := Context.read_table("maps")
+	room_models.clear()
+	var rooms
+	for row in maps.values():
+		if not row.has("rooms"): continue
+		if not rooms: rooms = preload("res://addons/map_painter/room_bake.gd").new()
+		var problem: String = rooms.expand(row,data.assets)
+		if problem: return _fail(row.name+" • "+problem)
+	if rooms: room_models = rooms.models
 	object_ids.clear()
 	object_sizes.clear()
 	object_format = false

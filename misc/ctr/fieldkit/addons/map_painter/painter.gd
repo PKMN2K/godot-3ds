@@ -301,6 +301,7 @@ func _sidebar(parent: Node) -> void:
 	var standalone := not Context.root.is_empty() and Context.read_table("adventure").has("standalone")
 	terrain_tab = _toggle(bar, "Terrain", true, _set_tab.bind(false))
 	if standalone:
+		_button(stack,"Rooms & caves…",_rooms,"Draw a floor plan, furnish a room or carve a tunnel.")
 		object_tab = _toggle(bar, "Objects", false, _set_tab.bind(false,true))
 		object_tab.size_flags_horizontal = SIZE_EXPAND_FILL
 		choose_button = _button(stack,"Choose objects…",_choose_objects,"Choose up to 256 objects and set footprints for this map.")
@@ -683,6 +684,9 @@ func _new_dialog() -> void:
 	layout_picker.add_item("Blank meadow")
 	layout_picker.add_item("Crossroads")
 	layout_picker.add_item("River and bridge")
+	if climate:
+		layout_picker.add_item("Indoor")
+		layout_picker.add_item("Cave / Dungeon")
 	list.add_child(layout_picker)
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 10)
@@ -735,14 +739,35 @@ func _create() -> void:
 				encounters = m.encounters
 				break
 	doc.begin(board.id, [id])
-	doc.maps[id] = Brush.make_map(title_text, int(w_entry.value), int(h_entry.value), layout_picker.selected, encounters)
+	var environment := maxi(0,layout_picker.selected-2)
+	doc.maps[id] = Brush.make_map(title_text, int(w_entry.value), int(h_entry.value), 0 if environment else layout_picker.selected, [] if environment else encounters)
 	doc.maps[id].world = {"adaptive":true}
+	Zones.set_environment(doc.maps[id],environment)
 	doc.finish()
 	creation.hide()
 	_set_tab(false)
 	_show_map(id)
 	_edited()
 	notify("New map ready. Add a warp from another map to reach it in the game.")
+	if environment: _rooms()
+
+func _rooms() -> void:
+	board.end_stroke()
+	if board.map.is_empty(): return
+	var editor := preload("room_editor.gd").new()
+	add_child(editor)
+	var value: Dictionary = board.map.get("rooms",{})
+	if not value: value = Zones.Rooms.make(Brush.bounds(board.map).size,1)
+	editor.open(board.map,value,_apply_room)
+
+func _apply_room(value: Dictionary, _compile: bool) -> String:
+	var candidate := board.map.duplicate(true)
+	candidate.rooms = value
+	var assets: Dictionary = Context.read_table("adventure").standalone.assets.duplicate()
+	var issue := preload("room_bake.gd").new().expand(candidate.duplicate(true),assets)
+	if issue: return issue
+	_apply(board.id,{board.id:candidate})
+	return ""
 
 
 func _check_map() -> void:

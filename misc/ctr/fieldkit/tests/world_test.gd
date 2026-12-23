@@ -63,7 +63,7 @@ func run() -> void:
 	panel.fields.name.text = "Cedar Hall"
 	panel.fields.width.value = 14
 	panel.fields.height.value = 14
-	panel.fields.indoor.button_pressed = true
+	panel.fields.environment.select(1)
 	panel.fields.link.button_pressed = true
 	panel.fields.ay.value = 8
 	panel.fields.bx.value = 7

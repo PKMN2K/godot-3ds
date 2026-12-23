@@ -15,6 +15,9 @@ OBJECTS := $(addprefix build/c3d-,$(addsuffix .o,$(MODULES))) \
            $(addprefix build/driver-,$(addsuffix .o,$(DRIVERS))) build/shader.o \
            build/cfgu.o build/dsp.o build/ndsp.o build/ndsp-channel.o build/ndsp-filter.o
 
+# Match app.ld's 4 KiB segments even on toolchains with 64 KiB pages.
+# makerom needs separate executable, read-only and writable loads.
+CIA_LINK := -Wl,-z,max-page-size=4096,-z,separate-code
 PLAY_SOURCE := game.cpp
 APP_DIR := build
 
@@ -24,7 +27,7 @@ all: sdk build/field.shbin build/lua-arm.o build/mte-lua
 	$(MAKE) -C $(DUAL) build/app.elf PLAY=../standalone/$(PLAY_SOURCE) \
 		PLAYFLAGS="-x c++ -std=gnu++20 -fno-exceptions -fno-rtti -fno-threadsafe-statics" \
 		CPPFLAGS="-I../standalone/build/citro3d/include -I../standalone/$(LUA)" \
-		EXTRA="../standalone/build/lua-arm.o -Wl,--defsym=__exidx_start=0,--defsym=__exidx_end=0 -Wl,--wrap=__system_allocateHeaps -Wl,--whole-archive ../standalone/build/renderer.a -Wl,--no-whole-archive"
+		EXTRA="$(CIA_LINK) ../standalone/build/lua-arm.o -Wl,--defsym=__exidx_start=0,--defsym=__exidx_end=0 -Wl,--wrap=__system_allocateHeaps -Wl,--whole-archive ../standalone/build/renderer.a -Wl,--no-whole-archive"
 	cp $(DUAL)/build/app.elf $(APP_DIR)/mte.elf
 
 # Keep the diagnostic runtime separate from anything used by Studio.

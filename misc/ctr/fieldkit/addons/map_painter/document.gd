@@ -6,6 +6,7 @@ extends RefCounted
 const Records = preload("../field_guide/records.gd")
 const Scenery = preload("scenery.gd")
 const Brush = preload("brush.gd")
+const Rooms = preload("room_plan.gd")
 const LAYERS := {"ground": ".gpscwb", "detail": "." + Brush.DETAIL, "block": ".#"}
 const RADIUS := 0.32
 const HISTORY_LIMIT := 48
@@ -173,14 +174,20 @@ static func free_at(map: Dictionary, point: Vector2) -> bool:
 		if event.kind != "warp" and point.distance_to(Vector2(event.at[0], event.at[1])) < 0.75:
 			return false
 	var paint: Dictionary = map.get("paint", {})
-	if paint.is_empty():
+	if paint.is_empty() and not map.has("rooms"):
 		return true
 	var local := point - area.position
 	for z in range(floori(local.y - RADIUS), floori(local.y + RADIUS) + 1):
 		for x in range(floori(local.x - RADIUS), floori(local.x + RADIUS) + 1):
 			if x < 0 or z < 0 or x >= area.size.x or z >= area.size.y or not _touches(local, Rect2(x, z, 1, 1)):
 				continue
+			var covered := false
+			if map.has("rooms"):
+				var p := Vector2i(x,z)
+				if Rooms.solid(map.rooms,p): return false
+				covered = Rooms.tile(map.rooms,p) in Rooms.FLOORS
 			for layer in LAYERS:
+				if layer=="ground" and covered: continue
 				if paint.has(layer) and Brush.Terrain.base(paint[layer][z][x]) in "wtrf#^v<>|-":
 					return false
 	return true
@@ -231,6 +238,9 @@ static func _structure(table: Dictionary) -> String:
 			if record.has("lua"):
 				var issue := preload("res://mte/lua_program.gd").source_error(record.lua)
 				if issue: return str(id)+" • "+issue
+		if row.has("rooms"):
+			var problem := Rooms.validate(row.rooms,Brush.bounds(row).size)
+			if problem: return "%s • %s" % [id,problem]
 		if not row.has("paint"):
 			continue
 		if not row.paint is Dictionary:
@@ -307,6 +317,8 @@ func validate() -> String:
 		return problem
 	for id in maps:
 		var row: Dictionary = maps[id]
+		problem = Rooms.check_row(row)
+		if problem: return row.name+" • "+problem
 		# Field Guide checks references against disk. Here gates can point to
 		# another new map in this same transaction, so check them in memory.
 		var copy := row.duplicate(true)

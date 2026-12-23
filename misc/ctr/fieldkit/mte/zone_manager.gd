@@ -5,6 +5,8 @@ signal job(operation: String, arguments: Array, keep: String, view: String)
 signal route(command: String, key: String)
 signal changed_view(view: String, key: String)
 const TilePicker = preload("zone_tiles.gd")
+const RoomEditor = preload("res://addons/map_painter/room_editor.gd")
+const Bake = preload("res://addons/map_painter/room_bake.gd")
 const Z = preload("zone_data.gd")
 const Context = preload("context.gd")
 const Nav = preload("navigation.gd")
@@ -363,10 +365,68 @@ func _go(cmd: String, key: String) -> void:
 		return
 	route.emit(cmd,key)
 
+func _room_plan(id: String) -> Dictionary:
+	var dims: Vector2i = rows[id].size
+	if native: return Bake.read_plan(Context.root,id,dims,1)
+	return doc.maps[id].get("rooms",{})
+
+func _rooms() -> void:
+	if dirty:
+		info.text = "Save or revert the map settings first."
+		return
+	var size_in_tiles: Vector2i = rows[current].size
+	if size_in_tiles.x<1 or size_in_tiles.y<1 or size_in_tiles.x>320 or size_in_tiles.y>320:
+		info.text = "Select a map up to 8 × 8 regions."
+		return
+	var plan := _room_plan(current)
+	var row: Dictionary
+	if native:
+		if not plan:
+			info.text = "This room plan is invalid or the layout size has changed."
+			return
+		row = Z.Brush.make_map(rows[current].name,size_in_tiles.x,size_in_tiles.y,0,[])
+		row.spawn = [-1,-1]
+		for link in rows[current].doors:
+			var pos = link.split(",")
+			row.events.append({"kind":"warp","at":[int(pos[0])+.5,int(pos[1])+.5]})
+	else:
+		row = doc.maps[current]
+		if not plan: plan = Z.Rooms.make(size_in_tiles,1)
+	var editor := RoomEditor.new()
+	add_child(editor)
+	editor.open(row,plan,_apply_rooms,current if native else "")
+
+func _apply_rooms(plan: Dictionary, compile: bool) -> String:
+	var bake := Bake.new()
+	if native:
+		var issue := Bake.save_plan(Context.root,current,plan)
+		if issue or not compile: return issue
+		issue = bake.stage(Context.root,current,plan,rows[current].size)
+		if issue: return issue
+		_send("rooms",[current,rows[current].data[1],plan.get("base","-")],current)
+		return ""
+	var before: Dictionary = doc.maps[current]
+	var candidate := before.duplicate(true)
+	candidate.rooms = plan
+	var assets: Dictionary = Context.read_table("adventure").standalone.assets.duplicate()
+	var problem := bake.expand(candidate.duplicate(true),assets)
+	if problem: return problem
+	doc.maps[current] = candidate
+	problem = doc.save()
+	if problem:
+		doc.maps[current] = before
+		return problem
+	_read_maps()
+	info.text = "Room plan saved."
+	return ""
+
 func _tools() -> void:
 	var links := _row(form)
 	for pair in [["maps","Terrain & 3D"],["encounters","Wild encounters"],["events","Events"],["map_music","Music"],["tiles","Tilesets & objects"]]:
 		_button(links,pair[1],_go.bind(pair[0],current))
+	var room_tools := _row(form)
+	_button(room_tools,"Rooms & caves…",_rooms)
+	_button(room_tools,"Add linked floor…",_add_floor)
 	if native:
 		_hint("In Design map, press F3 for a 3D preview. Save and close the workshop to sync edits.")
 
@@ -585,9 +645,9 @@ func _new(r: Dictionary) -> void:
 	var line := _row(form,"Regions" if native else "Tiles")
 	for k in ["width","height"]:
 		_spin(line,k,k.capitalize(),1 if native else 40,8 if native else 256,1 if native else 4)
+	_choice("environment","Environment",Z.Rooms.MODES,0)
 	if not native:
 		_group({"group":r.group if r.group else r.name})
-		_check(_row(form),"indoor","Start with an indoor floor",false)
 	var link := _check(_row(form),"link","Add a two-way door from the selected map",false)
 	var start := form.get_child_count()
 	_coords("",true)
@@ -595,6 +655,69 @@ func _new(r: Dictionary) -> void:
 		var item := form.get_child(i)
 		item.hide()
 		link.toggled.connect(item.set_visible)
+
+func _unlinked(id: String, value: Dictionary, direction: String) -> Array:
+	var exits := {}
+	for door in rows[id].doors:
+		var fields_at = door.split(",")
+		exits[Vector2i(int(fields_at[0]),int(fields_at[1]))] = true
+	var points := []
+	for p in Z.Rooms.stairs(value):
+		if Z.Rooms.tile(value,p)!=direction or exits.has(p): continue
+		var below: Vector2i = p+Vector2i.DOWN
+		if Z.Rooms.inside(value,below) and not Z.Rooms.solid(value,below) and not exits.has(below):
+			points.append(p)
+	return points
+
+func _add_floor() -> void:
+	if dirty:
+		info.text = "Save or revert first."
+		return
+	var plan := _room_plan(current)
+	if plan:
+		for direction in ["u","v"]:
+			var points := _unlinked(current,plan,direction)
+			if not points: continue
+			var p: Vector2i = points[0]
+			var dims: Vector2i = rows[current].size
+			show_page("new_map")
+			fields.environment.select(int(plan.mode))
+			fields.name.text = rows[current].name.left(50)+(" Upper" if direction=="u" else " Lower")
+			fields.width.value = dims.x/40 if native else dims.x
+			fields.height.value = dims.y/40 if native else dims.y
+			fields.link.button_pressed = true
+			for k in ["a","b"]:
+				fields[k+"x"].value = p.x
+				fields[k+"y"].value = p.y
+			_edit()
+			info.text = "Stairs at %s. Rename the new floor as needed. Create map adds the return stairs and both exits."%p
+			return
+	info.text = "Paint an unused staircase with a clear tile below it, then save the plan."
+
+func _return_stair() -> String:
+	if not _get_value("link") or not _get_value("environment"): return ""
+	var plan := _room_plan(current)
+	if not plan: return ""
+	var code := Z.Rooms.tile(plan,Vector2i(_get_value("ax"),_get_value("ay")))
+	return {"u":"v","v":"u"}.get(code,"")
+
+func _match_stairs() -> void:
+	var other: String = _get_value("target")
+	var first := _room_plan(current)
+	var second := _room_plan(other)
+	if first and second:
+		for pair in [["u","v"],["v","u"]]:
+			var a := _unlinked(current,first,pair[0])
+			var b := _unlinked(other,second,pair[1])
+			if a and b:
+				for key in ["a","b"]:
+					var p: Vector2i = a[0] if key=="a" else b[0]
+					fields[key+"x"].value = p.x
+					fields[key+"y"].value = p.y
+					if native: fields[key+"z"].value = 0
+				info.text = "Matched stairs at %s and %s. Check the selection and connect both ways."%[a[0],b[0]]
+				return
+	info.text = "Paint an up stair on one floor and a down stair on the other. Keep the next tile south clear."
 
 func _connections(r: Dictionary) -> void:
 	if rows.size()>1:
@@ -604,6 +727,8 @@ func _connections(r: Dictionary) -> void:
 		destination_hint = ""
 		_choice("target","Destination",choices,target)
 		_coords(target,false)
+		_button(_row(form),"Match unlinked stairs",_match_stairs)
+		_hint("Choose a floor as the destination. Match up and down stairs, then save both directions together.")
 	else:
 		save_button.hide()
 		_hint("Create another map to connect it here.")
@@ -785,6 +910,9 @@ func _native_save() -> void:
 		var args := [current,_get_value("name"),_get_value("width"),_get_value("height")]
 		if _get_value("link"):
 			for key in ["ax","ay","bx","by"]: args.append(_get_value(key))
+		if _get_value("environment"):
+			var stair := _return_stair()
+			args.append(str(_get_value("environment"))+(":"+stair if stair else ""))
 		_send("new",args,str(rows.size()))
 	else:
 		var v := r.duplicate()
@@ -821,9 +949,15 @@ func save() -> void:
 	else:
 		var target := ""
 		if page=="new_map":
-			target = Z.create(doc.maps,_get_value("name"),_get_value("width"),_get_value("height"),_get_value("group"),_get_value("indoor"))
+			target = Z.create(doc.maps,_get_value("name"),_get_value("width"),_get_value("height"),_get_value("group"),false,_get_value("environment"))
 			if not target: err = "This project has reached the 4,096 map limit." if doc.maps.size()>=Z.MAX_MAPS else "Choose a valid map name and size."
-			else: next = target
+			else:
+				next = target
+				var stair := _return_stair()
+				if stair:
+					var at := Vector2i(_get_value("bx"),_get_value("by"))
+					err = Z.Rooms.landing(doc.maps[target].rooms,at,stair)
+					doc.maps[target].spawn = [at.x+.5,at.y+1.5]
 		else: target = _get_value("target")
 		if not err and (page=="connections" or _get_value("link")):
 			err = Z.connect_pair(doc.maps,current,Vector2i(_get_value("ax"),_get_value("ay")),target,Vector2i(_get_value("bx"),_get_value("by")))

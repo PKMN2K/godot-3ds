@@ -274,7 +274,7 @@ func create(dest: String, title: String) -> bool:
 
 static func _layout(path: String) -> bool:
 	var file := path.get_file()
-	if path != "layouts/" + file or file.begins_with(".") or not file.is_valid_filename() or file.get_extension().to_lower() not in ["p3l", "p3t", "mtetiles"]:
+	if path != "layouts/" + file or file.begins_with(".") or not file.is_valid_filename() or file.get_extension().to_lower() not in ["p3l", "p3t", "mtetiles", "mteroom"]:
 		return false
 	if file.get_extension().to_lower() == "mtetiles":
 		var digest := file.trim_prefix("blender-").trim_suffix(".mtetiles")
@@ -371,7 +371,7 @@ func pack(path: String) -> bool:
 		if layouts:
 			var names := {}
 			for name in layouts.get_files():
-				if name.get_extension().to_lower() not in ["p3l", "p3t", "mtetiles"]:
+				if name.get_extension().to_lower() not in ["p3l", "p3t", "mtetiles", "mteroom"]:
 					continue
 				if layouts.is_link(name) or not _layout("layouts/" + name) or names.has(name.to_lower()) or files.size() >= MAX_FILES:
 					return _fail("Invalid, linked or duplicate layout file " + name)

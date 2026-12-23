@@ -4,6 +4,7 @@ extends RefCounted
 const Rules = preload("pokemon_rules.gd")
 const Document = preload("res://addons/map_painter/document.gd")
 const Brush = preload("res://addons/map_painter/brush.gd")
+const Rooms = preload("res://addons/map_painter/room_plan.gd")
 const MAX_MAPS := 4096
 const PAGE_SIZE := 64
 const LIGHT := ["Daylight","Sunset","Moonlight","Cavern","Warm interior"]
@@ -72,7 +73,17 @@ static func write(out: StreamPeerBuffer, row: Dictionary, indices: Dictionary, i
 	for key in ["group","entry_text","exit_text"]:
 		put_text.call(p[key])
 
-static func create(maps: Dictionary, title: String, width: int, height: int, group: String, indoor: bool) -> String:
+static func set_environment(row: Dictionary, mode: int) -> void:
+	if mode==0: return
+	var cave := mode==2
+	row.world.merge({"indoor":true,"cycle":false,"surf":cave,"light":3 if cave else 4,
+		"escape":cave,"battle":2 if cave else 3},true)
+	var dims := Brush.bounds(row).size
+	row.rooms = Rooms.make(dims,mode)
+	row.paint = {"ground":[]}
+	for y in dims.y: row.paint.ground.append("c".repeat(dims.x))
+
+static func create(maps: Dictionary, title: String, width: int, height: int, group: String, indoor: bool, environment := 0) -> String:
 	if maps.size()>=MAX_MAPS or title.strip_edges().is_empty() or title.length()>63 or width<4 or height<4 or width>256 or height>256:
 		return ""
 	var n := 1
@@ -81,10 +92,7 @@ static func create(maps: Dictionary, title: String, width: int, height: int, gro
 	var id := "zone_"+str(n)
 	var row := Brush.make_map(title.strip_edges(),width,height,0,[])
 	row.world = {"adaptive":true,"group":group,"indoor":indoor,"cycle":not indoor,"surf":not indoor,"light":4 if indoor else 0,"battle":3 if indoor else 0}
-	if indoor:
-		row.paint = {"ground":[]}
-		for y in height:
-			row.paint.ground.append("c".repeat(width))
+	set_environment(row,environment if environment else int(indoor))
 	maps[id] = row
 	return id
 

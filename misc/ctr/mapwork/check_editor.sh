@@ -71,7 +71,7 @@ c++ -std=c++17 -Wall -Wextra -Werror standalone/tests/battler_packet_test.cpp -o
 editor_check --import
 editor_check --quit-after 3
 mkdir -p "$work/fieldkit/tests"
-for name in ctr_source ctr_maps mte_project paint_tools paint_document terrain scenery opening standalone home_menu ui_art pokemon battle_database ability_rules motion battler_materials field_battle multi_battle evolution audio sound_banks world world_capacity navigation github_assets asset_backup project_open; do
+for name in ctr_source ctr_maps mte_project paint_tools paint_document terrain room scenery opening standalone home_menu ui_art pokemon battle_database ability_rules motion battler_materials field_battle multi_battle evolution audio sound_banks world world_capacity navigation github_assets asset_backup project_open; do
     file="tests/${name}_test.gd"
     cp "fieldkit/$file" "$work/fieldkit/$file"
     editor_check --script "res://$file"

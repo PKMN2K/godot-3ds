@@ -21,7 +21,9 @@ var focus := Vector3.ZERO
 var extent := Vector2.ZERO
 var tile_count := 0
 
-func open(row: Dictionary) -> void:
+var room_models := {}
+
+func open(row: Dictionary, native_preview := false) -> void:
 	title = row.name+"   ·   3D preview"
 	exclusive = true
 	transient = true
@@ -81,7 +83,7 @@ func open(row: Dictionary) -> void:
 		button.text = key
 		button.pressed.connect(_fit if key=="Fit" else queue_free)
 		bar.add_child(button)
-	_build(row)
+	_build(row,native_preview)
 	popup_centered_clamped(Vector2i(1040,622),0.91)
 	_fit.call_deferred()
 
@@ -118,6 +120,7 @@ func _asset(entry: Dictionary, ground: bool, scale_factor: float) -> Mesh:
 	var material := StandardMaterial3D.new()
 	material.albedo_texture = ImageTexture.create_from_image(entry.tex)
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.vertex_color_use_as_albedo = entry.has("room")
 	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	if not entry.has("faces"):
@@ -138,6 +141,7 @@ func _asset(entry: Dictionary, ground: bool, scale_factor: float) -> Mesh:
 	mesh.set_material(material)
 	for i in range(0,coords.size(),16):
 		for j in [i,i+5,i+10]:
+			if entry.has("room"): mesh.set_color(Color.WHITE*coords[i+15])
 			mesh.set_uv(Vector2(coords[j+3],coords[j+4]))
 			mesh.add_vertex(Vector3(coords[j]-dims.x*0.5,coords[j+1],coords[j+2]-dims.z*0.5)*factors)
 	mesh.generate_normals()
@@ -160,17 +164,26 @@ func _mesh(key: String) -> Mesh:
 	shape.material = mat
 	return shape
 
-func _build(row: Dictionary) -> void:
-	var assets: Dictionary = Context.read_table("adventure").get("standalone",{}).get("assets",{})
+func _build(row: Dictionary, native_preview := false) -> void:
+	var assets: Dictionary = {} if native_preview else Context.read_table("adventure").get("standalone",{}).get("assets",{})
 	var art := Art.new()
+	if row.has("rooms"):
+		row = row.duplicate(true)
+		assets = assets.duplicate()
+		var bake := preload("res://addons/map_painter/room_bake.gd").new()
+		var issue := bake.expand(row,assets,native_preview)
+		if issue:
+			title = issue
+			return
+		room_models = bake.models
 	for code in Brush.Terrain.used({"current":row}):
 		var key := Brush.Terrain.slot(code)
 		if not assets.has(key): continue
-		var entry := art.resolve(assets[key],key)
+		var entry: Dictionary = room_models[key] if room_models.has(key) else art.resolve(assets[key],key)
 		if not entry.is_empty(): models[code] = _asset(Art.ground_region(entry),true,1.0)
 	for key in assets:
 		if key!="hero" and not key.begins_with("actor:") and not key.begins_with("tile:"): continue
-		var entry := art.resolve(assets[key],key)
+		var entry: Dictionary = room_models[key] if room_models.has(key) else art.resolve(assets[key],key)
 		if entry.is_empty(): continue
 		var slot: String = key.right(1) if key.begins_with("tile:") else key
 		var floor_tile := slot in Brush.GROUND
@@ -222,7 +235,7 @@ func _build(row: Dictionary) -> void:
 						_add("x",p+Vector3(delta,0.18,delta),Vector3.ONE*0.34)
 	for key in Scenery.used(row):
 		if not assets.has(key): continue
-		var entry := art.resolve(assets[key],key)
+		var entry: Dictionary = room_models[key] if room_models.has(key) else art.resolve(assets[key],key)
 		if not entry.is_empty():
 			models[key] = _asset(entry,false,Scenery.scale_for(entry.size,row.scenery_palette[key]))
 		art.cache.clear()
@@ -249,7 +262,7 @@ func _build(row: Dictionary) -> void:
 		else: _add("actor",pt+Vector3.UP*0.6,Vector3(0.68,1.2,0.68))
 	var start := Vector3(row.spawn[0]-bounds.position.x,0,row.spawn[1]-bounds.position.y)
 	if models.has("hero"): _add("hero",start)
-	else: _add("spawn",start+Vector3.UP*0.66,Vector3(0.76,1.32,0.76))
+	elif not native_preview: _add("spawn",start+Vector3.UP*0.66,Vector3(0.76,1.32,0.76))
 	for key in groups:
 		var batch := MultiMeshInstance3D.new()
 		var mm := MultiMesh.new()

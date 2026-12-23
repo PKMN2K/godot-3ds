@@ -12,13 +12,14 @@ from pathlib import Path
 import bpy
 
 # Order is part of the MTB1 interchange format. Heights use Blender Z.
-KINDS = ("OBJECT", "GRASS", "PATH", "TALL_GRASS", "SAND", "WATER", "WALKWAY", "ROCK", "INDOOR")
+KINDS = ("OBJECT", "GRASS", "PATH", "TALL_GRASS", "SAND", "WATER", "WALKWAY", "ROCK", "INDOOR", "CAVE")
 WORDS = {
     "TALL_GRASS": ("tall grass", "tallgrass", "wild grass", "encounter"),
     "WATER": ("water", "river", "stream", "pond", "lake", "sea"),
     "WALKWAY": ("walkway", "boardwalk", "bridge", "plank"),
     "SAND": ("sand", "beach", "desert"),
     "PATH": ("path", "trail", "road", "brick", "pavers", "cobble", "stone path"),
+    "CAVE": ("cave floor", "cavern", "tunnel floor"),
     "INDOOR": ("floor", "indoor", "carpet"),
     "ROCK": ("wall", "blocked", "cliff"),
     "GRASS": ("grass", "lawn", "turf", "meadow", "ground", "field", "moss"),

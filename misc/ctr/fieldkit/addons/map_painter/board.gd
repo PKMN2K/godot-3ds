@@ -379,6 +379,8 @@ func _draw() -> void:
 			var detail := Brush.read(map, "detail", p)
 			if ground != "." or not backdrop:
 				Tiles.paint(self, "g" if ground == "." else ground, r, x * 159 + y)
+			if map.has("rooms"):
+				preload("room_plan.gd").draw_cell(self,map.rooms,p-area.position,r)
 			if detail != ".":
 				Tiles.paint(self, detail, r, x * 13 + y)
 			if Brush.read(map, "block", p) == "#":

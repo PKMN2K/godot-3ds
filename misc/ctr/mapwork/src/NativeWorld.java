@@ -216,6 +216,50 @@ final class NativeWorld {
 		return message;
 	}
 
+	// Set only environment defaults on a newly allocated zone. Keep the
+	// selected template's camera, lighting, encounter tables and scripts.
+	void newEnvironment(int id, boolean cave) throws Exception {
+		MasterTable table = MasterTable.read(ws);
+		try (WorkspaceUnit unit = WorkspaceUnit.begin("Set new map environment", ws)) {
+			ZO zone = new ZO(file(ZONE_DATA, id), ws);
+			String[] row = settings(id, new ZoneHeader(table.row(id), ws.game())).clone();
+			for (int i = 0; i < 2; i++) {
+				byte[] raw = i == 0 ? table.row(id) : zone.getFile(0);
+				ZoneHeader header = new ZoneHeader(raw, ws.game());
+				check(Arrays.equals(raw, header.assembleData()), "Cannot preserve the zone header.");
+				header.enableSkybox = false;
+				header.enableCycling = false;
+				header.enableFlyFrom = false;
+				header.enableEscapeRope = cave;
+				header.weather = 9;
+				if (i == 0) {
+					table.setRow(id, header.assembleData());
+					table.write();
+				} else {
+					zone.storeFile(0, header.assembleData());
+				}
+			}
+			row[4] = "1";
+			saveNotes(row);
+			unit.commit();
+		}
+	}
+
+	void checkRoom(int id, String revision, MapLayout layout) throws IOException {
+		byte[] container = read(ZONE_DATA, id);
+		check(stamp(MasterTable.read(ws), id, container).equals(revision), "The zone changed. Reopen the room painter.");
+		ZoneEntities events = new ZoneEntities(ContainerBytes.subfile(container, 1));
+		for (var placement : layout.objects) {
+			if (!(placement.e instanceof BlenderTiles.Brush b) || !b.solid)
+				continue;
+			int x = placement.tx, y = placement.ty;
+			for (var npc : events.npcs)
+				check(npc.xTile != x || npc.yTile != y, "Keep solid furniture clear of NPCs at " + x + ", " + y);
+			for (var door : events.warps)
+				check(door.x / 18 != x || (door.y / 18 != y && door.y / 18 + 1 != y), "Clear the doorway and approach at " + x + ", " + y);
+		}
+	}
+
 	private String properties(MasterTable table, int id, String[] a) throws Exception {
 		check(a.length == 24, "Incomplete map settings.");
 		String name = decode(a[7]).trim();

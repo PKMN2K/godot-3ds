@@ -5,7 +5,7 @@ extends RefCounted
 const BASES := "gpscwb"
 const FIRST := 0xe000
 const PER_BASE := 256
-const MTB_ROLES := ".gp.swb.c" # Props, tall grass and rocks use the detail layer.
+const MTB_ROLES := ".gp.swb.cc" # Props, tall grass and rocks use the detail layer.
 
 
 static func extra(code: String) -> bool:

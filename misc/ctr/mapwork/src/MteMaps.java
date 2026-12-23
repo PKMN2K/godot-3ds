@@ -203,6 +203,18 @@ public final class MteMaps {
 				int zone = Integer.parseInt(a[5]);
 				check(zone >= 0 && zone < MasterTable.read(ws).zones(), "Select an existing map.");
 				return ctrmap.humaninterface.MapTilesets.importKit(zone, Path.of(a[6]), ctrmap.BlenderTiles.executable()).summary();
+			case "rooms": {
+				check(a.length == 8 && !Files.exists(pending), "Sync pending changes first.");
+				int id = Integer.parseInt(a[5]);
+				check(id >= 0 && id < MasterTable.read(ws).zones(), "Select an existing zone.");
+				MapLayout design = RoomLayout.read(game.resolve("rooms-" + id + ".tsv"), layouts, a[7]);
+				new NativeWorld(ws, project).checkRoom(id, a[6], design);
+				Path result = layouts.resolve("Rooms-" + id + ".p3l");
+				check(!Files.isSymbolicLink(result) && !result.getFileName().toString().equalsIgnoreCase(a[7]), "Choose a separate base layout.");
+				design.write(result);
+				atomic(pending, new byte[] { 1 });
+				return compile(ws, id, result);
+			}
 			case "compile":
 				atomic(pending, new byte[] { 1 });
 				return compile(ws, Integer.parseInt(a[5]), Path.of(a[6]));
@@ -210,7 +222,11 @@ public final class MteMaps {
 				NewMapWizard.Options opts = new NewMapWizard.Options(Integer.parseInt(a[5]), a[6]);
 				opts.width = Integer.parseInt(a[7]);
 				opts.height = Integer.parseInt(a[8]);
-				if (a.length == 13) {
+				check(a.length == 9 || a.length == 10 || a.length == 13 || a.length == 14, "Invalid new map arguments.");
+				String preset = (a.length == 10 || a.length == 14) ? a[a.length - 1] : "0";
+				check(preset.matches("[012]") || (a.length == 14 && preset.matches("[12]:[uv]")), "Choose Outdoor, Indoor or Cave.");
+				int environment = preset.charAt(0) - '0';
+				if (a.length >= 13) {
 					opts.link = true;
 					opts.sourceX = Integer.parseInt(a[9]);
 					opts.sourceY = Integer.parseInt(a[10]);
@@ -219,6 +235,15 @@ public final class MteMaps {
 				}
 				atomic(pending, new byte[] { 1 });
 				NewMapWizard.Result r = NewMapWizard.create(ws, opts, Files.readAllBytes(game.resolve("ExeFS/code.bin")));
+				if (environment != 0) {
+					// The append moves the master table. Publish its new index before opening a second transaction.
+					pack(ws);
+					new NativeWorld(ws, project).newEnvironment(r.zone, environment == 2);
+					Path plan = layouts.resolve("zone-" + r.zone + ".mteroom");
+					String landing = preset.length() == 3 ? ",\"stair\":\"" + preset.charAt(2) + "\",\"x\":" + opts.targetX + ",\"y\":" + opts.targetY : "";
+					if (!Files.exists(plan, LinkOption.NOFOLLOW_LINKS))
+						atomic(plan, ("{\"mode\":" + environment + landing + "}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+				}
 				String message = sync(ws);
 				NewMapWizard.verifyPacked(ws, opts, r);
 				return "Created #" + r.zone + ". " + message;

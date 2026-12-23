@@ -72,8 +72,8 @@ func _run(args: PackedStringArray) -> String:
 		return "" if unpacked.ok else unpacked.message
 	if args.size() >= 4 and args[0] == "maps":
 		var mode := args[1]
-		if not ((mode in ["prepare", "sync"] and args.size() == 4) or (mode == "edit" and args.size() == 5) or (mode == "new" and args.size() in [8, 12]) or (mode in ["compile", "import-tiles"] and args.size() == 6)):
-			return "Use maps prepare|sync|edit|new|compile|import-tiles PROJECT SOURCE with the arguments in the guide."
+		if not ((mode in ["prepare", "sync"] and args.size() == 4) or (mode == "edit" and args.size() == 5) or (mode == "new" and args.size() in [8, 9, 12, 13]) or (mode == "rooms" and args.size()==7) or (mode in ["compile", "import-tiles"] and args.size() == 6)):
+			return "Use maps prepare|sync|edit|new|rooms|compile|import-tiles PROJECT SOURCE with the arguments in the guide."
 		if not store.activate(args[2]):
 			return store.error
 		if not store.is_card():
