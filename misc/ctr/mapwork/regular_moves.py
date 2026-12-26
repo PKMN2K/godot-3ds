@@ -238,7 +238,7 @@ def code_patch():
 # Native event registrations are keyed by move, independently of the WD routine field.
 # Route shared mechanisms via existing registrations, retaining the incoming move ID.
 # Protect covers only the shield portion of 661. No poison callback is implied.
-EVENTS = {660: 252, 661: 182, 662: 335, 663: 498, 669: 76, 677: 335, 681: 500, 706: 280, 717: 162}
+EVENTS = {660: 252, 661: 182, 662: 335, 663: 498, 669: 76, 674: 602, 677: 335, 681: 500, 706: 280, 717: 162}
 
 
 def battle_module(original, timelines):
