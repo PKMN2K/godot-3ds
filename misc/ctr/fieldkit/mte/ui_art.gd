@@ -14,6 +14,15 @@ const GROUPS := {
 	235:"Pokédex",243:"Field",244:"Field",245:"Pokédex",246:"Field",247:"World Map",
 	248:"Pokédex",249:"Field"
 }
+# Optional 3 x 4 lower-screen pages. Kept separate from cartridge texture IDs.
+const FIELD_PAGES := "field-book.png"
+const PAGE_SIZE := Vector2i(960,960)
+# Only a reviewed project ARM build may extend the standalone layout table.
+# Its bytes are input to makerom. The editor never executes a theme program.
+const PROGRAM := "field.arm"
+const PROGRAM_SHA256 := "3bc6690ae6a00fb6de176cedf429e5514ef539597597defdd56f5557f99a3c49"
+var field_program := PackedByteArray()
+var field_pages := PackedByteArray()
 var edits := {}
 var error := ""
 var skipped := 0
@@ -142,6 +151,11 @@ static func _limits(path: String) -> bool:
 		if pos>end: return false
 	return pos==end
 
+static func approved_program(bytes: PackedByteArray) -> bool:
+	if bytes.is_empty() or bytes.size()>MAX_PNG: return false
+	var digest := HashingContext.new()
+	return digest.start(HashingContext.HASH_SHA256)==OK and digest.update(bytes)==OK and digest.finish().hex_encode()==PROGRAM_SHA256
+
 func read_theme(path: String, importing := false) -> bool:
 	error = ""
 	skipped = 0
@@ -155,11 +169,29 @@ func read_theme(path: String, importing := false) -> bool:
 		return _fail("Wrong theme format or project target.")
 	var seen := {}
 	var draft := {}
+	var pages := PackedByteArray()
+	var arm := PackedByteArray()
 	var pixels := 0
 	var standalone := Slots.profile()
 	for name in names:
 		if name==marker and not seen.has(marker):
 			seen[marker] = true
+			continue
+		if name==PROGRAM and not source and not seen.has(name):
+			seen[name] = true
+			arm = z.read_file(name,true)
+			if not approved_program(arm):
+				z.close()
+				return _fail("Unknown or damaged field page program.")
+			continue
+		if name==FIELD_PAGES and not source and not seen.has(name):
+			seen[name] = true
+			pages = z.read_file(name,true)
+			if byte_size(pages)!=PAGE_SIZE or not image(pages):
+				z.close()
+				return _fail("Invalid field page atlas.")
+			pixels += PAGE_SIZE.x*PAGE_SIZE.y
+			if card: skipped += 1
 			continue
 		var part := name.split(".")
 		var key := part[0]
@@ -188,6 +220,10 @@ func read_theme(path: String, importing := false) -> bool:
 		draft[key] = {"png":bytes,"ink":ink}
 	z.close()
 	if draft.is_empty(): return _fail("This theme contains no compatible slots.")
+	if pages.is_empty()!=arm.is_empty(): return _fail("The field page extension is incomplete.")
+	if not card and (not importing or not pages.is_empty()):
+		field_pages = pages
+		field_program = arm
 	if importing: edits.merge(draft,true)
 	else: edits = draft
 	return true
@@ -195,6 +231,8 @@ func read_theme(path: String, importing := false) -> bool:
 func open_project(root: String, ctr: bool) -> bool:
 	card = ctr
 	edits.clear()
+	field_program = PackedByteArray()
+	field_pages = PackedByteArray()
 	if root.is_empty(): return true
 	var dir := DirAccess.open(root)
 	if not dir or dir.is_link("data") or dir.is_link(FILE): return _fail("Use an unlinked UI theme.")
@@ -216,6 +254,8 @@ func write_theme(path: String, project := false) -> bool:
 	var z := ZIPPacker.new()
 	if z.open(tmp)!=OK: return _fail("Cannot create the theme file.")
 	var ok := add_file(z,_marker(card),"UI1".to_ascii_buffer())
+	if ok and not card and not field_pages.is_empty():
+		ok = add_file(z,FIELD_PAGES,field_pages) and add_file(z,PROGRAM,field_program)
 	for key in edits:
 		var d: Dictionary = edits[key]
 		if not ok: break
@@ -224,7 +264,7 @@ func write_theme(path: String, project := false) -> bool:
 	var verify = get_script().new()
 	verify.card = card
 	verify.slots = slots
-	if not ok or not verify.read_theme(tmp) or verify.edits!=edits or (not project and FileAccess.file_exists(path)):
+	if not ok or not verify.read_theme(tmp) or verify.edits!=edits or verify.field_pages!=field_pages or verify.field_program!=field_program or (not project and FileAccess.file_exists(path)):
 		DirAccess.remove_absolute(tmp)
 		return _fail("Could not verify the saved theme. "+verify.error)
 	var previous := tmp+".previous"
@@ -242,7 +282,7 @@ func write_theme(path: String, project := false) -> bool:
 func compile(buffer: StreamPeerBuffer) -> bool:
 	if edits.is_empty(): return true
 	buffer.put_u32(MAGIC)
-	buffer.put_u32(edits.size())
+	buffer.put_u32(edits.size()+int(not field_pages.is_empty()))
 	for key in edits:
 		var d: Dictionary = edits[key]
 		var im := image(d.png)
@@ -252,6 +292,14 @@ func compile(buffer: StreamPeerBuffer) -> bool:
 		buffer.put_u32(im.get_height())
 		buffer.put_u32(text_ink(im,d.ink,slots[key].id))
 		buffer.put_data(im.get_data())
+	if not field_pages.is_empty():
+		var pages := image(field_pages)
+		if not approved_program(field_program) or not pages or pages.get_size()!=PAGE_SIZE: return _fail("Invalid field page atlas.")
+		buffer.put_u32(Slots.SLOTS.size())
+		buffer.put_u32(PAGE_SIZE.x)
+		buffer.put_u32(PAGE_SIZE.y)
+		buffer.put_u32(0)
+		buffer.put_data(pages.get_data())
 	return true
 
 # Resolve automatic text once at build or preview time. If the text area is

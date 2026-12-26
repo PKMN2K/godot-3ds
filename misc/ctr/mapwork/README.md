@@ -123,6 +123,12 @@ Open or create a project and choose **Presentation → UI Artwork**. The editor 
 4. In standalone, choose text color where available. Choose **Text • already in image** for buttons with baked-in text. HP, names, item counts and other dynamic values remain live. **Try example** applies a nine-image battle theme to the draft.
 5. Choose **Save artwork**, then build a new CIA or .3ds. **Reset slot** and **Reset all** take effect on save. A project checkpoint includes the saved replacements. Keep projects, exports and builds containing original game art private. The editor does not need the source image to reopen a saved standalone theme.
 
+### Project field pages
+
+A standalone theme can include a 960 × 960 field atlas and a matching 3DS runtime. Import the theme using **Merge UI theme** in GitHub assets or **Import theme** in UI Artwork. Keep the project, exported themes and checkpoints private after import. **Reset all** removes the extension on save.
+
+Studio accepts only the reviewed ARM program whose SHA-256 is pinned in the editor. It passes that program to makerom in the temporary build directory and checks the packaged program. It never executes it on the host or replaces the installed runtime. Projects with the extension continue to use that particular build until a reviewed update is imported. Cartridge imports use the compatible textures only.
+
 | Shared texture | Exact PNG size | Standalone use |
 | --- | --- | --- |
 | Fight | 128 × 168 | Left half mirrored at the right edge |

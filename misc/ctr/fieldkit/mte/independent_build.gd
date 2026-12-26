@@ -93,6 +93,7 @@ var audio := preload("audio_bank.gd").new()
 var art := Art.new()
 var ruby_terrain := false
 var buffer := StreamPeerBuffer.new()
+var field_program := PackedByteArray()
 var asset_ids := {}
 var world_triangles := 0
 var battle := Battle.defaults({})
@@ -830,6 +831,7 @@ func _compile_world(stream: Large) -> bool:
 		_account("Lua scripts and IDs")
 	var ui := preload("ui_art.gd").new()
 	if not ui.open_project(Context.root,false) or not ui.compile(buffer): return _fail(ui.error)
+	field_program = ui.field_program
 	if not ui.edits.is_empty(): _account("UI artwork")
 	if object_format: _word(OBJECT_MAGIC)
 	# Optional size metadata is independent of battle rules and animation format.
@@ -999,6 +1001,12 @@ func _package(folder: String, target: String, big: bool, report: Callable) -> bo
 	stream.inline_data = not big
 	if not stream.begin(folder,maker,report): return _fail(stream.error)
 	if not _compile_world(stream): return false
+	if not field_program.is_empty():
+		# Stage only in this temporary CIA directory. Never replace the SDK's ELF.
+		elf = folder.path_join("field.elf")
+		if not preload("ui_art.gd").approved_program(field_program) or not store._write(elf,field_program):
+			return _fail("Cannot verify and stage the project field runtime.")
+		if report.is_valid(): report.call("Using approved project field runtime")
 	if not store._write(root.path_join("world.bin"),buffer.data_array):
 		return _fail("Could not stage the native project.")
 	if not big and not large.attach(root.path_join("world.bin")):

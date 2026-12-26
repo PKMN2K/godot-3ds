@@ -491,6 +491,8 @@ func _confirmed() -> void:
 		_changed("Example applied to this draft. Import your own PNGs or save to try it in a build.")
 	else:
 		art.edits.clear()
+		art.field_pages = PackedByteArray()
+		art.field_program = PackedByteArray()
 		_changed("All slots restored. Save to clear the project's replacements.")
 
 func _save() -> void:

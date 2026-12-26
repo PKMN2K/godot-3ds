@@ -30,6 +30,21 @@ func run() -> void:
 		var d: Dictionary=art.slots[id]
 		check(art.assign(id,Art.guide(d).save_png_to_buffer()),"Template "+id+" "+art.error)
 	check(art.edits.size()==93,"All standalone slots importable")
+	# An archive cannot supply its own executable or a layout the base ARM
+	# program cannot parse. Failed merges must leave existing edits intact.
+	var page:=Image.create(960,960,false,Image.FORMAT_RGBA8)
+	page.fill(Color.WHITE)
+	for bad in ["unpaired","wrong-size","unknown-arm"]:
+		var special:=ZIPPacker.new()
+		var field_path:String=dir+"/"+bad+".mteui"
+		check(special.open(field_path)==OK,"Prepare extension test")
+		Art.add_file(special,"MTE-UI-1.own","UI1".to_ascii_buffer())
+		Art.add_file(special,FIGHT+".0.png",art.edits[FIGHT].png)
+		Art.add_file(special,Art.FIELD_PAGES,art.edits[FIGHT].png if bad=="wrong-size" else page.save_png_to_buffer())
+		if bad=="unknown-arm": Art.add_file(special,Art.PROGRAM,"untrusted".to_ascii_buffer())
+		special.close()
+		check(not art.read_theme(field_path,true) and art.edits.size()==93 and art.field_program.is_empty() and art.field_pages.is_empty(),"Reject "+bad)
+		DirAccess.remove_absolute(field_path)
 	check(not art.assign(FIGHT,"invalid".to_utf8_buffer()),"Reject invalid image")
 	var empty:=Image.create(128,168,false,Image.FORMAT_RGBA8)
 	check(not art.assign(FIGHT,empty.save_png_to_buffer()),"Reject transparent replacement")
