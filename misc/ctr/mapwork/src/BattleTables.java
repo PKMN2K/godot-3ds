@@ -12,6 +12,7 @@ import java.util.*;
  * Fixed-size, verified Omega Ruby Rev 2 tables. Projects provide rows, never offsets.
  */
 final class BattleTables {
+	final Map<Integer, Integer> regionalCries = new HashMap<>();
 	private static final int NATURES = 0x4b3ba0, MATCHUPS = 0xdb428;
 	private final Map<Integer, byte[]> natures = new HashMap<>(), chart = new HashMap<>();
 
@@ -50,6 +51,12 @@ final class BattleTables {
 			if (code == null)
 				code = card.code();
 			replace(code, NATURES, 25 * 5, "77ee97c8904d043982a827822e40b8190ed01e80c35333ce4890882a9acb9184", natures);
+		}
+		if (!regionalCries.isEmpty()) {
+			if (code == null)
+				code = card.code();
+			for (var edit : regionalCries.entrySet())
+				AudioCard.moveCry(le(code), edit.getKey(), edit.getValue());
 		}
 		if (!chart.isEmpty())
 			updateModule(card);

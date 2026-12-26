@@ -127,13 +127,13 @@ static void dex_page(int id, bool caught) {
 	ui_draw(bottom, UI_DEX_BG, 7, 34, 306, 178, false);
 	if (ui_draw(bottom, UI_DEX_TITLE, 7, 6, 128, 26, false)) {
 		// The source supplies the complete title. Keep the index separate.
-		snprintf(line, sizeof line, "%03d", s->number ? s->number : id + 1);
+		snprintf(line, sizeof line, "%03d", s->number ? s->number : forms[id].base + 1);
 		label(bottom, 141, 17, line, 1, MINT, 5);
 		if (caught) {
 			label(bottom, 182, 17, "REGISTERED", 1, GOLD, 10);
 		}
 	} else {
-		snprintf(line, sizeof line, caught ? "REGISTERED     %03d" : "FIELD GUIDE     %03d", s->number ? s->number : id + 1);
+		snprintf(line, sizeof line, caught ? "REGISTERED     %03d" : "FIELD GUIDE     %03d", s->number ? s->number : forms[id].base + 1);
 		label(bottom, 18, 17, line, 1, MINT, 32);
 	}
 	if (!caught) {
@@ -154,7 +154,12 @@ static void dex_page(int id, bool caught) {
 	}
 	label(bottom, 108, 45, s->name, 2, WHITE, 16);
 	label(bottom, 108, 69, owned ? s->types : "Seen", 1, CYAN, 32);
-	label(bottom, 108, 88, owned ? s->category : "Catch to reveal its entry.", 1, GOLD, 32);
+	if (forms[id].index) {
+		snprintf(line, sizeof line, "%s #%d", forms[id].origin, forms[id].index);
+		label(bottom, 108, 88, line, 1, GOLD, 32);
+	} else {
+		label(bottom, 108, 88, owned ? s->category : "Catch to reveal its entry.", 1, GOLD, 32);
+	}
 	Text entry = owned ? s->entry : "";
 	if (caught) {
 		label(bottom, 18, 126, detail_line, 1, MINT, 47);
@@ -193,8 +198,12 @@ static void dex_page(int id, bool caught) {
 		label(bottom, 18, 170, line, 1, WHITE, 45);
 	}
 	snprintf(line, sizeof line, "Left/Right Browse   A Page %d/%d   B Back", guide_page + 1, guide_pages);
-	center(bottom, 160, 212, caught ? "A or tap   Continue" : guide_pages > 1 ? line
-																			  : "Left / Right   Browse       B   Back",
+	bool has_forms = !caught && browse_form(forms, num_species, id, 1, true, sighted) != id;
+	if (has_forms) {
+		snprintf(line, sizeof line, "L/R Forms   D-pad Browse   A %d/%d   B Back", guide_page + 1, guide_pages);
+	}
+	center(bottom, 160, 212, caught ? "A or tap   Continue" : (guide_pages > 1 || has_forms) ? line
+																							 : "Left / Right   Browse       B   Back",
 			1, CYAN, 47);
 }
 static void move_summary(const Partner *p) {

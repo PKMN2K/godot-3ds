@@ -84,6 +84,7 @@ struct Context {
 };
 
 struct Effects {
+	int hatch = -1, parent_a = 0, parent_b = 0;
 	int coins;
 	int stock[128];
 	int32_t vars[VARIABLES];
@@ -131,6 +132,7 @@ struct VM {
 	int starts[TYPES + 1] = {}, sizes[TYPES + 1] = {};
 	Effects effects = {};
 	const int *won = nullptr;
+	int (*offspring)(int, int) = nullptr;
 	char error[320] = {};
 	bool card = false;
 	Context *current = nullptr;
@@ -277,6 +279,25 @@ struct VM {
 		lua_pushinteger(s, amount);
 		return 1;
 	}
+	static int breed(lua_State *s) {
+		auto &vm = self(s);
+		int a = integer(s, 1, 1, 6) - 1;
+		int b = integer(s, 2, 1, 6) - 1;
+		if (!vm.current || strcmp(vm.current->hook, "event") || !vm.offspring || vm.effects.hatch >= 0) {
+			lua_pushnil(s);
+			return 1;
+		}
+		int child = vm.offspring(a, b);
+		if (child < 0) {
+			lua_pushnil(s);
+		} else {
+			vm.effects.hatch = child;
+			vm.effects.parent_a = a;
+			vm.effects.parent_b = b;
+			lua_pushstring(s, vm.id(SPECIES, child));
+		}
+		return 1;
+	}
 	static int victory(lua_State *s) {
 		int key = lookup(s, TRAINERS);
 		lua_pushboolean(s, self(s).won && self(s).won[key]);
@@ -350,7 +371,7 @@ struct VM {
 		lua_setfield(s, LUA_REGISTRYINDEX, "mte_hooks");
 		static const luaL_Reg api[] = {
 			{ "money", money }, { "add_money", add_money }, { "count", stock }, { "give", give },
-			{ "won", victory }, { "get", get_var }, { "set", set_var }, { "say", say }, { "on", subscribe }, { nullptr, nullptr }
+			{ "breed", breed }, { "won", victory }, { "get", get_var }, { "set", set_var }, { "say", say }, { "on", subscribe }, { nullptr, nullptr }
 		};
 		lua_newtable(s);
 		if (!self(s).card) {

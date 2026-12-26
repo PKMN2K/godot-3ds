@@ -2,6 +2,7 @@ extends RefCounted
 ## Build a fresh CIA from a native ARM application, this project's artwork and
 ## its editable tables. No input game image, template game or title patching.
 const Context = preload("context.gd")
+const Forms = preload("regional_forms.gd")
 const Rules = preload("pokemon_rules.gd")
 const Project = preload("independent.gd")
 const Store = preload("project_store.gd")
@@ -807,7 +808,8 @@ func _compile_world(stream: Large) -> bool:
 		if large.size!=audio.bytes: return _fail("Unexpected audio stream length.")
 	item_keys=items.keys()
 	Profiles.field_bindings(moves)
-	multi=Profiles.advanced(maps,species,trainers,moves,items)
+	var permanent := Forms.enabled(species)
+	multi=permanent or Profiles.advanced(maps,species,trainers,moves,items)
 	presentations=moves.values().any(func(m): return m.has("presentation"))
 	field_rules = multi or FieldRules.needs_rules(maps,species,items,moves,data)
 	extended = field_rules or has_motion or AbilityRules.extended(battle.abilities,moves)
@@ -835,6 +837,7 @@ func _compile_world(stream: Large) -> bool:
 	if surf_paces: _word(0x4345544d)
 	var camera_sizes := species.values().any(func(s): return s.get("battle_size",0)!=0)
 	if camera_sizes: _word(0x4245544d)
+	if permanent: _word(Forms.MAGIC)
 	_word(0x5845544d if presentations else 0x4145544d if multi else 0x3945544d if field_rules else 0x3845544d if has_motion else (0x3745544d if extended else 0x3645544d))
 	_word(data.uid.hex_to_int())
 	_word(Context.project_id.sha256_text().left(8).hex_to_int())
@@ -856,7 +859,9 @@ func _compile_world(stream: Large) -> bool:
 	_traits()
 	var abilities: Array = battle.abilities.keys()
 	_word(species.size())
+	if permanent: Forms.write(buffer,species,items,_text)
 	for id in species:
+		var entry := Forms.entry(id,species,data.get("pokedex",{}))
 		var s: Dictionary = species[id]
 		if s.learn.size() > 64:
 			return _fail("Limit each partner to 64 learned moves.")
@@ -868,14 +873,13 @@ func _compile_world(stream: Large) -> bool:
 			_word(species.keys().find(s.get("song_form",""))+1)
 			for key in ["stone","key_stone"]: _word(items.keys().find(s.get(key,""))+1)
 			_word(moves.keys().find(s.get("mega_move",""))+1)
-			_word(data.get("pokedex",{}).get(id,{}).get("weight",100))
+			_word(entry.get("weight",100))
 			_word(s.get("egg",[]).size())
 			for egg in s.get("egg",[]): _word(moves.keys().find(egg))
 		if field_rules:
 			_word(s.get("growth",0))
 			for stat in ["hp","atk","def","spa","spd","spe"]: _word(s.get("ev",{}).get(stat,0))
 			for held in s.get("wild",["","",""]): _word(items.keys().find(held)+1)
-			var entry: Dictionary = data.get("pokedex",{}).get(id,{})
 			_word(entry.get("number",0))
 			_text(entry.get("category",""))
 			_text(entry.get("entry",""))

@@ -128,6 +128,9 @@ func original(key: String, dex: bool) -> Dictionary:
 			row.evolutions.append([method,str(arg) if method in [6,8,17,18,19,20,21,22] else arg,str(evos.decode_u16(i+4))])
 	return row
 
+func family(key: String, plan: Dictionary) -> String:
+	return plan.get("pokemon",{}).get(key,{}).get("regional",{}).get("base",forms.get(key,key))
+
 func record(key: String, dex: bool, plan: Dictionary) -> Dictionary:
 	var row := original(key,dex)
 	if not dex and plan.species.has(key):
@@ -213,6 +216,8 @@ static func build_rows(plan: Dictionary) -> String:
 	var lines := preload("battle_data.gd").card_rows(plan.get("battle",{}))
 	for id in plan.get("pokemon",{}):
 		var row: Dictionary = plan.pokemon[id]
+		if row.has("regional"):
+			lines.append_array(preload("regional_card.gd").lines(int(id),row.regional))
 		if row.has("name"):
 			lines.append("names\t"+id+"\t"+Marshalls.utf8_to_base64(row.name))
 		for field in ["learn","egg","evolutions"]:

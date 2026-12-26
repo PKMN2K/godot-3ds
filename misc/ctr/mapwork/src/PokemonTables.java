@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 
+import ctrmap.formats.garc.LZ11;
 import ctrmap.formats.text.GFMessageFile;
 import ctrmap.gamedef.ArchiveType;
 
@@ -18,7 +19,8 @@ import ctrmap.gamedef.ArchiveType;
  */
 final class PokemonTables {
 	private static final String TEXT = MapChanges.relative(ArchiveType.GAMETEXT);
-	private static final Map<String, String> PATHS = Map.of("egg", "a/1/9/0", "learn", "a/1/9/1", "evolutions", "a/1/9/2", "text", TEXT);
+	private static final Map<String, String> PATHS = Map.of("egg", "a/1/9/0", "learn", "a/1/9/1", "evolutions", "a/1/9/2", "text", TEXT,
+			"zones", "a/0/1/3", "parties", "a/0/3/8", "trainers", "a/0/3/6", "personal", "a/1/9/5");
 	private static final Map<String, Integer> MESSAGES = Map.ofEntries(
 			Map.entry("names", 98), Map.entry("moves", 14), Map.entry("items", 114),
 			Map.entry("abilities", 37), Map.entry("ability_text", 36), Map.entry("natures", 51), Map.entry("types", 18),
@@ -56,9 +58,14 @@ final class PokemonTables {
 			ByteBuffer h = MapCard.le(bytes);
 			check(bytes.length >= 64 && bytes.length <= MAX && h.getInt(0) == 0x47415243 && h.getInt(4) == 28 && h.getShort(10) == 0x400 && h.getInt(20) == bytes.length, "Invalid GARC for " + name);
 			count = Short.toUnsignedInt(h.getShort(36));
-			check(count == (name.equals("text") ? 175 : name.equals("egg") ? 722
-																		   : 826),
-					"Wrong record count for " + name);
+			boolean valid = switch (name) {
+				case "zones" -> count >= 538 && count <= 1022;
+				case "parties", "trainers" -> count == 950;
+				case "personal" -> count == 827;
+				case "text" -> count == 175;
+				case "egg" -> count == 722;
+				default -> count == 826;
+			}; check(valid, "Wrong record count for " + name);
 			start = h.getInt(16);
 			table = 52 + count * 4;
 			check(start == table + count * 16 + 12 && start <= bytes.length && h.getInt(32) == 12 + count * 4,
@@ -133,7 +140,85 @@ final class PokemonTables {
 		}
 	}
 
+	// The two encounter copies must stay synchronized. Apply after map edits and
+	// before audio so that all three tools operate on the same zone contents.
+	private static final class Placements {
+		final MapCard card;
+		final Archive personal;
+		Archive zones, parties, trainers;
+		final Map<Integer, byte[]> decoded = new HashMap<>();
+
+		Placements(MapCard card) throws IOException {
+			this.card = card;
+			personal = new Archive(card, "personal");
+		}
+
+		void put(String field, int key, String value) throws IOException {
+			int row = key >>> 6, slot = key & 63;
+			int packed = Integer.parseInt(value);
+			int species = packed & 2047, form = packed >>> 11;
+			check(species > 0 && species <= 721 && form > 0 && form < 32, "Invalid regional species or form.");
+			byte[] info = personal.read(species);
+			check(info.length == 80 && form < (info[32] & 255) && MapCard.le(info).getShort(28) >= 722, "Missing personal slot for this form.");
+			if (field.equals("wild_form")) {
+				if (zones == null)
+					zones = new Archive(card, "zones");
+				int count = zones.count - 2;
+				check(row < count && slot < 61, "Invalid zone or encounter slot.");
+				if (!decoded.containsKey(row)) {
+					byte[] data = zones.read(row);
+					check(data.length >= 5 && data[0] == 17 && (MapCard.le(data).getInt(0) >>> 8) <= (1 << 20), "Expected a compressed zone.");
+					byte[] raw = LZ11.decompress(data);
+					check(raw != null && raw.length >= 28 && MapCard.le(raw).getInt(0) == 0x00054f5a, "Unsupported zone format.");
+					decoded.put(row, raw);
+				}
+				ByteBuffer zone = MapCard.le(decoded.get(row));
+				int first = zone.getInt(16), end = zone.getInt(20);
+				check(first >= 28 && end <= zone.capacity() && end - first >= 258, "Zone " + row + " has no encounter table.");
+				if (!zones.changes.containsKey(count + 1))
+					zones.changes.put(count + 1, zones.read(count + 1));
+				ByteBuffer nav = MapCard.le(zones.changes.get(count + 1));
+				check(nav.capacity() >= 8 + 4 * count && nav.getShort(0) == 0x4e45, "Missing DexNav zone index.");
+				int start = nav.getInt(4 + row * 4), stop = nav.getInt(8 + row * 4);
+				check(start >= 8 + 4 * count && stop <= nav.capacity() && stop - start >= 258, "Missing DexNav encounter table.");
+				int offset = 14 + 4 * slot;
+				check((zone.getShort(first + offset) & 2047) != 0 && zone.getInt(first + offset) == nav.getInt(start + offset),
+						"Choose a populated, matching wild and DexNav slot in zone " + row + ".");
+				zone.putShort(first + offset, (short)packed);
+				nav.putShort(start + offset, (short)packed);
+			} else {
+				if (parties == null) {
+					parties = new Archive(card, "parties");
+					trainers = new Archive(card, "trainers");
+				}
+				check(row >= 1 && row < trainers.count, "Unknown trainer.");
+				byte[] header = trainers.read(row);
+				check(header.length == 24 && (header[0] & ~3) == 0 && header[7] <= 6 && slot < header[7], "Choose an occupied trainer slot.");
+				int stride = 8 + 8 * (header[0] & 1) + (header[0] & 2);
+				if (!parties.changes.containsKey(row))
+					parties.changes.put(row, parties.read(row));
+				ByteBuffer team = MapCard.le(parties.changes.get(row));
+				check(team.capacity() == header[7] * stride, "Unexpected trainer party layout.");
+				team.putShort(slot * stride + 4, (short)species).putShort(slot * stride + 6, (short)form);
+			}
+		}
+
+		void publish() throws IOException {
+			if (zones != null) {
+				for (var entry : decoded.entrySet()) {
+					byte[] compressed = LZ11.compress(entry.getValue());
+					check(Arrays.equals(LZ11.decompress(compressed), entry.getValue()), "Cannot verify edited encounters.");
+					zones.changes.put(entry.getKey(), compressed);
+				}
+				zones.publish();
+			}
+			if (parties != null)
+				parties.publish();
+		}
+	}
+
 	static BattleTables merge(MapCard card, Path patch) throws IOException {
+		Placements placements = null;
 		BattleTables battle = new BattleTables();
 		check(Files.size(patch) > 0 && Files.size(patch) <= MAX, "Invalid Pokémon edit size.");
 		Map<String, Archive> archives = new HashMap<>();
@@ -145,11 +230,27 @@ final class PokemonTables {
 			String field = part[0], name = EDITABLE.contains(field) ? "text" : field;
 			int i = Integer.parseInt(part[1]);
 			check(Integer.toString(i).equals(part[1]), "Invalid record number.");
+			if (field.equals("regional_cry")) {
+				int base = Integer.parseInt(part[2]);
+				check(base >= 1 && base <= 721, "Unknown regional cry owner.");
+				if (placements == null)
+					placements = new Placements(card);
+				byte[] info = placements.personal.read(base);
+				check(info.length == 80 && info[32] == 2 && MapCard.le(info).getShort(28) == i, "Missing regional cry slot.");
+				battle.regionalCries.put(i, base);
+				continue;
+			}
+			if (field.equals("wild_form") || field.equals("trainer_form")) {
+				if (placements == null)
+					placements = new Placements(card);
+				placements.put(field, i, part[2]);
+				continue;
+			}
 			if (field.equals("matchups") || field.equals("nature_stats")) {
 				battle.add(field, i, HexFormat.of().parseHex(part[2]));
 				continue;
 			}
-			check(!field.equals("text") && PATHS.containsKey(name) && i >= first(field) && i <= last(field),
+			check((EDITABLE.contains(field) || Set.of("egg", "learn", "evolutions").contains(field)) && i >= first(field) && i <= last(field),
 					"Unsupported Pokémon entry.");
 			if (!archives.containsKey(name))
 				archives.put(name, new Archive(card, name));
@@ -179,6 +280,8 @@ final class PokemonTables {
 			check(lines.getLines().equals(new GFMessageFile(data).getLines()), "Pokédex text cannot be encoded safely.");
 			archives.get("text").changes.put(MESSAGES.get(table.getKey()), data);
 		}
+		if (placements != null)
+			placements.publish();
 		for (Archive a : archives.values())
 			a.publish();
 		return battle;

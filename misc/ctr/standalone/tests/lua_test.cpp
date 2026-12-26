@@ -102,6 +102,18 @@ int main() {
 	gate.value = 1;
 	assert(vm.start() && vm.run(gate) && gate.value == 0);
 	vm.close();
+	vm.offspring = [](int a, int b) { return a == 0 && b == 1 ? 0 : -1; };
+	vm.scripts[0].source = R"(
+		assert(mte.breed(1,2)==nil)
+		mte.on("event",function()
+			assert(mte.breed(1,1)==nil)
+			assert(mte.breed(1,2)=="bird")
+			assert(mte.breed(1,2)==nil)
+		end)
+	)";
+	assert(vm.start() && vm.run(gate));
+	assert(vm.effects.hatch == 0 && vm.effects.parent_a == 0 && vm.effects.parent_b == 1);
+	vm.close();
 	unsigned char truncated[36] = {};
 	assert(!vm.read(truncated, sizeof truncated));
 	assert(!vm.read(truncated, MAX_PACKET + 1));

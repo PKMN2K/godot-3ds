@@ -576,8 +576,9 @@ Choose **Database → Pokémon** and search for a species. In a cartridge projec
 | Level-up | Pick moves by name, set the levels and sort the list. Arrows set the order for moves learned together. |
 | TM / HM | Search for a machine or move. Tick a box to allow this Pokémon to learn it. |
 | Tutors | Choose the moves this Pokémon can learn from a tutor. |
-| Egg moves | Select the moves a newly hatched Pokémon can inherit. Forms share this list with the base species. |
+| Egg moves | Select the moves a newly hatched Pokémon can inherit. Cartridge forms share this list with the base species. |
 | Evolutions | Pick a target and a method for each of up to eight paths. The form asks for the requirement that applies. |
+| Regional Forms | Link a permanent variant to a base species and assign its origin. Configure inheritance in standalone or placements in a cartridge project. |
 
 To add a stone evolution, choose **Evolutions → + Add evolution**. Select the Pokémon it becomes, set the method to **Use item**, then choose the stone under **Required item**. Keep any other paths you want. Use the arrows to set priority when conditions overlap. Choose **Save Pokémon**. Select the target to see which species evolve into it. Special game rules such as paired trades still depend on the game. Mega Evolution and Primal Reversion have separate battle rules outside this editor.
 
@@ -585,9 +586,42 @@ Open **Database → Pokédex** separately. The selected species follows you betw
 
 **New from 3DS** reads 721 species and 104 additional form records from the original Omega Ruby Rev 2 image. Form numbers identify separate records. This editor keeps the original species numbering, machine list and ability effects. Name and entry edits affect English text. When a map text edit and a saved Pokémon or Pokédex edit address the same line, the saved Pokémon or Pokédex field takes priority. Use **Revert** to discard unsaved changes. To remove a saved override, choose **Reset to original** in that editor and save. Choose **Game Settings → General** to return to the cartridge settings.
 
-**New standalone** also lets you duplicate a Pokémon and assign regional Pokédex numbers. The game uses species data, EV yields, experience curves, wild held items, level-up moves, abilities, natures, friendship, gender, evolution rules and the primary Pokédex entry. Breeding, machine and tutor compatibility and egg moves remain editor data.
+**New standalone** also lets you duplicate a Pokémon and assign regional Pokédex numbers. The game uses species data, EV yields, experience curves, wild held items, level-up moves, abilities, natures, friendship, gender, evolution rules and the primary Pokédex entry. Scripted breeding events can pass down egg moves. Machine and tutor compatibility remain editor data.
 
 To start with a reference profile, pick a standalone species in **Database → Pokémon**. In **Stats & abilities**, choose **Copy Omega Ruby stats…**, enter a National number from 1 to 721 and select your own supported Omega Ruby Rev 2 image. Review the six stats, types, catch rate, base experience, EV yield, growth, gender ratio and friendship. Save or revert the draft. Moves, names, abilities, art and evolution paths stay yours. The game and the checkpoint need no original image.
+
+### Regional forms
+
+Open **Database → Pokémon → Regional Forms**. Permanent forms keep their own stats, types, abilities, level-up moves and evolution paths. They share their base species’ Pokédex number. Keep temporary battle transformations separate.
+
+#### Standalone, both CIA modes
+
+1. Save the base species and choose **Create regional form…**. Give it a unique name and an origin. Each base supports form numbers 1–31 within the existing total of 512 records. To link an existing record, set its own Pokédex number to 0 and choose **Link to base**.
+2. Edit the copied profile and set the evolution targets explicitly. A new form starts with no evolution paths. Save, then assign the form’s artwork, animations and cry in the usual editors. Choose the saved form by name in wild encounters and trainer teams.
+3. Set the regional number on the base in **Database → Pokédex**. The form can have its own entry. In the game, open Party and press **Y**. Use the D-pad to change species and **L/R** to cycle through forms you have seen. Each species counts once. Catching one form leaves the other forms’ entries locked.
+4. Under **Form inheritance**, choose a **Hatchling** for each parent that should produce a different record, such as its first evolution stage. The default is **Same as parent**. To require a held item, select a regional hatchling explicitly and set **Required item**. Without that item the child hatches as the hatchling’s base. The parent keeps the item.
+
+Use `local baby = mte.breed(1, 2)` in a standalone Lua event. The arguments are distinct party positions from 1 to 6. The call returns a project ID or `nil` if unavailable, incompatible or full. A successful event adds one level-one hatchling immediately. There is no walking timer. The parents must share an egg group and be of opposite sexes. The female supplies the hatchling rule. With one Ditto parent, the other parent supplies it regardless of sex. Undiscovered parents and two Ditto are ineligible. The child inherits eligible egg moves known by either parent, up to the usual four moves. The project needs at least one regional link or explicit hatchling rule.
+
+#### Omega Ruby Rev 2 cartridge
+
+The original image has a fixed table. Select **Use this slot as a permanent form** on an available record. You can edit 12 permanent alternate records in their original groups. The final slot in each group can instead become form 1 of an eligible species with a single base model and no other forms.
+
+| Original group | Slots | Transferable slot |
+| --- | --- | --- |
+| Deoxys | 722–724 | 724 |
+| Wormadam | 725–726 | 726 |
+| Basculin | 738 | 738 |
+| Pumpkaboo | 788–790 | 790 |
+| Gourgeist | 791–793 | 793 |
+
+**Transferring a slot retires the original variant in that build.** Review any earlier references to the donor in encounters, teams and scripts. Use a fresh save. Build to a new image and keep the original as the project source.
+
+1. Choose a **Base species**, enter **Origin** and optionally choose **Copy base profile and moves**. Review the stats and evolution paths. Use **Battle model** to keep the donor’s model or reuse a native species’ model with its textures and motions. Use **Cries** for the slot’s sound.
+2. Under **Wild encounters** and **Trainer teams**, add occupied slots by zone or trainer ID. Positions start at 1. The builder updates the zone and DexNav together. Levels, held items and explicit trainer moves stay intact. Empty or conflicting placements fail validation.
+3. Save the record and rebuild with the matching MapWorkshop. **Remove regional link and placements** drops the assignment. **Reset to original** also clears the saved Pokémon profile when you save.
+
+Cartridge builds use the base species name, Pokédex, egg moves and the game's native breeding and evolution behavior. Origin is an editor label. The standalone form browser, custom hatchling rules, explicit form targets for evolutions and standalone GLB imports are unavailable on cartridge.
 
 ### Custom evolutions
 

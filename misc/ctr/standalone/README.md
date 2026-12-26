@@ -364,6 +364,10 @@ Artwork tags 0 and 1 retain the original RGB565 format. Tags 2 and 3 are image-o
 
 ### Groups, DexNav and move profiles
 
+For [regional forms](../fieldkit/mte/README.md#regional-forms), the compiler places an optional `MTEF` tag after any camera tag and before the MTEA or MTEX version. Immediately after the species count it writes one row per record. Each row contains six 32-bit words (base index, form number, hatchling index, one-based required item or zero, two egg groups) followed by the origin string. Species indices are zero-based. Form zero is the base. Files without links or offspring rules omit the tag. The save layout continues to store the individual species index.
+
+Run `bash mapwork/check_editor.sh` from `misc/ctr` to check editing, round trips, grouping, browsing, inheritance and the Lua hook. For a private cartridge test, run `godot --headless --path fieldkit --script res://tests/regional_card_test.gd -- ORIGINAL.3ds NEW-OUTPUT.3ds` with the matching MapWorkshop and your own unmodified Rev 2 source. Keep both images private.
+
 MTEA extends the MTE9 layout for standalone projects with group battles, Mega forms, extra move properties, egg moves or specialized equipment. Each encounter word uses bits 0–1 for habitat, 2–3 for formation and 4–15 for a one-based last-slot species ID. The upper word extends the fishing tag to other rods, seaweed, breakable rocks and deep sand. Zero repeats the primary species. Keep the move field order in `move_profiles.gd` synchronized with `game.cpp`. Unmodified basic projects retain their earlier battle layouts. The save reader accepts the earlier checksums and initializes missing search counters to zero.
 
 The production game uses `arena.h` for active positions and reserves, `turns.h` for planning and action order, and `move_effects.h` for effects and end-of-turn processing. Live field positions are separate from party order. A temporary form or copied moveset must never overwrite the underlying party record. See the [setup and controls](../fieldkit/mte/README.md#double-battles-hordes-and-search).

@@ -63,7 +63,9 @@ static func validate(plan: Dictionary) -> String:
 			if not (value is int or value is float) or value < 1 or value > 255 or int(value) != value:
 				return "Each stat and catch rate must be a whole number from 1 to 255."
 	var issue := preload("battle_data.gd").check_card(plan.get("battle",{}))
-	return issue if issue else Rules.check_plan(plan)
+	if issue: return issue
+	issue = Rules.check_plan(plan)
+	return issue if issue else preload("regional_card.gd").check(plan)
 
 func _fail(message: String) -> bool:
 	error = message
@@ -312,6 +314,8 @@ func _assemble(source: FileAccess, output: FileAccess, plan: Dictionary, callbac
 	output.store_buffer(_prefix)
 	var patches := _patches(plan.species)
 	Pokemon.patch_personal(plan,_records,_person,CHUNK,patches)
+	var form_error := preload("regional_card.gd").patch(plan,_records,source,files,_data,_person,CHUNK,patches)
+	if form_error: return _fail(form_error)
 	var leaves := PackedByteArray()
 	var base_leaves := PackedByteArray()
 	source.seek(_data)

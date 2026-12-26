@@ -65,6 +65,7 @@ static int event_stride(void) {
 #define WORLD_MAGIC 0x3645544d
 #define RULES_MAGIC 0x3745544d
 #define SURF_MAGIC 0x4345544d
+#define FORM_MAGIC 0x4645544d
 #define CAMERA_MAGIC 0x4245544d
 #define PRESENTATION_MAGIC 0x5845544d
 #include "move_presentation.h"
@@ -229,6 +230,9 @@ static Text elements[MAX_TYPES];
 static const uint8_t *matchup[MAX_TYPES];
 static Nature natures[MAX_NATURES];
 static Ability abilities[MAX_ABILITIES];
+#include "regional_forms.h"
+static PermanentForm forms[MAX_SPECIES];
+static bool permanent_forms;
 static Species species[MAX_SPECIES];
 static Item items[MAX_ITEMS];
 static int art_count, num_maps, num_items, num_species, num_trainers, num_moves, home, player, cover;
@@ -500,6 +504,10 @@ static int load_world(void) {
 	if (camera_sizes) {
 		format = word();
 	}
+	permanent_forms = format == FORM_MAGIC;
+	if (permanent_forms) {
+		format = word();
+	}
 	bool presentations = format == PRESENTATION_MAGIC;
 	has_move_sound = false;
 	active_presentation = nullptr;
@@ -698,7 +706,14 @@ static int load_world(void) {
 		}
 	}
 	num_species = bounded(1, MAX_SPECIES);
-	if (game.id >= num_species) {
+	for (int i = 0; i < num_species; i++) {
+		forms[i] = { i, 0, i, 0, 1, 1, "" };
+		if (permanent_forms) {
+			forms[i] = { bounded(0, num_species - 1), bounded(0, 31), bounded(0, num_species - 1),
+				bounded(0, MAX_ITEMS), bounded(1, 15), bounded(1, 15), text() };
+		}
+	}
+	if (game.id >= num_species || (permanent_forms && !advanced)) {
 		return 0;
 	}
 	for (int i = 0; i < num_species && !failures; i++) {
@@ -796,6 +811,9 @@ static int load_world(void) {
 				return 0;
 			}
 		}
+	}
+	if (permanent_forms && !valid_forms(forms, num_species, num_items)) {
+		return 0;
 	}
 	num_trainers = bounded(1, MAX_TRAINERS);
 	for (int i = 0; i < num_trainers; i++) {
@@ -2056,11 +2074,9 @@ static void input(uint32_t held, int tx, int ty) {
 		} else if (down & (KEY_B | KEY_Y)) {
 			mode = PARTY;
 			choice = 0;
-		} else if (down & (KEY_UP | KEY_LEFT | KEY_DOWN | KEY_RIGHT)) {
-			int dir = down & (KEY_UP | KEY_LEFT) ? -1 : 1;
-			do {
-				choice = (choice + dir + num_species) % num_species;
-			} while (!sighted(choice));
+		} else if (down & (KEY_UP | KEY_LEFT | KEY_DOWN | KEY_RIGHT | KEY_L | KEY_R)) {
+			int dir = down & (KEY_UP | KEY_LEFT | KEY_L) ? -1 : 1;
+			choice = browse_form(forms, num_species, choice, dir, down & (KEY_L | KEY_R), sighted);
 			guide_page = 0;
 		}
 		return;

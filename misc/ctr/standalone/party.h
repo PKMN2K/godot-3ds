@@ -226,11 +226,7 @@ static bool sighted(int id) {
 	return game.seen[id] || (field_log.sighted[id / 32] & (1u << (id % 32)));
 }
 static int registered(bool owned) {
-	int n = 0;
-	for (int i = 0; i < num_species; i++) {
-		n += owned ? game.seen[i] > 0 : sighted(i);
-	}
-	return n;
+	return family_count(forms, num_species, [owned](int i) { return owned ? game.seen[i] > 0 : sighted(i); });
 }
 static void start_party(void) {
 	roster.count = 1;

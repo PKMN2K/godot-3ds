@@ -237,14 +237,13 @@ final class MapCard implements Closeable, MapChanges.Original {
 			for (var item : changes.changed.entrySet())
 				archives.get(relative(item.getKey())).replacement = item.getValue();
 		BattleTables battle = edits == null ? null : PokemonTables.merge(this, edits);
-		byte[] modified = null;
+		byte[] modified = battle == null ? null : battle.apply(this, null);
 		if (audio != null) {
-			AudioCard bank = new AudioCard(this);
+			AudioCard bank = new AudioCard(this, modified);
 			bank.apply(audio);
-			modified = bank.codeBytes();
+			if (bank.codeBytes() != null)
+				modified = bank.codeBytes();
 		}
-		if (battle != null)
-			modified = battle.apply(this, modified);
 		byte[] out = prefix(changes, modified);
 		ByteBuffer b = le(out);
 		int growth = out.length - header.length, r = rom + growth;

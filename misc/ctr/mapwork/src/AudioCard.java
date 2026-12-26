@@ -41,9 +41,52 @@ final class AudioCard {
 		return b;
 	}
 
+	// Cry groups use their own indices. Move only the final alternate
+	// of a validated permanent group, leaving all other references intact.
+	static void moveCry(ByteBuffer data, int slot, int base) throws IOException {
+		int donor, first, offset;
+		switch (slot) {
+			case 724 -> {
+				donor = 386;
+				first = 724;
+				offset = 2;
+			}
+			case 726 -> {
+				donor = 413;
+				first = 727;
+				offset = 1;
+			}
+			case 738 -> {
+				donor = 550;
+				first = 788;
+				offset = 0;
+			}
+			case 790 -> {
+				donor = 710;
+				first = 848;
+				offset = 2;
+			}
+			case 793 -> {
+				donor = 711;
+				first = 851;
+				offset = 2;
+			}
+			default -> throw new IOException("Unsupported regional cry slot.");
+		}
+		int from = CRY + 20 * donor - 4, to = CRY + 20 * base - 4;
+		check(data.getInt(from) == first && data.getInt(to) == 0, "Unexpected original cry group.");
+		data.putInt(to, first + offset);
+		if (offset == 0)
+			data.putInt(from, 0);
+	}
+
 	AudioCard(MapCard source) throws IOException {
+		this(source, null);
+	}
+
+	AudioCard(MapCard source, byte[] modified) throws IOException {
 		card = source;
-		code = le(card.code());
+		code = le(modified == null ? card.code() : modified);
 		check(code.getInt(CRY + 20) == 0xec00000 && code.getInt(CRY + 721 * 20) == 0x11cd0e8f, "Unsupported cry table.");
 		ByteBuffer personal = le(read("a/1/9/5", 160000));
 		for (int i = 1; i <= 721; i++) {

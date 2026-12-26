@@ -35,6 +35,40 @@
 // scripts) returns. A failure ends scripting for this session, not play.
 static char lua_notice[1100];
 
+static int resolve_offspring(int a, int b) {
+	if (!permanent_forms || a == b || a >= team_size() || b >= team_size() || roster.count >= MAX_SPECIES) {
+		return -1;
+	}
+	const auto &x = journey.partners[a];
+	const auto &y = journey.partners[b];
+	return inherited_form(forms, roster.team[a].id, roster.team[b].id, x.gender, y.gender, x.held, y.held);
+}
+
+static void hatch_partner(int child, int a, int b) {
+	int slot = roster.count++;
+	Partner &p = roster.team[slot];
+	p = new_member(child, 1);
+	const Species &s = species[child];
+	for (int i = 0; i < s.egg_count; i++) {
+		int move = s.egg[i];
+		if (knows(&p, move) || (!knows(roster.team + a, move) && !knows(roster.team + b, move))) {
+			continue;
+		}
+		int n = slots(&p);
+		if (n == 4) {
+			for (int k = 0; k < 3; k++) {
+				teach(&p, k, p.training.known[k + 1] - 1);
+			}
+			n--;
+		}
+		teach(&p, n, move);
+	}
+	record_location(&p);
+	p.training.met_level = 1;
+	init_history(slot, child, (unsigned)osGetTime());
+	game.seen[child] = max2(game.seen[child], 1);
+}
+
 static int lua_hook(MteLua::Context context, bool start = false) {
 	if (!scripts.count || (!start && !scripts.L)) {
 		return context.value;
@@ -51,6 +85,8 @@ static int lua_hook(MteLua::Context context, bool start = false) {
 		lua_notice[0] = 0;
 		changes.message[0] = 0;
 	}
+	changes.hatch = -1;
+	scripts.offspring = resolve_offspring;
 	changes.coins = game.coins;
 	scripts.won = game.won;
 	memcpy(changes.stock, game.stock, sizeof game.stock);
@@ -59,6 +95,9 @@ static int lua_hook(MteLua::Context context, bool start = false) {
 	if ((start && !scripts.start()) || !scripts.run(context)) {
 		snprintf(lua_notice, sizeof lua_notice, "Lua stopped: %s", scripts.error);
 		return original;
+	}
+	if (changes.hatch >= 0) {
+		hatch_partner(changes.hatch, changes.parent_a, changes.parent_b);
 	}
 	game.coins = changes.coins;
 	if (memcmp(game.stock, changes.stock, sizeof game.stock)) {

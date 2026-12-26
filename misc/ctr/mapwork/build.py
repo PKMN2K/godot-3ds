@@ -291,6 +291,8 @@ EDITOR_FILES = {
     "mte/ctr_cli.gd",
     "mte/ctr_image.gd",
     "mte/pokemon_rules.gd",
+    "mte/regional_forms.gd",
+    "mte/regional_card.gd",
     "mte/pokemon_editor.gd",
     "mte/pokemon_card.gd",
     "mte/map_tools.gd",

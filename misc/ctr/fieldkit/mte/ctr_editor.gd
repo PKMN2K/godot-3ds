@@ -196,7 +196,7 @@ func _show_entries() -> void:
 	)
 	add_child(editor)
 	if editor is PokemonEditor:
-		editor._load(catalog.forms.get(last_mon,last_mon) if editor.dex else last_mon)
+		editor._load(catalog.family(last_mon,plan) if editor.dex else last_mon)
 		editor._refresh_menu()
 	view_changed.emit(entry_page)
 

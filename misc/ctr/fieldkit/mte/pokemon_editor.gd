@@ -3,6 +3,8 @@ extends VBoxContainer
 ## species keys. Authoring never writes to the selected game image.
 signal saved(plan: Dictionary)
 const Battle = preload("battle_data.gd")
+const RegionalCard = preload("regional_card.gd")
+const Forms = preload("regional_forms.gd")
 const Rules = preload("pokemon_rules.gd")
 const CardData = preload("pokemon_card.gd")
 const Context = preload("context.gd")
@@ -11,7 +13,7 @@ const Records = preload("res://addons/field_guide/records.gd")
 const TEAL := Color("00796d")
 const FAINT := Color("435e76")
 const WARN := Color("96501a")
-const PAGES := ["Stats & abilities","Growth & breeding","Level-up","TM / HM","Tutors","Egg moves","Evolutions","Cries"]
+const PAGES := ["Stats & abilities","Growth & breeding","Level-up","TM / HM","Tutors","Egg moves","Evolutions","Cries","Regional Forms"]
 var sound_image
 var sound_path := ""
 var card: CardData
@@ -209,7 +211,8 @@ func _card_names() -> void:
 		if not card.forms.has(id):
 			species[id] = targets[id]
 		elif not dex:
-			species[id] = targets[card.forms[id]]+"  ·  "+card.species[id].get_slice("  ·  ",1)
+			var form: Dictionary = plan.get("pokemon",{}).get(id,{}).get("regional",{})
+			species[id] = targets[card.family(id,plan)]+"  ·  "+(str(form.origin) if form else card.species[id].get_slice("  ·  ",1))
 
 func _build_panel() -> void:
 	var main := _line(self)
@@ -311,7 +314,7 @@ func _changed() -> void:
 		elif section==6:
 			info.text = "The first matching path wins. Check the trigger before saving."
 		elif section in [1,3,4,5]:
-			info.text = "Growth and EV yield apply in battle. Breeding, machines and tutors are saved for editing only."
+			info.text = "Growth and EV yield apply in battle. Breeding uses scripted events. Machines and tutors are saved for editing only."
 		else:
 			info.text = "Choose a nature and active ability for new partners. Edit their effects in Database."
 
@@ -319,7 +322,7 @@ func _refresh_menu() -> void:
 	menu.clear()
 	var q := search.text.strip_edges()
 	for id in species:
-		var num: String = card.forms.get(id,id) if card else id
+		var num: String = card.family(id,plan) if card else id
 		var prefix := "#%03d   " % int(num) if card else ""
 		var name: String = species[id]
 		var hint := q.trim_prefix("#")
@@ -368,7 +371,7 @@ func _load(id: String) -> void:
 			"wild":["","",""],"gender":127,"hatch":20,"friendship":70,"growth":0,"group1":1,"group2":1,
 			"tm":[],"hm":[],"tutor":[],"egg":[],"evolutions":evo})
 	prior = row.duplicate(true)
-	var num: String = card.forms.get(key,key) if card else key
+	var num: String = card.family(key,plan) if card else key
 	header.text = ("#%03d   " % int(num) if card else "") + species[key]
 	_show_tab(section)
 
@@ -383,6 +386,8 @@ func _duplicate() -> void:
 	if dirty() or card or dex:
 		return
 	adding = true
+	row.erase("regional")
+	row.erase("offspring")
 	row.name = row.name+" Copy"
 	header.text = "New Pokémon"
 	_show_tab(0)
@@ -436,6 +441,12 @@ func _save() -> bool:
 			if not row.name.strip_edges() or (adding and species.values().has(row.name)):
 				info.text = "Enter a new Pokémon name."
 				return false
+			var proposed: Dictionary = JSON.parse_string(source)
+			proposed[selected] = row
+			problem = Forms.validate(proposed,adventure.standalone.get("pokedex",{}),items)
+			if problem:
+				info.text = problem
+				return false
 			problem = Records.save("species",selected,JSON.stringify(row,"  ",false),source,adding)
 			if problem:
 				info.text = problem
@@ -468,6 +479,7 @@ func _show_tab(i: int, keep_scroll := false) -> void:
 			4: _compatibility(["tutor"])
 			5: _egg()
 			6: _evolutions()
+			8: _forms()
 			7:
 				_label(content,"Cry   /   "+species.get(key,"New Pokémon"),TEAL,20)
 				if card and key=="743":
@@ -735,7 +747,7 @@ func _compatibility(groups: Array) -> void:
 func _egg() -> void:
 	var v := _panel(content)
 	if card and card.forms.has(key):
-		var base: String = card.forms[key]
+		var base: String = row.get("regional",{}).get("base",card.forms[key])
 		_label(v,"Shared with "+targets[base],TEAL,18)
 		_note(v,"Select the base species to change these egg moves.")
 		for id in card.record(base,false,plan).egg:
@@ -943,7 +955,12 @@ func _dex() -> void:
 	var left := _panel(h)
 	_label(left,"Pokédex details",TEAL,18)
 	if not card:
-		_amount(left,"Regional no.","number",0,9999)
+		var base_id := Forms.family(key,JSON.parse_string(source))
+		if base_id==key:
+			_amount(left,"Regional no.","number",0,9999)
+		else:
+			var number: int = adventure.standalone.get("pokedex",{}).get(base_id,{}).get("number",0)
+			_note(left,"Shares the Pokédex number of "+species[base_id]+(" (#%03d)" % number if number else ""))
 	_text_input(left,"Classification","category",32)
 	_select(left,"Color","color",_indices(Rules.COLORS))
 	_amount(left,"Height (cm)","height",1,65535)
@@ -968,7 +985,7 @@ func _dex() -> void:
 	if card:
 		_note(left,"Weight can affect battles. The two text fields update the English Pokédex. Check line breaks on the 3DS screen.")
 	else:
-		_note(left,"Use 0 for a Pokémon outside the regional list.")
+		_note(left,"Edit a shared number on the base species. 0 leaves it outside the regional list.")
 	var text := _panel(h)
 	for field in ["entry","alternate"]:
 		var label := "Entry" if field=="entry" else "Alternate entry"
@@ -983,3 +1000,142 @@ func _dex() -> void:
 			_changed()
 		)
 		controls[label] = edit
+
+func _forms() -> void:
+	var box := _panel(content)
+	_label(box,"Permanent forms",TEAL,18)
+	if card:
+		_card_forms(box)
+		return
+	var rows: Dictionary = JSON.parse_string(source)
+	if not row.has("regional"):
+		_note(box,"Create a form with its own artwork, cry, types, stats and moves. Choose it by name for encounters, trainer teams or evolution targets.")
+		var children := []
+		for id in rows:
+			if rows[id].get("regional",{}).get("base")==key:
+				children.append(id)
+				_label(box,"%02d   %s   •   %s" % [rows[id].regional.index,species[id],rows[id].regional.origin])
+		if not adding and not dirty():
+			_button(box,"Create regional form…",func():
+				if dirty(): return
+				var used := children.map(func(id): return int(rows[id].regional.index))
+				var index := 1
+				while index in used: index+=1
+				if index>31:
+					info.text = "All 31 form numbers are assigned."
+					return
+				adding = true
+				row.name = row.name.left(32)+" Form "+str(index)
+				row.regional = {"base":key,"index":index,"origin":""}
+				for field in ["mega","stone","key_stone","mega_move","song_form","offspring"]:
+					row.erase(field)
+				row.evolutions = []
+				header.text = "New regional form"
+				_show_tab(8)
+			)
+		if children.is_empty():
+			var bases := {}
+			for id in rows:
+				if id!=key and not rows[id].has("regional"): bases[id]=species[id]
+			_field(box,"Link to base",_pick("Base species",bases,"",func(id):
+				row.regional={"base":id,"index":1,"origin":""}
+				_show_tab(8)))
+	else:
+		_label(box,"Base species   •   "+species.get(row.regional.base,"Missing"),FAINT)
+		_text_input(box,"Form name","name",48)
+		_field(box,"Form number",_number(row.regional.index,1,31,func(v): row.regional.index=v))
+		_origin(box,row.regional)
+		_note(box,"The base supplies the Pokédex number. Set this form’s own evolution paths and assign its model and cry after saving.")
+		_button(box,"Unlink from base",func():
+			row.erase("regional")
+			_show_tab(8))
+	var breeding := _panel(content)
+	_label(breeding,"Form inheritance",TEAL,18)
+	_note(breeding,"The hatchling defaults to this form. For an evolved parent choose the first stage. An optional held item keeps a regional hatchling in its form. Without the item it hatches as the base.")
+	var offspring := {"":"Same as parent"}
+	offspring.merge(species)
+	_field(breeding,"Hatchling",_pick("Hatchling",offspring,row.get("offspring",{}).get("child",""),func(id):
+		if id=="": row.erase("offspring")
+		else: row.offspring={"child":id,"item":""}
+		_show_tab(8)))
+	if row.has("offspring") and rows.get(row.offspring.child,{}).has("regional"):
+		var held := {"":"No item needed"}
+		held.merge(items)
+		_field(breeding,"Required item",_pick("Inheritance item",held,row.offspring.item,func(id): row.offspring.item=id))
+
+func _origin(box: Control, form: Dictionary) -> void:
+	var edit := LineEdit.new()
+	edit.text = form.origin
+	edit.max_length = 24
+	edit.placeholder_text = "Region or local habitat"
+	edit.text_changed.connect(func(value):
+		form.origin = value
+		_changed())
+	_field(box,"Origin",edit)
+
+func _card_forms(box: Control) -> void:
+	var slot := int(key)
+	var donor := RegionalCard.owner(slot)
+	if not donor:
+		_note(box,"Choose a permanent slot below. The source image has a fixed number of personal records. Mega and temporary forms are excluded.")
+		for id in card.forms:
+			if RegionalCard.owner(int(id)):
+				_button(box,"#"+id+"    "+species[id],func():
+					if not dirty():
+						_load(id)
+						_refresh_menu()).disabled=dirty()
+		return
+	var native := str(donor)
+	var index := RegionalCard.variant(slot)
+	_note(box,"Original slot %d   •   %s   •   Form %d" % [slot,targets[native],index])
+	if not row.has("regional"):
+		_button(box,"Use this slot as a permanent form",func():
+			row.regional = {"base":native,"index":index,"origin":"","model":"","wild":[],"trainer":[]}
+			_show_tab(8))
+		return
+	var form: Dictionary = row.regional
+	if index==RegionalCard.GROUPS[donor][1]:
+		var available := {native:targets[native]}
+		for id in targets:
+			if card.raw[int(id)*80+32]==1: available[id]=targets[id]
+		_field(box,"Base species",_pick("Base species",available,form.base,func(id):
+			form.base=id
+			form.index=index if id==native else 1
+			_show_tab(8)))
+	else:
+		_label(box,"Base species   •   "+targets[native])
+	_origin(box,form)
+	var models := {"":"Original slot model"}
+	models.merge(targets)
+	_field(box,"Battle model",_pick("Model and motions",models,form.model,func(id): form.model=id))
+	if form.base!=native:
+		_note(box,"This retires the original form in the build. Update existing encounters and teams that refer to it. Choose a base without gender variants. Use a fresh save.",WARN)
+		_button(box,"Copy base profile and moves",func():
+			row = card.record(form.base,false,plan)
+			row.erase("egg")
+			row.erase("name")
+			row.regional = form
+			_show_tab(8))
+	_note(box,"The native species name, Pokédex, breeding and egg moves belong to the base. Origin labels are for the editor. Use the other tabs for this record’s stats, abilities, moves, evolutions and cry.")
+	_button(box,"Remove regional link and placements",func():
+		row.erase("regional")
+		_show_tab(8))
+	for field in ["wild","trainer"]:
+		var wild: bool = field=="wild"
+		var placements := _panel(content)
+		var list: Array = form[field]
+		var title := "Wild encounters" if wild else "Trainer teams"
+		_label(placements,title,TEAL,18)
+		if wild:
+			_note(placements,"Choose an occupied slot. Grass 1–12, tall grass 13–24, swarm 25–27, Surf 28–32, Rock Smash 33–37, rods 38–46, hordes 47–61.")
+		else:
+			_note(placements,"Use an existing party position. Level, items and explicit moves stay unchanged.")
+		for i in list.size():
+			var pair: Array = list[i]
+			var h := _line(placements)
+			_label(h,"Zone" if wild else "Trainer")
+			h.add_child(_number(pair[0],0 if wild else 1,1019 if wild else 949,func(v): pair[0]=v))
+			_label(h,"Slot")
+			h.add_child(_number(pair[1],1,61 if wild else 6,func(v): pair[1]=v))
+			_button(h,"Remove",_remove.bind(list,i))
+		_button(placements,"+ Add placement",_add_row.bind(list,[0 if wild else 1,1]))

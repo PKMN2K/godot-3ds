@@ -125,6 +125,8 @@ static func validate(cfg: Dictionary, maps: Dictionary, species: Dictionary, ite
 	var dex = data.get("pokedex",{})
 	if not dex is Dictionary:
 		return "Check the Pokédex entries."
+	var forms_issue := preload("regional_forms.gd").validate(species,dex,items)
+	if forms_issue: return forms_issue
 	var assigned := {}
 	for id in dex:
 		if not species.has(id):

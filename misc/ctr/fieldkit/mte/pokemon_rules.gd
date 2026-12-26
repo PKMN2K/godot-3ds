@@ -314,6 +314,8 @@ static func check_species(id: String, row, native: bool, species := {}, moves :=
 			var problem := check_evolutions(id,v,native,species,moves,items,maps,types)
 			if problem:
 				return problem
+		elif native and field=="regional":
+			if int(id)<=721 or not v is Dictionary: return "Select an alternate personal record."
 		elif native:
 			return "Unsupported species property."
 	return ""
