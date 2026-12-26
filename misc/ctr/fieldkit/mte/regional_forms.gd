@@ -2,6 +2,7 @@ extends RefCounted
 ## Persistent forms are full species records. Only the family identity and
 ## number are shared. Nothing here is a temporary battle transformation.
 const Rules = preload("pokemon_rules.gd")
+const MAX_SPECIES := 1200
 const MAGIC := 0x4645544d # MTEF, immediately before the world version
 
 static func family(id: String, species: Dictionary) -> String:
@@ -18,6 +19,7 @@ static func check_identity(form) -> String:
 	return ""
 
 static func validate(species: Dictionary, dex: Dictionary, items: Dictionary) -> String:
+	if species.size()>MAX_SPECIES: return "A standalone game supports up to 1,200 species and form records."
 	var pairs := {}
 	var temporary := {}
 	for id in species:

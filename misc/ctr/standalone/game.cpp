@@ -49,7 +49,8 @@ extern "C" void _fini(void) {}
 #define MAX_MAPS 4096
 #define MAX_ITEMS 128
 #define MAX_TRAINERS 512
-#define MAX_SPECIES 512
+#define MAX_SPECIES 1200
+static_assert(MAX_SPECIES == MteLua::SPECIES_LIMIT);
 #define MAX_MOVES 1024
 #define LEGACY_EVENTS 256
 #define MAX_EVENTS 1024
@@ -196,13 +197,15 @@ static unsigned event_key(const Map *m, int i) {
 	}
 	return m->events[i].kind | ((unsigned)m->events[i].ref << 8);
 }
-typedef struct {
+template <int N>
+struct ProgressRows {
 	uint32_t magic, uid, project;
 	int map, x, y, id, level, hp, coins, xp;
-	int stock[MAX_ITEMS], seen[MAX_SPECIES], won[MAX_TRAINERS];
+	int stock[MAX_ITEMS], seen[N], won[MAX_TRAINERS];
 	uint32_t pickups[LEGACY_MAPS][LEGACY_EVENTS / 32];
 	uint32_t check;
-} Progress;
+};
+using Progress = ProgressRows<MAX_SPECIES>;
 static Map maps[MAX_MAPS];
 #define ART_SLOTS (256 + MAX_SPECIES)
 // Only the current map's models need GPU slots. The library is independent
@@ -2070,7 +2073,7 @@ static void input(uint32_t held, int tx, int ty) {
 												: KEY_A;
 		}
 		if (down & KEY_A) {
-			guide_page = (guide_page + 1) % max2(1, guide_pages);
+			turn_dex_page(forms, num_species, choice, guide_page, guide_pages, sighted);
 		} else if (down & (KEY_B | KEY_Y)) {
 			mode = PARTY;
 			choice = 0;

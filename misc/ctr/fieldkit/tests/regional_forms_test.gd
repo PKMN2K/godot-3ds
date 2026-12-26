@@ -99,6 +99,23 @@ func _run() -> void:
 	check(build.compile_world(),build.error)
 	var bytes: PackedByteArray = build.buffer.data_array
 	check(bytes.decode_u32(0)==Forms.MAGIC,"optional forms packet")
+	# Put the last discovered form at the final supported record. Use
+	# a sparse form index to verify the boundary independently of its ID.
+	var last: Dictionary = rows.snowcap
+	rows.erase("snowcap")
+	while rows.size()<1199:
+		var id := "capacity_"+str(rows.size())
+		rows[id]=rows.dew.duplicate(true)
+		rows[id].name="Record "+str(rows.size())
+	rows.snowcap=last
+	last.regional.index=31
+	check(Forms.MAX_SPECIES==1200 and Forms.validate(rows,{},{}).is_empty(),"1,200 records")
+	var file := FileAccess.open(Context.table_path("species"),FileAccess.WRITE)
+	file.store_string(JSON.stringify(rows,"",false))
+	file.close()
+	check(build.compile_world(),"1,200-record compile "+build.error)
+	rows.extra=rows.dew
+	check(not Forms.validate(rows,{},{}).is_empty(),"reject record 1,201")
 	store._clean(base)
 	print("Regional forms • failures = ",failures)
 	quit(int(failures>0))

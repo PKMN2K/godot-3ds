@@ -31,10 +31,61 @@
 #include <cassert>
 #include <cstdint>
 
-#define MAX_SPECIES 512
+#define MAX_SPECIES 1200
 #include "../regional_forms.h"
 
+static void check_page_unlocks() {
+	static PermanentForm entries[MAX_SPECIES];
+	for (int i = 0; i < MAX_SPECIES; ++i) {
+		entries[i] = { i, 0, i, 0, 1, 1, "" };
+	}
+	entries[1199] = { 0, 27, 1199, 0, 1, 1, "Mountain" };
+	entries[900] = { 0, 2, 900, 0, 1, 1, "Coastal" };
+	assert(valid_forms(entries, MAX_SPECIES, 0));
+	bool seen[MAX_SPECIES] = {};
+	seen[0] = true;
+	auto known = [&](int id) { return seen[id]; };
+	auto pages = [](int id) { return id == 0 ? 2 : 1; };
+	int id = 0, page = 0;
+	auto spread = [&]() { return visible_pages(entries, MAX_SPECIES, id, page, known, pages); };
+	auto next = [&]() { turn_dex_page(entries, MAX_SPECIES, id, page, pages(id), known); };
+	assert(spread().count == 2);
+	next();
+	assert(page == 1 && spread().page == 2);
+	next();
+	assert(page == 0 && id == 0);
+	seen[1199] = true;
+	assert(spread().count == 3 && family_count(entries, MAX_SPECIES, known) == 1);
+	next();
+	next();
+	assert(id == 1199 && page == 0 && spread().page == 3);
+	next();
+	assert(id == 0 && page == 0);
+	seen[900] = true;
+	next();
+	next();
+	assert(id == 900 && spread().page == 3 && spread().count == 4);
+	next();
+	assert(id == 1199 && spread().page == 4);
+	seen[0] = seen[900] = false;
+	next();
+	assert(id == 1199 && spread().page == 1 && spread().count == 1);
+	seen[1198] = true;
+	assert(family_count(entries, MAX_SPECIES, known) == 2);
+	assert(browse_form(entries, MAX_SPECIES, id, 1, false, known) == 1198);
+	assert(entry_pages("") == 1);
+	char line[232];
+	for (int i = 0; i < 231; ++i) {
+		line[i] = 'a';
+	}
+	line[231] = 0;
+	assert(entry_pages(line) == 2);
+	line[230] = 0;
+	assert(entry_pages(line) == 1);
+}
+
 int main() {
+	check_page_unlocks();
 	PermanentForm rows[] = {
 		{ 2, 2, 0, 0, 5, 5, "Island" },
 		{ 1, 0, 1, 0, 5, 5, "" },

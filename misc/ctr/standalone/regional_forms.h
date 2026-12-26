@@ -118,4 +118,66 @@ static int browse_form(const PermanentForm *table, int count, int current, int d
 	}
 	return best;
 }
+// The ordinary A-button sequence is one continuous set of pages per
+// species. Only discovered records contribute, including the base.
+struct DexPages {
+	int page = 0, count = 0;
+};
+
+template <typename Known, typename Pages>
+static DexPages visible_pages(const PermanentForm *table, int count, int current, int page, Known known, Pages pages) {
+	DexPages result{ page + 1, 0 };
+	const auto &form = table[current];
+	for (int i = 0; i < count; ++i) {
+		if (table[i].base != form.base || !known(i)) {
+			continue;
+		}
+		int n = pages(i);
+		result.count += n;
+		if (table[i].index < form.index) {
+			result.page += n;
+		}
+	}
+	return result;
+}
+
+template <typename Known>
+static void turn_dex_page(const PermanentForm *table, int count, int &current, int &page, int pages, Known known) {
+	if (++page >= pages) {
+		page = 0;
+		current = browse_form(table, count, current, 1, true, known);
+	}
+}
+
+// Entries use the same wrapping for display and pagination.
+static int dex_line(const char *&entry) {
+	int n = 0;
+	while (n < 46 && entry[n]) {
+		n++;
+	}
+	if (entry[n]) {
+		int split = n;
+		while (split && entry[split] != ' ') {
+			split--;
+		}
+		if (split) {
+			n = split;
+		}
+	}
+	entry += n;
+	while (*entry == ' ') {
+		++entry;
+	}
+	return n;
+}
+
+static int entry_pages(const char *entry) {
+	int lines = 0;
+	while (*entry) {
+		dex_line(entry);
+		lines++;
+	}
+	return lines ? (lines + 4) / 5 : 1;
+}
+
 #endif // REGIONAL_FORMS_H

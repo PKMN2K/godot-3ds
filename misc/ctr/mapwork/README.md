@@ -426,7 +426,7 @@ Use **+ Add music**, **+ Add cry**, **+ Add effect** or **+ Add fanfare**. Selec
 | Sound effects | 4,096 |
 | Fanfares | 1,024 |
 
-These are library capacities. The species database still allows 512 entries. Use extra cries in event commands or keep variations in the library. Music, a cry, a fanfare and an effect can play together. A new sound on the same channel replaces the current one.
+These are library capacities. The standalone species database supports 1,200 records including forms. Use extra cries in event commands or keep variations in the library. Music, a cry, a fanfare and an effect can play together. A new sound on the same channel replaces the current one.
 
 Use **Remove unused…** to free the selected slot. Replace or restore its assignments first. The recording stays in the project folder. Other entries keep their slots. Older standalone libraries get slots when opened. The first audio save writes the updated format, so keep a checkpoint if you need to return to a previous editor.
 

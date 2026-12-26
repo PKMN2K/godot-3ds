@@ -30,6 +30,12 @@ assert "play(top, bottom," in startup
 source = Path("fieldkit")
 dest = Path(sys.argv[1]) / "fieldkit"
 check_editor(source)
+# Species indices must fit both the project compiler and the ARM runtime.
+forms = (source / "mte/regional_forms.gd").read_text(encoding="utf-8")
+runtime = Path("standalone/game.cpp").read_text(encoding="utf-8")
+capacity = re.search(r"^const MAX_SPECIES := (\d+)$", forms, re.MULTILINE)
+assert capacity and f"#define MAX_SPECIES {capacity[1]}" in runtime.splitlines()
+
 # Reject mismatched GLB limits before shipping an editor and runtime together.
 motion = (source / "mte/motion_data.gd").read_text(encoding="utf-8")
 reader = Path("standalone/trainer_data.h").read_text(encoding="utf-8")

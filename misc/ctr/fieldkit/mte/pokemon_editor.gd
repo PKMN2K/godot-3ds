@@ -435,8 +435,8 @@ func _save() -> bool:
 				info.text = store.error
 				return false
 		else:
-			if adding and species.size()>=512:
-				info.text = "A standalone game supports up to 512 species."
+			if adding and species.size()>=Forms.MAX_SPECIES:
+				info.text = "A standalone game supports up to 1,200 species and form records."
 				return false
 			if not row.name.strip_edges() or (adding and species.values().has(row.name)):
 				info.text = "Enter a new Pokémon name."

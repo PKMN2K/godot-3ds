@@ -499,6 +499,24 @@ static void check_catches(void) {
 }
 static void check_saves(void) {
 	REQUIRE(persist(1));
+	// Reopen a classic save after appending records. Exercise the final
+	// partial word of both discovery and defeat history, then switch back.
+	int original_count = num_species;
+	const int last = MAX_SPECIES - 1;
+	const uint32_t mask = 1u << (last % 32);
+	num_species = MAX_SPECIES;
+	REQUIRE(persist(0) && !sighted(last));
+	sight(last);
+	search_level[last] = 123;
+	journey.partners[0].defeated[last / 32] |= mask;
+	REQUIRE(persist(1));
+	field_log.sighted[last / 32] = 0;
+	search_level[last] = 0;
+	journey.partners[0].defeated[last / 32] = 0;
+	REQUIRE(persist(0) && sighted(last) && !game.seen[last] && search_level[last] == 123);
+	REQUIRE((journey.partners[0].defeated[last / 32] & mask) != 0);
+	num_species = original_count;
+	REQUIRE(persist(1) && persist(0) && !sighted(last) && !search_level[last]);
 	int old = lead.training.iv[3];
 	lead.training.iv[3] = 255;
 	game.stock[PRISM] = 0;

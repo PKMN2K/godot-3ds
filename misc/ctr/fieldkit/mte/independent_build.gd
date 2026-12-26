@@ -765,8 +765,8 @@ func _compile_world(stream: Large) -> bool:
 	var trainers := Context.read_table("trainers")
 	var field_issue := field_actions.setup(data,species,items,maps)
 	if field_issue: return _fail(field_issue)
-	if species.size()>512 or moves.size()>1024 or items.size()>128 or trainers.size()>512:
-		return _fail("Native limits are 512 species, 1,024 moves, 128 items and 512 trainers.")
+	if species.size()>Forms.MAX_SPECIES or moves.size()>1024 or items.size()>128 or trainers.size()>512:
+		return _fail("Native limits are 1,200 species and forms, 1,024 moves, 128 items and 512 trainers.")
 	map_indices.clear()
 	for key in maps: map_indices[key] = map_indices.size()
 	battle = Battle.local(cfg,species)

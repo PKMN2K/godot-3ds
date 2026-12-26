@@ -12,8 +12,15 @@ const CHECKS := [
 	[2,Vector2i(18,416),Rect2i(22,22,106,42),false],
 	[4,Vector2i(254,416),Rect2i(0,22,106,42),false],
 	[6,Vector2i(150,430),Rect2i(0,18,100,32),false],
+]
+const CLASSIC_PLATES := [
 	[10,Vector2i(262,198),Rect2i(37,12,15,6),false],
 	[11,Vector2i(10,10),Rect2i(47,17,15,6),false],
+]
+# Single battles drawn by arena_stats use the opposite corners.
+const ARENA_PLATES := [
+	[10,Vector2i(21,197),Rect2i(37,12,15,6),false],
+	[11,Vector2i(248,6),Rect2i(47,17,15,6),false],
 ]
 var art:=Art.new()
 
@@ -41,17 +48,20 @@ func _compare(screen: Image, id: int, origin: Vector2i, rect: Rect2i, mirror: bo
 	return count>=32 and mismatches==0
 
 func _run(args: PackedStringArray) -> bool:
+	var arena := not args.is_empty() and args[0]=="--arena"
+	if arena: args=args.slice(1)
 	if args.size()<2 or not art.read_theme(args[0]):
 		printerr("Pass a local .mteui with the original battle artwork followed by one or more captures. ",art.error)
 		return false
 	var ok:=true
+	var checks := CHECKS + (ARENA_PLATES if arena else CLASSIC_PLATES)
 	for path in args.slice(1):
 		var screen:=Image.load_from_file(path)
 		if not screen or screen.get_size()!=Vector2i(400,480):
 			printerr("Expected a native 400 x 480 stacked capture.")
 			return false
 		print(path.get_file())
-		for check in CHECKS:
+		for check in checks:
 			if not _compare(screen,check[0],check[1],check[2],check[3]): ok=false
 	return ok
 

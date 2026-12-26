@@ -155,16 +155,20 @@ static int read_evolutions(void) {
 typedef struct {
 	uint16_t id, count;
 } MoveUsage;
-typedef struct {
+template <int N>
+struct HistoryRow {
 	uint16_t wins, held;
 	uint8_t friendship, gender, personality, pending;
-	uint32_t defeated[MAX_SPECIES / 32];
+	uint32_t defeated[(N + 31) / 32];
 	MoveUsage used[64];
-} History;
-typedef struct {
-	History partners[MAX_SPECIES];
+};
+using History = HistoryRow<MAX_SPECIES>;
+template <int N>
+struct JourneyRows {
+	HistoryRow<N> partners[N];
 	uint32_t story[LEGACY_MAPS][LEGACY_EVENTS / 32];
-} EvolutionProgress;
+};
+using EvolutionProgress = JourneyRows<MAX_SPECIES>;
 static EvolutionProgress journey;
 
 static void init_history(int slot, int id, unsigned random_value) {

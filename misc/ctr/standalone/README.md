@@ -56,8 +56,10 @@ Boot each output in a separate Azahar profile. Check Party, its gauges and train
 
 ```sh
 godot --headless --path misc/ctr/fieldkit --script res://tests/ui_capture_test.gd -- \
-  "$OUTPUT/test/data/ui.mteui" "$OUTPUT/standard.png" "$OUTPUT/large.png"
+  --arena "$OUTPUT/test/data/ui.mteui" "$OUTPUT/standard.png" "$OUTPUT/large.png"
 ```
+
+Use `--arena` for current projects with the player's HP at lower left. Omit it for earlier single battles with the player's HP at lower right.
 
 The comparison uses opaque pixels in the original command art and HP labels, allowing for framebuffer color precision. It checks both sides of Fight, including the lower edge where the weather line used to cross. It does not assess animation, dynamic text or the complete game layout. Review those in the emulator.
 
@@ -364,7 +366,9 @@ Artwork tags 0 and 1 retain the original RGB565 format. Tags 2 and 3 are image-o
 
 ### Groups, DexNav and move profiles
 
-For [regional forms](../fieldkit/mte/README.md#regional-forms), the compiler places an optional `MTEF` tag after any camera tag and before the MTEA or MTEX version. Immediately after the species count it writes one row per record. Each row contains six 32-bit words (base index, form number, hatchling index, one-based required item or zero, two egg groups) followed by the origin string. Species indices are zero-based. Form zero is the base. Files without links or offspring rules omit the tag. The save layout continues to store the individual species index.
+For [regional forms](../fieldkit/mte/README.md#regional-forms), the compiler places an optional `MTEF` tag after any camera tag and before the MTEA or MTEX version. Immediately after the species count it writes one row per record. Each row contains six 32-bit words (base index, form number, hatchling index, one-based required item or zero, two egg groups) followed by the origin string. Species indices are zero-based. Form zero is the base. Files without links or offspring rules omit the tag. The save stores each individual species index. Discovery is independent of capture. The Pokédex paginates visible entries in form order, starting with the base if seen. Unseen records contribute zero pages.
+
+Both CIA modes accept up to 1,200 species and form records. Keep existing record order when expanding a project. The runtime reads the original 512-slot and new 1,200-slot save formats by their header IDs, including the map, puzzle and Lua extensions. It writes the original layout when both the database and roster fit 512 slots. Wider saves require the current runtime. The last discovery and defeat words each contain 16 valid bits. Bit 15 in the travel word extends the Surf rider index for high slots.
 
 Run `bash mapwork/check_editor.sh` from `misc/ctr` to check editing, round trips, grouping, browsing, inheritance and the Lua hook. For a private cartridge test, run `godot --headless --path fieldkit --script res://tests/regional_card_test.gd -- ORIGINAL.3ds NEW-OUTPUT.3ds` with the matching MapWorkshop and your own unmodified Rev 2 source. Keep both images private.
 

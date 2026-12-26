@@ -122,6 +122,8 @@ static void battle_stats(const Partner *p, int x, int y, bool ally) {
 static void dex_page(int id, bool caught) {
 	const Species *s = species + id;
 	bool owned = game.seen[id] > 0;
+	bool regional = forms[id].index != 0;
+	bool identified = owned || (regional && sighted(id));
 	char line[96];
 	panel(bottom, 7, 6, 306, 228, INK);
 	ui_draw(bottom, UI_DEX_BG, 7, 34, 306, 178, false);
@@ -141,70 +143,68 @@ static void dex_page(int id, bool caught) {
 		label(bottom, 182, 17, line, 1, CYAN, 21);
 	}
 	panel(bottom, 17, 36, 80, 79, NIGHT);
-	if (owned || !ui_put(bottom, UI_UNKNOWN, 42, 60)) {
+	if (identified || !ui_put(bottom, UI_UNKNOWN, 42, 60)) {
 		creature(bottom, id, 57, 99, 51, caught && enemy.training.shiny);
 	}
 	if (ui_pixels[UI_DEX_BG]) {
 		panel(bottom, 103, 37, 202, 61, NIGHT);
-		if (caught || (owned && *s->entry)) {
+		if (caught || regional || (owned && *s->entry)) {
 			panel(bottom, 12, 119, 296, 88, NIGHT);
 		} else if (owned) {
 			panel(bottom, 12, 145, 296, 41, NIGHT);
 		}
 	}
 	label(bottom, 108, 45, s->name, 2, WHITE, 16);
-	label(bottom, 108, 69, owned ? s->types : "Seen", 1, CYAN, 32);
-	if (forms[id].index) {
-		snprintf(line, sizeof line, "%s #%d", forms[id].origin, forms[id].index);
-		label(bottom, 108, 88, line, 1, GOLD, 32);
+	if (regional) {
+		snprintf(line, sizeof line, "%s form", forms[id].origin);
+		label(bottom, 108, 69, line, 1, MINT, 32);
+		label(bottom, 108, 88, owned ? s->types : "Seen", 1, CYAN, 32);
+		if (!caught) {
+			snprintf(line, sizeof line, "REGIONAL FORM   /   %.24s", species[forms[id].base].name);
+			label(bottom, 18, 125, line, 1, GOLD, 46);
+		}
 	} else {
+		label(bottom, 108, 69, owned ? s->types : "Seen", 1, CYAN, 32);
 		label(bottom, 108, 88, owned ? s->category : "Catch to reveal its entry.", 1, GOLD, 32);
 	}
 	Text entry = owned ? s->entry : "";
 	if (caught) {
 		label(bottom, 18, 126, detail_line, 1, MINT, 47);
 	}
-	guide_pages = 1;
+	const int first_row = caught ? 145 : regional ? 141
+												  : 126;
+	guide_pages = entry_pages(entry);
 	if (*entry) {
-		for (int row = 0; *entry; row++) {
-			int n = min2(46, strlen(entry));
-			if (entry[n]) {
-				int split = n;
-				while (split && entry[split] != ' ') {
-					split--;
-				}
-				if (split) {
-					n = split;
-				}
-			}
-			if (caught && row == 3) {
-				break;
-			}
-			if (!caught) {
-				guide_pages = row / 5 + 1;
-			}
+		for (int row = 0; *entry && (!caught || row < 3); row++) {
+			const char *start = entry;
+			int n = dex_line(entry);
 			if (caught || row / 5 == guide_page) {
-				label(bottom, 18, (caught ? 145 : 126) + (row % 5) * 14, entry, 1, WHITE, n);
-			}
-			entry += n;
-			while (*entry == ' ') {
-				entry++;
+				label(bottom, 18, first_row + (row % 5) * 14, start, 1, WHITE, n);
 			}
 		}
+	} else if (regional && !owned) {
+		label(bottom, 18, 146, "Catch this form to read its entry.", 1, WHITE, 46);
 	} else if (owned) {
 		snprintf(line, sizeof line, "HP %d   ATK %d   DEF %d   SPEED %d", s->hp, s->atk, s->def, s->speed);
 		label(bottom, 18, 151, line, 1, WHITE, 45);
 		snprintf(line, sizeof line, "SP. ATK %d   SP. DEF %d", s->spa, s->spd);
 		label(bottom, 18, 170, line, 1, WHITE, 45);
 	}
-	snprintf(line, sizeof line, "Left/Right Browse   A Page %d/%d   B Back", guide_page + 1, guide_pages);
-	bool has_forms = !caught && browse_form(forms, num_species, id, 1, true, sighted) != id;
-	if (has_forms) {
-		snprintf(line, sizeof line, "L/R Forms   D-pad Browse   A %d/%d   B Back", guide_page + 1, guide_pages);
+	if (caught) {
+		center(bottom, 160, 212, "A or tap   Continue", 1, CYAN, 47);
+		return;
 	}
-	center(bottom, 160, 212, caught ? "A or tap   Continue" : (guide_pages > 1 || has_forms) ? line
-																							 : "Left / Right   Browse       B   Back",
-			1, CYAN, 47);
+	auto pages = visible_pages(forms, num_species, id, guide_page, sighted, [](int i) {
+		return game.seen[i] ? entry_pages(species[i].entry) : 1;
+	});
+	if (pages.count > guide_pages) {
+		snprintf(line, sizeof line, "A Page %d/%d   L/R Forms   D-pad Dex   B Back", pages.page, pages.count);
+	} else if (pages.count > 1) {
+		snprintf(line, sizeof line, "Left/Right Browse   A Page %d/%d   B Back", pages.page, pages.count);
+	} else {
+		snprintf(line, sizeof line, "Left / Right   Browse       B   Back");
+	}
+	center(bottom, 160, 212, line, 1, CYAN, 50);
 }
 static void move_summary(const Partner *p) {
 	const Training *t = &p->training;

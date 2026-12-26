@@ -66,6 +66,7 @@ constexpr unsigned MAX_PACKET = 1024 * 1024;
 constexpr unsigned MAX_CODE = 16384;
 constexpr unsigned MAX_HEAP = 1024 * 1024;
 constexpr int VARIABLES = 128;
+constexpr int SPECIES_LIMIT = 1200;
 
 struct Target {
 	int scope = GLOBAL;
@@ -145,7 +146,7 @@ struct VM {
 			return false;
 		}
 		Reader r = { (const unsigned char *)data, bytes };
-		const int limits[] = { 0, 4096, 1024, 128, 512, 512, 2048, 256, 64 };
+		const int limits[] = { 0, 4096, 1024, 128, 512, SPECIES_LIMIT, 2048, 256, 64 };
 		int total = 0;
 		for (int i = MAP; i <= TYPES; i++) {
 			starts[i] = total;
