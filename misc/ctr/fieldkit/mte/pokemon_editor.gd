@@ -1116,7 +1116,7 @@ func _card_forms(box: Control) -> void:
 			row.erase("name")
 			row.regional = form
 			_show_tab(8))
-	_note(box,"The native species name, Pokédex, breeding and egg moves belong to the base. Origin labels are for the editor. Use the other tabs for this record’s stats, abilities, moves, evolutions and cry.")
+	_note(box,"The native Pokédex tracks this form separately once seen. It shares the base name and entry text. Origin labels stay in the editor. The base supplies breeding and egg moves.")
 	_button(box,"Remove regional link and placements",func():
 		row.erase("regional")
 		_show_tab(8))

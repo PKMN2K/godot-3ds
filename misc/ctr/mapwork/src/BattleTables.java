@@ -12,7 +12,7 @@ import java.util.*;
  * Fixed-size, verified Omega Ruby Rev 2 tables. Projects provide rows, never offsets.
  */
 final class BattleTables {
-	final Map<Integer, Integer> regionalCries = new HashMap<>();
+	final Map<Integer, Integer> regionalTransfers = new TreeMap<>();
 	private static final int NATURES = 0x4b3ba0, MATCHUPS = 0xdb428;
 	private final Map<Integer, byte[]> natures = new HashMap<>(), chart = new HashMap<>();
 
@@ -52,15 +52,81 @@ final class BattleTables {
 				code = card.code();
 			replace(code, NATURES, 25 * 5, "77ee97c8904d043982a827822e40b8190ed01e80c35333ce4890882a9acb9184", natures);
 		}
-		if (!regionalCries.isEmpty()) {
+		if (!regionalTransfers.isEmpty()) {
 			if (code == null)
 				code = card.code();
-			for (var edit : regionalCries.entrySet())
-				AudioCard.moveCry(le(code), edit.getKey(), edit.getValue());
+			Map<Integer, Integer> owners = new TreeMap<>();
+			for (var edit : regionalTransfers.entrySet()) {
+				int donor = AudioCard.moveCry(le(code), edit.getKey(), edit.getValue());
+				owners.put(donor, edit.getValue());
+			}
+			moveDexForms(card, code, owners);
 		}
 		if (!chart.isEmpty())
 			updateModule(card);
 		return code;
+	}
+
+	// Rev 2 looks up seen and displayed forms by summing the preceding row
+	// widths, independently of the personal and model tables. Each of the
+	// four bitsets has 38 bytes. A split group costs one additional base bit.
+	private static final int DEX = 0x48c42c, ROW = 6, ROWS = 82, IMAGE = 0x100000;
+	private static final int[] DEX_REFERENCES = { 0x367664, 0x3678d4, 0x3eae94, 0x3eb104, 0x3eb1dc, 0x3eb7f0 };
+
+	private static void moveDexForms(MapCard card, byte[] code, Map<Integer, Integer> owners) throws IOException {
+		int ro = APP + 0x220, start = card.h.getInt(ro) - IMAGE, end = start + card.h.getInt(ro + 8);
+		check(start == 0x47a000 && end == 0x4eba14 && card.h.getInt(ro + 4) == 0x72 && code.length == 0x530000,
+				"Unexpected Rev 2 read-only segment.");
+		check(Arrays.equals(sha(code, DEX, (ROWS + 1) * ROW), HexFormat.of().parseHex("03e347611c375d1a890c76319f11b680045d81bfb6a092d6fafa2d714379aacb")),
+				"Unknown Rev 2 form discovery table.");
+		ByteBuffer data = le(code);
+		Set<Integer> species = new HashSet<>();
+		for (int i = 0; i < ROWS; i++)
+			species.add((int)data.getShort(DEX + ROW * i));
+		for (var edit : owners.entrySet())
+			check(species.contains(edit.getKey()) && species.add(edit.getValue()), "Conflicting Pokédex form groups.");
+
+		// Preserve the native order and flags. When the only alternate moves,
+		// its new owner can occupy the entire old group. Otherwise the donor
+		// keeps its remaining forms and a new two-form group goes at the end.
+		ByteBuffer rows = le(new byte[(ROWS + owners.size() + 1) * ROW]);
+		List<Integer> append = new ArrayList<>();
+		int bits = 0;
+		for (int i = 0; i < ROWS; i++) {
+			int p = DEX + i * ROW, id = data.getShort(p), count = data.getShort(p + 2);
+			short flags = data.getShort(p + 4);
+			if (owners.containsKey(id)) {
+				check(flags == 0 && count >= 2, "Expected a permanent form group.");
+				if (count == 2) {
+					id = owners.get(id);
+				} else {
+					count--;
+					append.add(owners.get(id));
+				}
+			}
+			rows.putShort((short)id).putShort((short)count).putShort(flags);
+			bits += count;
+		}
+		for (int id : append) {
+			rows.putShort((short)id).putShort((short)2).putShort((short)0);
+			bits += 2;
+		}
+		int length = rows.position() + ROW; // zero terminator
+		check(bits <= 38 * 8, "Too many Pokédex form flags.");
+		int dest = DEX;
+		if (!append.isEmpty()) {
+			// Extend the initialized data inside the existing final read-only
+			// page. No new pages or changes to the writable segment are needed.
+			dest = end;
+			check(dest + length <= up(end, BLOCK) && Arrays.equals(code, dest, dest + length, new byte[length], 0, length),
+					"No room for regional Pokédex rows.");
+			for (int ref : DEX_REFERENCES) {
+				check(data.getInt(ref) == IMAGE + DEX, "Unexpected Rev 2 form table reference.");
+				data.putInt(ref, IMAGE + dest);
+			}
+			card.h.putInt(ro + 8, dest + length - start);
+		}
+		System.arraycopy(rows.array(), 0, code, dest, length);
 	}
 
 	private static byte[] stage(MapCard card, String path, int size) throws IOException {

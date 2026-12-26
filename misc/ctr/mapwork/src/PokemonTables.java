@@ -237,7 +237,7 @@ final class PokemonTables {
 					placements = new Placements(card);
 				byte[] info = placements.personal.read(base);
 				check(info.length == 80 && info[32] == 2 && MapCard.le(info).getShort(28) == i, "Missing regional cry slot.");
-				battle.regionalCries.put(i, base);
+				battle.regionalTransfers.put(i, base);
 				continue;
 			}
 			if (field.equals("wild_form") || field.equals("trainer_form")) {

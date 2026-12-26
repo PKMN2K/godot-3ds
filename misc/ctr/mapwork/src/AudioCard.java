@@ -43,7 +43,7 @@ final class AudioCard {
 
 	// Cry groups use their own indices. Move only the final alternate
 	// of a validated permanent group, leaving all other references intact.
-	static void moveCry(ByteBuffer data, int slot, int base) throws IOException {
+	static int moveCry(ByteBuffer data, int slot, int base) throws IOException {
 		int donor, first, offset;
 		switch (slot) {
 			case 724 -> {
@@ -78,6 +78,7 @@ final class AudioCard {
 		data.putInt(to, first + offset);
 		if (offset == 0)
 			data.putInt(from, 0);
+		return donor;
 	}
 
 	AudioCard(MapCard source) throws IOException {

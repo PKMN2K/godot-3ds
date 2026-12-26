@@ -623,7 +623,9 @@ The original image has a fixed table. Select **Use this slot as a permanent form
 2. Under **Wild encounters** and **Trainer teams**, add occupied slots by zone or trainer ID. Positions start at 1. The builder updates the zone and DexNav together. Levels, held items and explicit trainer moves stay intact. Empty or conflicting placements fail validation.
 3. Save the record and rebuild with the matching MapWorkshop. **Remove regional link and placements** drops the assignment. **Reset to original** also clears the saved Pokémon profile when you save.
 
-Cartridge builds use the base species name, Pokédex, egg moves and the game's native breeding and evolution behavior. Origin is an editor label. The standalone form browser, custom hatchling rules, explicit form targets for evolutions and standalone GLB imports are unavailable on cartridge.
+Cartridge builds use the native Pokédex form view. Each form has its own discovery flag under the base species. Seeing the base does not reveal the regional form. The name and entry text stay with the base, and Origin is an editor label. Use a fresh save after transferring slots because splitting a form group can move other groups’ discovery flags.
+
+The cartridge keeps its original 721 species and fixed alternate slots. It uses native breeding, egg moves and evolutions. The standalone page controls, custom hatchling rules, explicit form targets for evolutions and standalone GLB imports are unavailable on cartridge.
 
 ### Custom evolutions
 

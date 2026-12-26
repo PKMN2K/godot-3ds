@@ -47,6 +47,9 @@ func _run() -> void:
 	plan=Context.read_table("cartridge")
 	assert(plan.pokemon["738"].regional==f)
 	editor.free()
+	# Exercise both a whole group transfer and all four splits in one build.
+	for pair in [[724,16],[726,21],[790,23],[793,27]]:
+		plan.pokemon[str(pair[0])] = {"regional":{"base":str(pair[1]),"index":1,"origin":"Mountain","model":"","wild":[],"trainer":[]}}
 	print("Building private regional card")
 	assert(image.build(args[0],args[1],plan,Callable(),Context.root),image.error)
 	var check := Card.new()
@@ -79,6 +82,26 @@ func _member(file: FileAccess, card: Card, name: String, index: int) -> int:
 func _verify_output(file: FileAccess, card: Card) -> void:
 	var cry := card._exe+512+0x48dfec-20-4
 	assert(card._prefix.decode_u32(cry+20*37)==788 and card._prefix.decode_u32(cry+20*550)==0)
+	# The six native lookups must agree on all the contiguous form bits.
+	var code := card._exe+512
+	var table := 0x4eba14
+	for ref in [0x367664,0x3678d4,0x3eae94,0x3eb104,0x3eb1dc,0x3eb7f0]:
+		assert(card._prefix.decode_u32(code+ref)==0x100000+table)
+	var widths := {}
+	var bits := 0
+	for i in 86:
+		var at := code+table+i*6
+		var id := card._prefix.decode_u16(at)
+		assert(id>0 and id<=721 and not widths.has(id))
+		widths[id] = card._prefix.decode_u16(at+2)
+		bits+=widths[id]
+		if id in [16,21,23,27,37]:
+			assert(card._prefix.decode_u16(at+4)==0)
+	assert(card._prefix.decode_u16(code+table+86*6)==0 and bits==275)
+	for id in [16,21,23,27,37]:
+		assert(widths[id]==2)
+	assert(not widths.has(550) and widths[386]==3 and widths[413]==2 and widths[710]==3 and widths[711]==3)
+	assert(widths[201]==28 and widths[25]==7 and widths[676]==10)
 	var nav := _member(file,card,"a/0/1/3",537)
 	file.seek(nav+4+4*23)
 	var first := nav+file.get_32()+14
