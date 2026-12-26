@@ -2,6 +2,32 @@
 
 MTE-OR offers standalone games and edits to an existing Omega Ruby Rev 2 game. Source projects use Porymap3D 0.5 for native map and event editing. The companion runs in its own desktop window. Studio selects the project and zone, syncs saved edits, creates portable checkpoints and builds a dual-screen game card.
 
+## Regular move expansion for Azahar
+
+The standalone importer is described in [Studio’s move database guide](../fieldkit/mte/README.md). For a cartridge project, `regular_moves.py` builds a separate English Rev 2 overlay. The original image, saves and editor project stay untouched. Rebuild the overlay if the source image or level-up lists change. Only the original verified code and resource layouts are supported. Do not stack this with another mod that replaces any of the same files.
+
+Extract all five protected Revision 2 parts together in a private folder. Run this command from the repository root with Python 3.9 or newer. Use your own readable English Omega Ruby Rev 2 image, the extracted directory containing `OmegaRuby/Staging` and a new private output directory.
+
+```sh
+python misc/ctr/mapwork/regular_moves.py "OmegaRuby.3ds" "KC-Moves-Ultra-Sun-ORAS" "private-output"
+```
+
+To assign moves, append `--learn 252:5:670 --learn 252:9:709` to the command. Each entry gives the species or form table index, level and move ID. This example adds Leafage and Accelerock to Treecko. Existing records keep their order within a level. No assignments are included by default. These assignments live in the generated overlay. The original editor’s native move picker remains limited to its source table.
+
+With Azahar closed, use a separate profile and place the generated `000400000011C400` folder under `load/mods/`. It must contain `code.ips` and `romfs/` together. Use English. Keep this profile’s save separate, including when disabling the mod. Remove the overlay to return to an unmodified game. Do not publish the generated folder or use these saves in the stock game.
+
+### What the native overlay covers
+
+The loader registers IDs 659–694, 704–718 and 720–722, keeps all 621 original records and routes the added main timelines separately from system events. The overlay also installs English names, descriptions, particle sets, models and skeletal banks. The effect archive contains 70 timelines. Solar Blade uses separate charge and strike sequences. The builder also reuses expired particle channels in Sparkling Aria, Solar Blade, Gear Up and Photon Geyser. This keeps the commands, timing and assets intact. Other alternate cues remain available only for editing.
+
+Native mechanics are experimental. The existing engine reads standard move fields directly. The additional event bindings cover First Impression’s opening-turn condition, Baneful Bunker’s shield, Spirit Shackle and Anchor Shot trapping, Darkest Lariat’s stat handling, Solar Blade’s charge, Power Trip’s scaling, Psychic Fangs’ screen removal and Nature’s Madness damage. A binding alone does not establish complete behavior. Baneful Bunker lacks the poison response. Other later-generation effects including Psychic Terrain, Instruct, Aurora Veil and Shell Trap still require native handlers. Use standalone for the broader set of implemented special rules.
+
+The expanded records, custom effects and development builds belong in private storage. Public tests use generated data. Run the following from `misc/ctr` to exercise the level-up writer and patch boundaries without an image.
+
+```sh
+python -B -m unittest mapwork.tests.regular_moves_test
+```
+
 ## Global Scripts and Lua
 
 Open **Game Settings → Global Scripts**. Name each section and use **Up** and **Down** to set the load order. **Enabled** lets you keep an unfinished section in the project. **Check syntax** checks the current section. **Save global scripts** checks enabled sections and saves them in the project. Use **Insert example** in any Lua window for a starting point. Closing the window with Cancel discards its changes.
