@@ -42,7 +42,7 @@ FILES = {
     "a/0/3/4": (
         0x3C28,
         "98bfa9082086e9a7aea61d3b71e14b4c6a27ee3e7eee55e728900ab83ac317b2",
-        "ebffe5e1013bb05f063bbf0d774771f730996eccda287c16a181afe09a6eb026",
+        "2ca48b2e40d2962555dc75b1cb07bc6570f01b77d4669d804aa783444f08da81",
     ),
 }
 MODULE = "DllBattle.cro"
@@ -168,6 +168,16 @@ def reuse_channels(effect, offsets):
                 "Unexpected particle group",
             )
             struct.pack_into("<H", data, pos + 8, channel)
+        # A scale key may be followed by an animated scale on the same frame.
+        # The latter must follow the emitter too, including when its end is later.
+        pos = offset + 90
+        while pos + 26 <= len(data):
+            begin, end, group, flags, command = struct.unpack_from("<IIHHH", data, pos)
+            if (begin, group, flags, command) != (frame, channel + 10, 0, 52):
+                break
+            require(begin <= end <= word(data, offset + 4), "Scale outlasts its particle")
+            struct.pack_into("<H", data, pos + 8, channel)
+            pos += 26
     return bytes(data)
 
 

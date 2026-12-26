@@ -43,14 +43,16 @@ class RegularMovesTest(unittest.TestCase):
                 moves.build(root / "missing", root, root, [])
 
     def test_particle_channels(self):
-        packet = bytearray(110)
-        for offset, opcode in ((16,43),(42,47),(80,52)):
-            struct.pack_into("<IIHHH",packet,offset,55,60,10,0,opcode)
-        fixed = moves.reuse_channels(packet,(16,))
-        self.assertEqual([i for i in range(len(packet)) if fixed[i]!=packet[i]], [24,50,88])
-        self.assertEqual([fixed[i] for i in (24,50,88)],[0,0,0])
+        packet = bytearray(158)
+        for offset, opcode in ((16, 43), (42, 47), (80, 52)):
+            struct.pack_into("<IIHHH", packet, offset, 55, 60, 10, 0, opcode)
+        struct.pack_into("<IIHHH", packet, 106, 55, 59, 10, 0, 52)
+        struct.pack_into("<IIHHH", packet, 132, 55, 60, 2, 0, 52)
+        fixed = moves.reuse_channels(packet, (16,))
+        self.assertEqual([i for i in range(len(packet)) if fixed[i] != packet[i]], [24, 50, 88, 114])
+        self.assertEqual([fixed[i] for i in (24, 50, 88, 114)], [0, 0, 0, 0])
         with self.assertRaises(ValueError):
-            moves.reuse_channels(fixed,(16,))
+            moves.reuse_channels(fixed, (16,))
 
     def test_patch_scope(self):
         patch = moves.code_patch()
