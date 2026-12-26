@@ -164,8 +164,15 @@ static int read_audio(void) {
 	}
 	return !failures;
 }
+static const MovePresentation *sound_move;
+static unsigned move_sample;
+static void start_move_sound(const MovePresentation *fx) {
+	sound_move = fx;
+	move_sample = 0;
+}
 static void audio_start(void) {
-	if (!sound_file && !sound_size) {
+	start_move_sound(nullptr);
+	if (!sound_file && !sound_size && !has_move_sound) {
 		return;
 	}
 	sound_state = -1;
@@ -314,6 +321,14 @@ static void pump_sound(void) {
 		mix_voice(&effect, out);
 		mix_voice(&fanfare, out);
 		mix_voice(&call, out);
+		if (sound_move) {
+			for (int j = 0; j < BLOCK && move_sample / 2 < sound_move->samples; j++) {
+				out[j] += sound_move->audio()[move_sample++ / 2] * 176;
+			}
+			if (move_sample / 2 >= sound_move->samples) {
+				sound_move = nullptr;
+			}
+		}
 		if (!call.id && pending_cry) {
 			play_clip(&call, pending_cry, false);
 			pending_cry = 0;

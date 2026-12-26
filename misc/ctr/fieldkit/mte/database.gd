@@ -152,26 +152,30 @@ func _save() -> void:
 
 func _import_moves() -> void:
 	var picker:=FileDialog.new()
-	picker.title="Select your Omega Ruby Rev 2 image"
+	picker.title="Import from an Omega Ruby Rev 2 image or a move pack"
 	picker.file_mode=FileDialog.FILE_MODE_OPEN_FILE
 	picker.access=FileDialog.ACCESS_FILESYSTEM
 	picker.add_filter("*.3ds,*.cci","Omega Ruby Rev 2")
+	picker.add_filter("*.json","Standalone move pack")
 	picker.canceled.connect(picker.queue_free)
 	picker.file_selected.connect(func(path):
 		picker.queue_free()
-		var rows:=preload("move_profiles.gd").from_image(path)
+		var pack: bool=path.get_extension().to_lower()=="json"
+		var profiles=preload("move_profiles.gd")
+		var rows: Dictionary=profiles.from_pack(path,Context.read_table("moves")) if pack else profiles.from_image(path)
 		if rows.has("error"):
 			message.text=rows.error
 			return
 		var prompt:=ConfirmationDialog.new()
 		prompt.title="Import standalone moves"
 		prompt.dialog_text="Append missing records from move_001 through move_621? Existing IDs stay unchanged.\nThe new moves will be available in the level-up and egg move lists."
+		if pack: prompt.dialog_text="Append missing records from this %d-move pack? Existing IDs and move assignments stay unchanged."%rows.size()
 		prompt.confirmed.connect(func():
 			prompt.queue_free()
 			var issue:=append_moves(rows)
 			if issue: message.text=issue
 			else:
-				_load_table("move_001")
+				_load_table(rows.keys()[0] if pack else "move_001")
 				message.text="Imported missing move profiles. Existing records were preserved."
 		)
 		prompt.canceled.connect(prompt.queue_free)

@@ -141,8 +141,14 @@ static bool entering_lane(int k) {
 }
 
 static BattlePose lane_motion(int k, float u) {
+	bool custom = phase == AFTER_MOVE && active_presentation;
+	if (custom) {
+		float impact = (float)active_presentation->impact / active_presentation->frames;
+		u = u < impact ? .44f * u / impact : .44f + .56f * (u - impact) / (1 - impact);
+	}
+	bool hit = phase == AFTER_MOVE && (fight.hit & (1 << k)) && (!custom || (last_category != 2 && fight.actor != k));
 	return partner_motion(&unit_at(k)->p, k, entering_lane(k), phase == FAINT && fight.actor == k,
-			phase == AFTER_MOVE && fight.actor == k, phase == AFTER_MOVE && (fight.hit & (1 << k)), u, 1.25f);
+			phase == AFTER_MOVE && fight.actor == k, hit, u, custom ? 1.f : 1.25f);
 }
 
 static float faint_scale(BattlePose pose, float u, float speed) {

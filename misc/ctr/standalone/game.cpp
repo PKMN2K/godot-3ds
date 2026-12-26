@@ -66,6 +66,10 @@ static int event_stride(void) {
 #define RULES_MAGIC 0x3745544d
 #define SURF_MAGIC 0x4345544d
 #define CAMERA_MAGIC 0x4245544d
+#define PRESENTATION_MAGIC 0x5845544d
+#include "move_presentation.h"
+static const MovePresentation *active_presentation;
+static bool has_move_sound;
 #define MULTI_MAGIC 0x4145544d
 #define FIELD_MAGIC 0x3945544d
 #define MOTION_MAGIC 0x3845544d
@@ -95,6 +99,7 @@ typedef struct {
 	int routine, serial, flinch, crit, hits, ailment, flags, aim, sure, changes;
 	int extra[3][3];
 	int condition, chance, stage, change, self, recoil, drain, contact;
+	const MovePresentation *presentation, *alternate;
 } Move;
 typedef struct {
 	uint32_t level, move;
@@ -495,7 +500,10 @@ static int load_world(void) {
 	if (camera_sizes) {
 		format = word();
 	}
-	advanced = format == MULTI_MAGIC;
+	bool presentations = format == PRESENTATION_MAGIC;
+	has_move_sound = false;
+	active_presentation = nullptr;
+	advanced = presentations || format == MULTI_MAGIC;
 	bool modern = advanced || format == FIELD_MAGIC;
 	if (!modern && format != WORLD_MAGIC && format != RULES_MAGIC && format != MOTION_MAGIC) {
 		return 0;
@@ -621,8 +629,11 @@ static int load_world(void) {
 		m->drain = bounded(0, 4096);
 		m->contact = format != WORLD_MAGIC ? bounded(0, 1) : 0;
 		if (advanced) {
-			m->routine = bounded(0, 380);
-			m->serial = bounded(0, 621);
+			m->routine = bounded(0, 419);
+			m->serial = bounded(0, 722);
+			if (!regular_move(m->serial, m->routine)) {
+				return 0;
+			}
 			m->flinch = bounded(0, 100);
 			m->crit = bounded(0, 6);
 			m->hits = bounded(0, 102);
@@ -635,6 +646,27 @@ static int load_world(void) {
 				m->extra[k][0] = bounded(1, 8);
 				m->extra[k][1] = bounded(-6, 6);
 				m->extra[k][2] = bounded(1, 100);
+			}
+		}
+		m->presentation = m->alternate = nullptr;
+		if (presentations) {
+			for (int k = 0; k < 2; k++) {
+				int size = bounded(0, 393216);
+				if (!size) {
+					continue;
+				}
+				const MovePresentation *fx = static_cast<const MovePresentation *>(take(size));
+				if (!fx || !fx->valid(size)) {
+					return 0;
+				}
+				if (k == 0) {
+					m->presentation = fx;
+				} else if (m->presentation) {
+					m->alternate = fx;
+				} else {
+					return 0;
+				}
+				has_move_sound |= fx->samples != 0;
 			}
 		}
 	}

@@ -31,6 +31,7 @@
 #ifndef ARENA_SCENE_H
 #define ARENA_SCENE_H
 #include "battle_camera.h"
+#include "move_drawing.h"
 
 // Stagger wild groups so all five targets stay visible behind the player.
 static void arena_scene(int start, float t, uint32_t ground) {
@@ -40,6 +41,10 @@ static void arena_scene(int start, float t, uint32_t ground) {
 	if (phase == AFTER_MOVE && move_hits) {
 		float steps = unit(u * 1.25f) * move_hits;
 		hit = steps - floorf(steps);
+		if (active_presentation) {
+			float marker = (float)active_presentation->impact / active_presentation->frames;
+			hit = u < marker ? .48f * u / marker : .48f + .52f * (u - marker) / (1 - marker);
+		}
 	}
 	for (int k = 0; k < LANES; k++) {
 		Unit *a = unit_at(k);
@@ -105,12 +110,12 @@ static void arena_scene(int start, float t, uint32_t ground) {
 				y[k] += .25f * dash;
 			}
 		}
-		if ((fight.hit & (1 << k)) && hit > .48f) {
+		if ((fight.hit & (1 << k)) && hit > .48f && (!active_presentation || (last_category != 2 && fight.actor != k))) {
 			x[k] += .12f * sinf((hit - .48f) * TAU * 3);
 		}
 		shadow(x[k], .015f, z[k], .45f * scale[k]);
 	}
-	if (fight.actor >= 0 && hit) {
+	if (fight.actor >= 0 && hit && !active_presentation) {
 		for (int j = 0; j < LANES; j++) {
 			if (fight.hit & (1 << j)) {
 				int i = fight.actor, id = unit_at(j)->p.id;
@@ -127,6 +132,19 @@ static void arena_scene(int start, float t, uint32_t ground) {
 		}
 	}
 	draw_impacts();
+	if (phase == AFTER_MOVE && active_presentation && fight.actor >= 0 && fight.actor < LANES && fight.hit) {
+		int i = fight.actor;
+		Point source = contact_point(unit_at(i)->p.id, scale[i], x[i], y[i], z[i], angle[i]);
+		bool first = true;
+		for (int j = 0; j < LANES; j++) {
+			if (!(fight.hit & (1 << j))) {
+				continue;
+			}
+			Point target = contact_point(unit_at(j)->p.id, scale[j], x[j], y[j], z[j], angle[j]);
+			draw_move(active_presentation, u, source, target, first);
+			first = false;
+		}
+	}
 }
 
 #endif // ARENA_SCENE_H

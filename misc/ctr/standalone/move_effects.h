@@ -207,6 +207,39 @@ static void berry(Unit *a, int held) {
 			break;
 	}
 }
+// These effects use the current turn, party positions or held item. None of
+// the transient state belongs in a saved party record.
+static bool bypasses_ability(const Move *m) {
+	return m->routine == 410 || m->serial == 722;
+}
+static bool permanent_ability(const Partner *p) {
+	static const char *const names[] = { "Multitype", "Stance Change", "Schooling", "Shields Down", "Battle Bond", "Power Construct", "Comatose", "RKS System", "Disguise" };
+	for (const char *name : names) {
+		if (!strcmp(ability_of(p)->name, name)) {
+			return true;
+		}
+	}
+	return false;
+}
+static void consume_fire(Partner *p) {
+	int types[3] = {}, count = 0;
+	for (int j = 0; j < 3; j++) {
+		int t = type_at(p, j);
+		if (t >= 0 && t != FIRE_TYPE) {
+			types[count++] = t + 1;
+		}
+	}
+	// A negative first entry represents a typeless user. Zero would restore its species type.
+	if (!count) {
+		types[0] = -1;
+	}
+	memcpy(p->type_override, types, sizeof types);
+}
+static int raw_speed(Partner p) {
+	p.condition = HEALTHY;
+	p.changed_ability = -1;
+	return stat_value(&p, 5, 0);
+}
 static void field_effect(int pos, int target, int effect, const Move *m, int slot) {
 	Unit *a = unit_at(pos), *b = unit_at(target);
 	Partner *p = &a->p, *d = &b->p;
@@ -373,6 +406,7 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 				stage_change(a, 5, -1);
 			}
 			break;
+		case 383:
 		case 111:
 		case 116:
 		case 355:
@@ -599,7 +633,7 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			stage_change(b, 7, -1);
 			clear_hazards(opp);
 			clear_hazards(own);
-			opp->screen = opp->reflect = opp->mist = opp->veil = 0;
+			opp->screen = opp->reflect = opp->mist = opp->veil = opp->aurora = 0;
 			break;
 		case 259:
 			fight.trick = fight.trick ? 0 : 5;
@@ -687,6 +721,38 @@ static void field_effect(int pos, int target, int effect, const Move *m, int slo
 			opp->web = 1;
 			break;
 		case 342:
+		case 381:
+			heal_unit(a, battle_weather == 4 ? hp * 2 / 3 : (hp + 1) / 2);
+			break;
+		case 386:
+			heal_unit(b, battle_terrain == 8 ? other * 2 / 3 : (other + 1) / 2);
+			break;
+		case 387:
+			heal_unit(a, stat_value(d, 1, b->stage[1]));
+			break;
+		case 388:
+			for (int k = start_of(team_of(target)); k < end_of(team_of(target)); k++) {
+				unit_at(k)->redirect = k == target;
+			}
+			break;
+		case 390:
+			a->laser_focus = 2;
+			break;
+		case 394:
+			change_climate(-1, 10);
+			break;
+		case 398:
+			tmp = raw_speed(*p);
+			p->battle_stats[5] = raw_speed(*d);
+			d->battle_stats[5] = tmp;
+			break;
+		case 399:
+			clear_status(b);
+			heal_unit(a, (hp + 1) / 2);
+			break;
+		case 406:
+			own->aurora = 5;
+			break;
 		case 375:
 			mix_type(b, effect == 342 ? 13 : 4);
 			break;
@@ -1053,7 +1119,7 @@ static int hit_factor(int pos, int target, const Move *m, int rule) {
 		return 4;
 	}
 	const Ability *ab = ability_of(&b->p);
-	if (ab->argument == type && (ab->effect == TYPE_IMMUNITY || (ab->effect == TYPE_RESIST && ab->percent == 100))) {
+	if (!bypasses_ability(m) && ab->argument == type && (ab->effect == TYPE_IMMUNITY || (ab->effect == TYPE_RESIST && ab->percent == 100))) {
 		return 0;
 	}
 	if (type == 8 && !on_ground(b) && rule != 372) {
@@ -1121,7 +1187,7 @@ static void apply_secondary(int pos, int target, int rule, const Move *m, int sl
 	if (rule == 350 && !has_type(d, 4)) {
 		return;
 	}
-	if (rule == 366 && strcmp(ability_of(d)->name, "Plus") && strcmp(ability_of(d)->name, "Minus")) {
+	if ((rule == 366 || rule == 391) && strcmp(ability_of(d)->name, "Plus") && strcmp(ability_of(d)->name, "Minus")) {
 		return;
 	}
 	if (rule == 363 && d->condition < POISONED) {
@@ -1243,6 +1309,20 @@ static void apply_secondary(int pos, int target, int rule, const Move *m, int sl
 			}
 			break;
 
+		case 385:
+			if (d->condition == BURNED) {
+				clear_status(b);
+			}
+			break;
+		case 392:
+			b->silence = 2;
+			break;
+		case 401:
+			if (b->done && !permanent_ability(d)) {
+				d->changed_ability = -1;
+			}
+			break;
+		case 384:
 		case 373:
 			b->trap = pos + 1;
 			break;
@@ -1254,6 +1334,10 @@ static bool can_connect(int pos, int target, int rule, const Move *m) {
 		return true;
 	}
 	TeamSide *def = &fight.side[team_of(target)];
+	if (battle_terrain == 10 && team_of(pos) != team_of(target) && m->priority > 0 && on_ground(b) && m->aim != EVERYONE) {
+		announce("Psychic Terrain blocked it.");
+		return false;
+	}
 	bool bypass = rule == 223 || rule == 272 || rule == 359;
 	if (bypass) {
 		b->guard = 0;
@@ -1263,6 +1347,9 @@ static bool can_connect(int pos, int target, int rule, const Move *m) {
 			(def->quick && m->priority > 0) || (def->crafty && m->category == 2) || (def->mat && m->category != 2)) {
 		if (m->contact && b->guard == 355) {
 			stage_change(a, 1, -2);
+		}
+		if (m->contact && b->guard == 383 && !fight.side[team_of(pos)].veil) {
+			set_condition(pos, POISONED);
 		}
 		if (m->contact && b->guard == 361) {
 			hurt_unit(a, ceiling_hp(&a->p) / 8);
@@ -1322,8 +1409,20 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 		announce("It had no effect.");
 		return 0;
 	}
+	if (rule == 409) {
+		for (int k = 1; k <= 7; k++) {
+			if (b->stage[k] > 0) {
+				stage_change(a, k, b->stage[k]);
+				b->stage[k] = 0;
+			}
+		}
+	}
+	const int saved_ability = d->changed_ability;
+	if (bypasses_ability(&m)) {
+		d->changed_ability = -1;
+	}
 	int crit_stage = m.crit + a->focus + (rule == 43 && !m.crit);
-	bool crit = fixed < 0 && !fight.side[team_of(target)].lucky && ability_of(d)->effect != CRIT_GUARD && (rule == 288 || crit_stage >= 3 || !roll((int[]){ 16, 8, 2 }[crit_stage]));
+	bool crit = fixed < 0 && !fight.side[team_of(target)].lucky && ability_of(d)->effect != CRIT_GUARD && (rule == 288 || a->laser_focus || crit_stage >= 3 || !roll((int[]){ 16, 8, 2 }[crit_stage]));
 	focus_pair(pos, target);
 	if (rule == 303) {
 		stages[1][2] = stages[1][4] = 0;
@@ -1338,9 +1437,9 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 		}
 		TeamSide *def = fight.side + team_of(target);
 		if (rule == 186) {
-			def->screen = def->reflect = 0;
+			def->screen = def->reflect = def->aurora = 0;
 		}
-		if (!crit && (m.category == 1 ? def->screen : def->reflect)) {
+		if (!crit && (def->aurora || (m.category == 1 ? def->screen : def->reflect))) {
 			amount = max2(1, living(team_of(target)) > 1 ? amount * 2 / 3 : amount / 2);
 		}
 		if (rule == 169 && p->condition == BURNED) {
@@ -1348,6 +1447,9 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 		}
 		amount = ability_event(0, AE_OUTGOING, &m, match, crit, amount);
 		amount = ability_event(1, AE_INCOMING, &m, match, crit, amount);
+	}
+	if (bypasses_ability(&m)) {
+		d->changed_ability = saved_ability;
 	}
 	if (rule == 303) {
 		stages[1][2] = b->stage[2];
@@ -1365,7 +1467,7 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 		announce("A future strike was set.");
 		return 0;
 	}
-	if (b->sub && !(m.flags & 0x100)) {
+	if (b->sub && !(m.flags & 0x100) && rule != 409) {
 		int dealt = min2(amount, b->sub);
 		b->sub -= dealt;
 		release_pair(pos, target);
@@ -1386,6 +1488,10 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 		b->taken += lost;
 		b->source = pos;
 		b->physical = m.category == 0;
+		if (b->physical && team_of(pos) != team_of(target)) {
+			b->shell_hit = true;
+		}
+
 		b->last_type = m.type;
 		if (team_of(pos) != team_of(target)) {
 			fight.last_damage_type[target] = m.type;
@@ -1421,6 +1527,9 @@ static int one_hit(int pos, int target, Move m, int rule, int hit, bool spread, 
 		}
 	}
 	release_pair(pos, target);
+	if (lost && m.contact && !b->done && b->chosen >= 0 && moves[b->chosen].routine == 403 && !fight.side[team_of(pos)].veil) {
+		set_condition(pos, BURNED);
+	}
 	if (crit) {
 		announce("Critical hit!");
 	} else if (match > 4) {
@@ -1641,7 +1750,7 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth)
 		}
 		a->lock_aim = target;
 		a->destiny = a->grudge = false;
-		if (rule != 111 && rule != 116 && rule != 355 && rule != 361) {
+		if (rule != 111 && rule != 116 && rule != 355 && rule != 361 && rule != 383) {
 			a->guard_streak = 0;
 		}
 	}
@@ -1659,6 +1768,24 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth)
 	}
 	if (depth && id != a->last && a->last >= 0 && moves[a->last].routine == 241) {
 		m.power = m.power * 3 / 2;
+	}
+	if ((rule == 382 && a->age) || (rule == 397 && !has_type(p, FIRE_TYPE)) ||
+			(rule == 406 && (battle_weather != 3 || fight.side[team_of(pos)].aurora)) || (rule == 407 && !a->shell_hit) ||
+			(a->silence && (m.flags & 0x100))) {
+		announce("The move failed.");
+		return;
+	}
+	if (rule == 408 && a->failed) {
+		m.power *= 2;
+	}
+	if (rule == 400) {
+		m.type = max2(0, type_at(p, 0));
+	}
+	if (m.serial == 722) {
+		m.category = stat_value(p, 1, a->stage[1]) > stat_value(p, 3, a->stage[3]) ? 0 : 1;
+	}
+	if (m.serial == 718 && a->held && items[a->held - 1].element) {
+		m.type = items[a->held - 1].element - 1;
 	}
 	if ((rule == 8 && b->p.condition != SLEEPING) || (rule == 158 && a->age) || (rule == 170 && a->received) ||
 			(rule == 248 && (b->done || b->chosen < 0 || moves[b->chosen].category == 2)) || (rule == 338 && !a->consumed) ||
@@ -1706,6 +1833,12 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth)
 			if (rule == 145) {
 				stage_change(a, 2, 1);
 			}
+			if (m.alternate) {
+				last_category = 2;
+				active_presentation = m.alternate;
+				move_hits = 1;
+				fight.hit |= 1 << pos;
+			}
 			announce("Charging up!");
 			return;
 		}
@@ -1752,7 +1885,7 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth)
 		}
 		m.aim = ONE_FOE;
 	}
-	if (rule == 366) {
+	if (rule == 366 || rule == 391) {
 		m.aim = EVERYONE;
 	}
 	if (rule == 301 || (rule >= 324 && rule <= 326 && !fight.side[team_of(pos)].pledge)) {
@@ -1776,7 +1909,7 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth)
 		}
 	}
 	int mask = target_mask(pos, target, &m, rule);
-	if (rule == 366) {
+	if (rule == 366 || rule == 391) {
 		for (int i = 0; i < LANES; i++) {
 			if (team_of(i) != team_of(pos)) {
 				mask &= ~(1 << i);
@@ -1803,6 +1936,42 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth)
 			if (!detail_line[0]) {
 				announce("It missed!");
 			}
+			continue;
+		}
+		if (rule == 402) {
+			// Reuse the instructed battler's prior slot and target, without replanning the round.
+			int other = d->last, k = d->turns;
+			if (depth || d->charge || d->locked || d->charging || other < 0 || k < 0 || k >= slots(&d->p) ||
+					technique(&d->p, k) != moves + other || !can_pick(j, k) || moves[other].routine == 402 || moves[other].routine == 80 ||
+					moves[other].routine == 403 || moves[other].routine == 407 || moves[other].routine == 170 || charging_move(moves[other].routine)) {
+				continue;
+			}
+			int queued = d->chosen;
+			d->p.pp[k]--;
+			d->used |= 1 << k;
+			if (!team_of(j)) {
+				record_move(d->index, other);
+			}
+			fight.actor = j;
+			perform_arena_move(j, k, d->lock_aim, other, depth + 1);
+			d->chosen = queued;
+			return;
+		}
+		if (rule == 393 && team_of(j) == team_of(pos)) {
+			last_category = 2;
+			if (m.alternate) {
+				m.presentation = m.alternate;
+			}
+			if (d->p.hp >= ceiling_hp(&d->p) || a->heal_block) {
+				continue;
+			}
+			heal_unit(d, (ceiling_hp(&d->p) + 1) / 2);
+			fight.hit |= 1 << j;
+			success++;
+			continue;
+		}
+		if ((rule == 399 && !d->p.condition) || (rule == 387 && d->stage[1] <= -6) ||
+				(rule == 391 && strcmp(ability_of(&d->p)->name, "Plus") && strcmp(ability_of(&d->p)->name, "Minus"))) {
 			continue;
 		}
 		if (m.category == 2) {
@@ -1833,10 +2002,27 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth)
 			fight.hit |= 1 << j;
 			move_hits = max2(move_hits, landed);
 			success++;
-			if (!sub || (m.flags & 0x100) || rule == 228 || rule == 129 || m.self) {
+			if ((!sub || (m.flags & 0x100) || rule == 228 || rule == 129 || m.self) && !(rule == 404 && success > 1)) {
 				apply_secondary(pos, j, rule, &m, slot);
 			}
 		}
+	}
+	if (success) {
+		if (rule == 397) {
+			consume_fire(p);
+		}
+		if (m.serial == 721) {
+			fight.ion = true;
+		}
+		if (m.presentation) {
+			active_presentation = m.presentation;
+			if (!move_hits) {
+				move_hits = 1;
+			}
+		}
+	}
+	if (rule == 419 && strcmp(ability_of(p)->name, "Magic Guard")) {
+		hurt_unit(a, (ceiling_hp(p) + 1) / 2);
 	}
 	if (rule == 7 || (rule == 320 && success)) {
 		p->hp = 0;
@@ -1908,10 +2094,12 @@ static void perform_arena_move(int pos, int slot, int target, int id, int depth)
 static void use_attack(int pos, int slot, int target, int depth) {
 	Unit *a = unit_at(pos);
 	move_hits = 0;
+	active_presentation = nullptr;
 	detail_line[0] = 0;
 	snprintf(feedback, sizeof feedback, "%.18s couldn't move!", species[a->p.id].name);
 	int id = slot < 0 ? -1 : (int)(technique(&a->p, slot) - moves);
 	perform_arena_move(pos, slot, target, id, depth);
+	a->failed = !fight.hit && !a->charging;
 }
 static void tick_down(int *counter) {
 	if (*counter > 0) {
@@ -1995,7 +2183,7 @@ static void arena_residual(void) {
 				}
 				release_pair(i, peer);
 			}
-			int *timers[] = { &u->encore, &u->disabled, &u->taunt, &u->embargo, &u->levitate, &u->telekinesis, &u->heal_block, &u->charge_boost, &u->uproar };
+			int *timers[] = { &u->silence, &u->laser_focus, &u->encore, &u->disabled, &u->taunt, &u->embargo, &u->levitate, &u->telekinesis, &u->heal_block, &u->charge_boost, &u->uproar };
 			for (unsigned k = 0; k < sizeof timers / sizeof *timers; k++) {
 				tick_down(timers[k]);
 			}
@@ -2008,7 +2196,7 @@ static void arena_residual(void) {
 	}
 	for (int k = 0; k < 2; k++) {
 		TeamSide *s = fight.side + k;
-		int *timers[] = { &s->mist, &s->screen, &s->reflect, &s->veil, &s->tailwind, &s->lucky, &s->rainbow, &s->swamp, &s->sea, &s->retaliate };
+		int *timers[] = { &s->aurora, &s->mist, &s->screen, &s->reflect, &s->veil, &s->tailwind, &s->lucky, &s->rainbow, &s->swamp, &s->sea, &s->retaliate };
 		for (unsigned j = 0; j < sizeof timers / sizeof *timers; j++) {
 			tick_down(timers[j]);
 		}

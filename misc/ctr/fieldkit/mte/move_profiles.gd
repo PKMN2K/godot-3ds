@@ -19,7 +19,7 @@ static func field_bindings(moves: Dictionary) -> void:
 			moves[id] = moves[id].duplicate()
 			moves[id].serial = FIELD_SERIAL[id]
 
-const Limits := {"routine":380,"serial":621,"flinch":100,"critical":6,"hits":102,"ailment":255,"flags":65535}
+const Limits := {"routine":419,"serial":722,"flinch":100,"critical":6,"hits":102,"ailment":255,"flags":65535}
 const Defaults := {
 	0:"Custom / standard",7:"Self-destruct",8:"Dream drain",9:"Mirror last move",25:"Clear all stages",26:"Bide",27:"Rampage",
 	28:"Force switch",30:"Adopt move type",32:"Recover",33:"Bad poison",34:"Scatter coins",35:"Light Screen",36:"Random status",
@@ -64,16 +64,47 @@ static func advanced(maps: Dictionary,species: Dictionary,trainers: Dictionary,m
 	for p in species.values():
 		if p.get("mega","") or p.get("song_form","") or not p.get("egg",[]).is_empty(): return true
 	for m in moves.values():
-		if m.has("aim") or m.has("changes") or m.has("sure"): return true
+		if m.has("presentation") or m.has("aim") or m.has("changes") or m.has("sure"): return true
 		for k in Limits:
 			if m.has(k): return true
 	return false
 
+# Keep powered-only serials and unimplemented routine numbers out of the standalone reader.
+static func regular(serial: int, routine: int) -> bool:
+	return (serial <= 621 or (serial >= 659 and serial <= 694) or (serial >= 704 and serial <= 718) or (serial >= 720 and serial <= 722)) and (routine <= 411 or routine == 419)
+
+static func valid_presentation(b: PackedByteArray) -> bool:
+	if b.size()<32800 or b.size()>393216 or b.decode_u32(0)!=0x3158464d: return false
+	var frames:=b.decode_u32(4)
+	var count:=b.decode_u32(8)
+	var verts:=b.decode_u32(12)
+	var indices:=b.decode_u32(16)
+	var samples:=b.decode_u32(20)
+	if frames<2 or frames>360 or count<1 or count>512 or verts>65535 or indices>65535 or samples>144000: return false
+	if b.decode_u32(24)<1 or b.decode_u32(24)>=frames or b.decode_u32(28)!=0: return false
+	var at:=32800
+	var faces:=at+count*20+verts*8
+	if faces+((indices*2+3)&~3)+((samples+3)&~3)!=b.size(): return false
+	for k in count:
+		var length:=b.decode_u16(at+10)
+		if b.decode_u16(at)>=b.decode_u16(at+2) or b.decode_u16(at+2)>frames: return false
+		if b.decode_u16(at+4)>15 or b.decode_u16(at+6)>3 or b.decode_u16(at+14)>400: return false
+		if length%3 or b.decode_u16(at+8)+length>indices: return false
+		at+=20
+	for k in indices:
+		if b.decode_u16(faces+k*2)>=verts: return false
+	return true
+
 static func valid(row: Dictionary) -> bool:
+	if row.has("alternate") and not row.has("presentation"): return false
+	for key in ["presentation","alternate"]:
+		var payload = row.get(key,"")
+		if not payload is String or payload.length() > 524288: return false
 	if not Targets.has(row.get("aim","select")) or not row.get("sure",false) is bool: return false
 	for key in Limits:
 		var n=row.get(key,0)
 		if not (n is float or n is int) or n!=floor(n) or n<0 or n>Limits[key]: return false
+	if not regular(int(row.get("serial",0)),int(row.get("routine",0))): return false
 	if not int(row.get("hits",0)) in [0,34,51,82,102]: return false
 	var changes=row.get("changes",[])
 	if not changes is Array or changes.size()>3: return false
@@ -137,3 +168,27 @@ static func from_image(path: String) -> Dictionary:
 		if not valid(move): return {"error":"Unsupported move profile %d."%id}
 		result["move_%03d"%id]=move
 	return result
+
+# Only a data table is read. No script files, asset paths or project settings
+# from the pack are opened. Validate each effect before touching the project.
+static func from_pack(path: String,existing: Dictionary) -> Dictionary:
+	var input:=FileAccess.open(path,FileAccess.READ)
+	if not input or input.get_length()>67108864: return {"error":"Choose a readable move pack up to 64 MiB."}
+	var rows=JSON.parse_string(input.get_as_text())
+	if not rows is Dictionary or rows.is_empty() or rows.size()>1024: return {"error":"Invalid move pack."}
+	var serials:={}
+	for key in existing:
+		var n:=int(existing[key].get("serial",0))
+		if n: serials[n]=key
+	for key in rows:
+		var row=rows[key]
+		if not row is Dictionary or not valid(row) or not row.has("presentation"): return {"error":"Invalid move profile in pack."}
+		var n:=int(row.get("serial",0))
+		if n<1 or key!="move_%03d"%n: return {"error":"Invalid move ID in pack."}
+		if serials.has(n) and serials[n]!=key: return {"error":"Move %d already uses another project ID."%n}
+		if existing.has(key) and existing[key]!=row: return {"error":"Conflicting move entry %s."%key}
+		for part in ["presentation","alternate"]:
+			if not row.has(part): continue
+			var bytes:=Marshalls.base64_to_raw(row[part]).decompress_dynamic(393216,FileAccess.COMPRESSION_DEFLATE)
+			if not valid_presentation(bytes): return {"error":"Invalid animation in %s."%key}
+	return rows

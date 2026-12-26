@@ -71,6 +71,12 @@ static bool can_pick(int pos, int slot) {
 	}
 	const Move *m = technique(&a->p, slot);
 	int id = m - moves;
+	if (a->silence && (m->flags & 0x100)) {
+		return false;
+	}
+	if (a->heal_block && (m->flags & 0x1000)) {
+		return false;
+	}
 	if (a->taunt && m->category == 2) {
 		return false;
 	}
@@ -184,6 +190,7 @@ static void start_turn(void) {
 		u->chosen = -1;
 		u->flinch = u->redirect = u->helping = u->endure = u->magic_coat = u->snatch = u->powder = u->electrified = u->roost = false;
 		u->received = u->guard = 0;
+		u->shell_hit = false;
 		if (!u->bide) {
 			u->source = -1;
 		}
@@ -293,6 +300,8 @@ static bool more_opponents(void) {
 }
 static void arena_next(void) {
 	while (arena_active) {
+		start_move_sound(nullptr);
+		active_presentation = nullptr;
 		arena_snapshot();
 		if (!living(0) && reserve(-1) < 0) {
 			conclude(false);
@@ -431,7 +440,8 @@ static void arena_next(void) {
 					}
 					default:
 						use_attack(c.actor, c.slot, c.target, 0);
-						beat(fight.retreat ? int(ESCAPED) : int(AFTER_MOVE), 850 + max2(0, move_hits - 1) * 165);
+						start_move_sound(active_presentation);
+						beat(fight.retreat ? int(ESCAPED) : int(AFTER_MOVE), active_presentation ? bound(active_presentation->frames * 1000 / 30, 850, 12000) : 850 + max2(0, move_hits - 1) * 165);
 						return;
 				}
 			}

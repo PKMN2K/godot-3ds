@@ -70,12 +70,15 @@ typedef struct {
 	int focus_pos, last, chosen, used, last_hit, source, received, physical, last_type, streak, guard, guard_streak, charge, charging, locked, lock_aim, turns;
 	int sleep_next, confusion, perish, heal_block, encore, encore_id, disabled, disable_id, taunt, bind, embargo, levitate, telekinesis, sub, focus, stock, seed, curse, attracted, trap;
 	int delayed, wish, heal, damage_later, rollout, bide, taken, rampage, uproar, charge_boost;
+	int silence, laser_focus;
+	bool shell_hit, failed;
 	int old_move, old_pp, temporary, weight, carrier;
 	bool done, flinch, helping, endure, destiny, grudge, root, ring, nightmare, torment, imprison, identified, grounded, minimized, curled, consumed, transformed, rage, magic_coat, snatch, powder, electrified, roost, redirect, vanished;
 	Partner original;
 } Unit;
 typedef struct {
 	int spikes, toxic, web, rock, reflect, screen, veil, mist, tailwind, lucky, swamp, sea, rainbow, retaliate, pledge;
+	int aurora;
 	bool mega, wide, quick, crafty, mat, happy;
 } TeamSide;
 typedef struct {

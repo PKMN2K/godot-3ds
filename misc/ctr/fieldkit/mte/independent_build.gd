@@ -29,6 +29,7 @@ var field_rules := false
 var field_actions := preload("field_actions.gd").new()
 const Profiles=preload("move_profiles.gd")
 var multi:=false
+var presentations:=false
 var item_keys:=[]
 const KINDS := ["talk","heal","pickup","warp","trainer","shop","storage"]
 const Zones = preload("zone_data.gd")
@@ -564,7 +565,7 @@ func _map(row: Dictionary, species: Array, items: Array, trainers: Array, key: S
 		_map_cost(row,cells,page.size())
 	return true
 
-func _moves(moves: Dictionary) -> void:
+func _moves(moves: Dictionary) -> bool:
 	# Half units keep the chart exact, including dual-type immunities.
 	for attack in types:
 		_text(battle.types[attack].name)
@@ -583,6 +584,17 @@ func _moves(moves: Dictionary) -> void:
 			_word(value)
 		if extended: _word(int(move.get("contact",false)))
 		if multi: Profiles.write(move,_word)
+		if presentations:
+			for key in ["presentation","alternate"]:
+				if not move.has(key):
+					_word(0)
+					continue
+				var bytes:=Marshalls.base64_to_raw(move[key]).decompress_dynamic(393216,FileAccess.COMPRESSION_DEFLATE)
+				if not Profiles.valid_presentation(bytes):
+					return _fail("Invalid animation for "+move.name+".")
+				_word(bytes.size())
+				buffer.put_data(bytes)
+	return true
 
 func _traits() -> void:
 	_word(battle.natures.size())
@@ -796,6 +808,7 @@ func _compile_world(stream: Large) -> bool:
 	item_keys=items.keys()
 	Profiles.field_bindings(moves)
 	multi=Profiles.advanced(maps,species,trainers,moves,items)
+	presentations=moves.values().any(func(m): return m.has("presentation"))
 	field_rules = multi or FieldRules.needs_rules(maps,species,items,moves,data)
 	extended = field_rules or has_motion or AbilityRules.extended(battle.abilities,moves)
 	# Keep built-in type numbers fixed for status immunities and evolution.
@@ -822,7 +835,7 @@ func _compile_world(stream: Large) -> bool:
 	if surf_paces: _word(0x4345544d)
 	var camera_sizes := species.values().any(func(s): return s.get("battle_size",0)!=0)
 	if camera_sizes: _word(0x4245544d)
-	_word(0x4145544d if multi else 0x3945544d if field_rules else 0x3845544d if has_motion else (0x3745544d if extended else 0x3645544d))
+	_word(0x5845544d if presentations else 0x4145544d if multi else 0x3945544d if field_rules else 0x3845544d if has_motion else (0x3745544d if extended else 0x3645544d))
 	_word(data.uid.hex_to_int())
 	_word(Context.project_id.sha256_text().left(8).hex_to_int())
 	_text(cfg.title)
@@ -839,7 +852,7 @@ func _compile_world(stream: Large) -> bool:
 	for value in [asset_ids.get("hero",0),asset_ids.get("cover",0),cfg.funds,starter,map_indices[cfg.home]]:
 		_word(value)
 	_word(types.size())
-	_moves(moves)
+	if not _moves(moves): return false
 	_traits()
 	var abilities: Array = battle.abilities.keys()
 	_word(species.size())

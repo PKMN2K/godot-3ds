@@ -21,7 +21,7 @@ CIA_LINK := -Wl,-z,max-page-size=4096,-z,separate-code
 PLAY_SOURCE := game.cpp
 APP_DIR := build
 
-.PHONY: all clean sdk parity-checks ability-checks field-checks multi-checks stream-checks capacity-checks scenery-checks defaults-checks
+.PHONY: all clean sdk parity-checks ability-checks field-checks multi-checks stream-checks capacity-checks scenery-checks defaults-checks regular-checks
 all: sdk build/field.shbin build/lua-arm.o build/mte-lua
 	$(MAKE) build/renderer.a
 	$(MAKE) -C $(DUAL) build/app.elf PLAY=../standalone/$(PLAY_SOURCE) \
@@ -31,6 +31,10 @@ all: sdk build/field.shbin build/lua-arm.o build/mte-lua
 	cp $(DUAL)/build/app.elf $(APP_DIR)/mte.elf
 
 # Keep the diagnostic runtime separate from anything used by Studio.
+regular-checks:
+	mkdir -p build/regular-checks
+	$(MAKE) all PLAY_SOURCE=tests/regular_checks.cpp APP_DIR=build/regular-checks
+
 defaults-checks:
 	mkdir -p build/defaults-checks
 	$(MAKE) all PLAY_SOURCE=tests/defaults_checks.cpp APP_DIR=build/defaults-checks
@@ -107,6 +111,6 @@ build/renderer.a: $(OBJECTS)
 
 clean:
 	$(MAKE) -C $(DUAL) clean
-	rm -f build/mte-lua build/mte-lua.exe build/*.o build/renderer.a build/assembler build/field.shbin build/mte.elf build/checks/mte.elf build/stream-checks/mte.elf build/capacity-checks/mte.elf
+	rm -f build/mte-lua build/mte-lua.exe build/*.o build/renderer.a build/assembler build/field.shbin build/mte.elf build/checks/mte.elf build/stream-checks/mte.elf build/capacity-checks/mte.elf build/regular-checks/mte.elf
 
 include lua.mk
